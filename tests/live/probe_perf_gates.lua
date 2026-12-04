@@ -22,7 +22,8 @@ local function Sample(stage)
     end
     evidence.memory[#evidence.memory + 1] = sample
     evidence.peakMemoryBytes = math.max(evidence.peakMemoryBytes, sample.bytes)
-    probe:Log(stage, sample.bytes)
+    probe:Log(stage, sample.bytes, sample.packages.LycheeGroupForever, sample.packages.LycheeGroupForever_Group,
+        sample.packages.LycheeGroupForever_Notes, sample.packages.LycheeGroupForever_UI)
     assert(sample.bytes > 0 and sample.bytes <= 20000000, "natural memory exceeded 20000000 bytes at " .. stage)
 end
 
@@ -261,15 +262,16 @@ local function Dense200Churn()
         }
     end
     local filters = P.Normalize({ category = "2", sort = "default" })
-    local prevPos, prevRev = {}, {}
+    local prevPos, prevRev, nextPos, nextRev, diff, selected, emptyPlayer = {}, {}, {}, {}, {}, {}, {}
     local start = GetTimePreciseSec()
     for cycle = 1, 25 do
         local dirty = ((cycle - 1) % 200) + 1
         rows[dirty].rev = rows[dirty].rev + 1
         rows[dirty].age = rows[dirty].age + 1
-        local selected = F.Select(rows, filters, {})
-        local diff = {}
-        local nextPos, nextRev = {}, {}
+        selected = F.Select(rows, filters, emptyPlayer, selected)
+        wipe(diff)
+        wipe(nextPos)
+        wipe(nextRev)
         for index = 1, #selected do
             local row = selected[index]
             local id = row.id
@@ -280,7 +282,8 @@ local function Dense200Churn()
             if not nextPos[id] then diff[id] = true end
         end
         assert(#selected == 200 and diff[dirty] == true, "200-row churn diff mismatch")
-        prevPos, prevRev = nextPos, nextRev
+        prevPos, nextPos = nextPos, prevPos
+        prevRev, nextRev = nextRev, prevRev
     end
     local elapsedMs = (GetTimePreciseSec() - start) * 1000
     local protoState = Proto.NewState()
@@ -293,6 +296,114 @@ local function Dense200Churn()
     assert(#protoState.applicantOrder == Proto.MAX_APPLICANTS, "Applicant cap not enforced")
     evidence.dense200 = { rows = 200, cycles = 25, elapsedMs = elapsedMs, cappedApplicants = #protoState.applicantOrder }
     probe:Log("dense_200_churn", "elapsed_ms", elapsedMs, "capped_applicants", #protoState.applicantOrder)
+end
+
+local function LiveListRefreshStress()
+    local group = A:EnsureModule("group")
+    assert(group and group.Results, "Group Results unavailable")
+    local R = group.Results
+    local origGetResults = C_LFGList.GetSearchResults
+    local origGetInfo = C_LFGList.GetSearchResultInfo
+    local origGetLeader = C_LFGList.GetSearchResultLeaderInfo
+    local origGetPlayer = C_LFGList.GetSearchResultPlayerInfo
+    local origGetCounts = C_LFGList.GetSearchResultMemberCounts
+    local function RestoreLFG()
+        C_LFGList.GetSearchResults = origGetResults
+        C_LFGList.GetSearchResultInfo = origGetInfo
+        C_LFGList.GetSearchResultLeaderInfo = origGetLeader
+        C_LFGList.GetSearchResultPlayerInfo = origGetPlayer
+        C_LFGList.GetSearchResultMemberCounts = origGetCounts
+        if ui and ui.frame and ui.frame:IsShown() then ui:FinishHide() end
+    end
+    assert(probe:OnCleanup(RestoreLFG))
+
+    local ids, infos, leaders, players, counts = {}, {}, {}, {}, {}
+    local classes = { "WARRIOR", "PRIEST", "MAGE", "ROGUE", "HUNTER", "PALADIN", "DRUID", "WARLOCK" }
+    local roles = { "TANK", "HEALER", "DAMAGER", "DAMAGER", "DAMAGER" }
+    local actList = group.Catalog:GetActivities(2)
+    local act1 = (actList and actList[1] and actList[1].id) or 816
+    local act2 = (actList and actList[2] and actList[2].id) or act1
+    local act3 = (actList and actList[3] and actList[3].id) or act1
+    local actSets = { { act1 }, { act1, act2 }, { act1, act2, act3 } }
+    for i = 1, 190 do
+        ids[i] = 90000 + i
+        local numM = i % 15 == 0 and 8 or ((i % 5) + 1)
+        local cls = classes[(i % #classes) + 1]
+        infos[ids[i]] = {
+            searchResultID = ids[i], activityIDs = actSets[(i % 3) + 1],
+            leaderName = "刷队" .. i .. " 测试", numMembers = numM,
+            partyGUID = "Party-Refresh-" .. i, comment = "60级全通效率来TN " .. i,
+            age = i * 5, isDelisted = false, hasSelf = false,
+            numBNetFriends = 0, numCharFriends = 0, numGuildMates = 0,
+            voiceMode = i % 3 == 0 and 2 or 0, newPlayerFriendly = i % 3 == 0, generalPlaystyle = i % 3 == 0 and 4 or 0,
+        }
+        leaders[ids[i]] = { name = "刷队" .. i .. " 测试", classFilename = cls, level = 60, assignedRole = "TANK", isLeader = true }
+        local plist = {}
+        for m = 1, math.min(numM, 5) do
+            plist[m] = { name = "队员" .. i .. "_" .. m .. " 姓氏", classFilename = classes[((i + m) % #classes) + 1], level = 60, assignedRole = roles[m], isLeader = m == 1 }
+        end
+        players[ids[i]] = plist
+        counts[ids[i]] = { TANK = 1, HEALER = 1, DAMAGER = math.max(0, numM - 2), TANK_REMAINING = 0, HEALER_REMAINING = 0, DAMAGER_REMAINING = math.max(0, 5 - numM) }
+    end
+    C_LFGList.GetSearchResults = function() return 190, ids end
+    C_LFGList.GetSearchResultInfo = function(id) return infos[id] end
+    C_LFGList.GetSearchResultLeaderInfo = function(id) return leaders[id] end
+    C_LFGList.GetSearchResultPlayerInfo = function(id, idx) local p = players[id]; return p and p[idx] end
+    C_LFGList.GetSearchResultMemberCounts = function(id) return counts[id] end
+
+    assert(A:Open("find"), "could not open Find for all-dungeons scroll stress")
+    local findPage = assert(ui.current and ui.current.controller, "Find controller unavailable")
+    local findList = assert(findPage.list, "Find list unavailable")
+    findPage:SetCategory(2)
+    findPage:Apply({ selectedActivities = {}, selectedGroups = {} })
+    group.Search.state = "done"
+
+    Sample("all_dungeons_before")
+    local beforeBytes = evidence.memory[#evidence.memory].bytes
+    R:Reset(2)
+    local start = GetTimePreciseSec()
+    local peakBytes, round1Bytes = beforeBytes, nil
+    local totalScrollSteps = 0
+
+    for round = 1, 5 do
+        for k = 1, 15 do
+            local idx = ((round * 15 + k - 1) % 190) + 1
+            infos[ids[idx]].age = infos[ids[idx]].age + 3
+        end
+        R:QueueFull()
+        R:Flush()
+        assert(R:GetCount() == 190, "all-dungeons refresh count mismatch on round " .. round)
+        findList:SetPixelOffset(0, false)
+        local maxScroll = math.max(0, findList:GetContentHeight() - findList:GetHeight())
+        local step = math.max(53, math.floor(findList:GetHeight() * 0.5))
+        local pos = 0
+        while pos < maxScroll do
+            pos = math.min(maxScroll, pos + step)
+            findList:SetPixelOffset(pos, false)
+            totalScrollSteps = totalScrollSteps + 1
+        end
+        assert(findList.pixelOffset >= maxScroll - 1, "did not reach bottom of all-dungeons list")
+        Sample("all_dungeons_round_" .. round)
+        local cur = evidence.memory[#evidence.memory].bytes
+        peakBytes = math.max(peakBytes, cur)
+        if round == 1 then round1Bytes = cur end
+    end
+
+    local elapsedMs = (GetTimePreciseSec() - start) * 1000
+    ui:FinishHide()
+    R:Reset(nil)
+    RestoreLFG()
+    Sample("all_dungeons_after_close")
+    peakBytes = math.max(peakBytes, evidence.memory[#evidence.memory].bytes)
+    local steadyDelta = round1Bytes and (peakBytes - round1Bytes) or (peakBytes - beforeBytes)
+    evidence.liveListRefresh = {
+        rows = 190, rounds = 5, scrollSteps = totalScrollSteps, elapsedMs = elapsedMs,
+        beforeBytes = beforeBytes, round1Bytes = round1Bytes, peakBytes = peakBytes,
+        deltaBytes = peakBytes - beforeBytes, steadyDeltaBytes = steadyDelta,
+    }
+    probe:Log("all_dungeons_5x_scroll_refresh", "rounds", 5, "rows", 190, "scroll_steps", totalScrollSteps,
+        "elapsed_ms", elapsedMs, "before", beforeBytes, "round1", round1Bytes, "peak", peakBytes,
+        "delta", peakBytes - beforeBytes, "steady_delta", steadyDelta)
 end
 
 local phases = {
@@ -315,6 +426,7 @@ local phases = {
         FixedList()
         Dense200Churn()
         Sample("after_scroll")
+        LiveListRefreshStress()
         AssertClosed()
         probe:Log("max_frame_interval_ms", evidence.maxFrameIntervalMs)
         if #failures > 0 then probe:Fail(table.concat(failures, "; ")) else probe:Finish(evidence) end

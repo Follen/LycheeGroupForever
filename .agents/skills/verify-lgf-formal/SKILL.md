@@ -21,6 +21,8 @@ The runner checks each baseline with one TLC worker and uses temporary configs t
 
 All five baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 11,664 distinct states, `P2PApplyFsm` 234,048 distinct states) and all 31/31 negative mutation controls trigger their named safety invariant (`exit 0`).
 
+Maintenance audit after `f9d1ecc` verified all covered files: `LoaderLifecycle`, `ForeverIdentity` (fast-path `CanonicalKey` cache with regional/separator invalidation), `SearchListingFsm`, `P2PApplyFsm` (`Decode` scratch table reuse), and `NativeCommentLease` (`a1482ed` `HideArt` records `stockBorder`, `NineSlice`, `CharCount`, and `comment:GetRegions()` into `lease.art` and restores each region on release) all remain **in sync** with zero model drift and zero invariant violations.
+
 The initial check against `79a03e0` surfaced a real bug where `Search.lua:EndBrowse` left `retryAt` and `failures` set after leaving Browse or switching categories; `3ee7ad1` fixed `EndBrowse` to reset both fields, added a Lua 5.1 regression test in `tests/test_group_domain.lua`, and set `ResetBrowseBackoff = TRUE` in `formal/SearchListingFsm.cfg`. The `keep-backoff-on-exit` mutation continues to catch any regression of that reset.
 
 ## Covered paths and properties

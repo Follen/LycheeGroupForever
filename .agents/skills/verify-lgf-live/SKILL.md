@@ -51,7 +51,7 @@ The functional probe drives the registered slash handler and addon button and sl
 | Closed idle | After more than 450 ms, count visible `OnUpdate` handlers under owned roots and on discovered drivers, timers exposed by their owners, and queued layouts. Each count is zero and the native lease is `idle`. The solo scene rules out roster inspections of party members. |
 | Responsive layout with 24 real child regions | Run 300 operations per scenario in a flex column, up to 20 per frame. Cover fixed sizes, changed text, widths of 720 and 960, and steady reflow. `debugprofilestop()` yields raw milliseconds, p95 and max. The regular p95 is at most 0.5 ms, the steady p95 at most 0.1 ms, and every scenario max at most 3 ms. First creation and each 20-operation batch are at most 12 ms. |
 | Idle responsive layout | A separate counting pass verifies zero geometry writes and zero text measurements. A width change first confirms that the isolated fixture can observe both counters. |
-| Fixed list | Changing one visible key renders exactly that row. One wheel step rebinds rows from the existing ordered array with zero full refreshes, `SetItems` calls or sort comparisons. |
+| Fixed list & All-Dungeons 5× scroll/refresh | Changing one visible key renders exactly that row. One wheel step rebinds rows from the existing ordered array with zero full refreshes, `SetItems` calls or sort comparisons. Five consecutive All-Dungeons 190-row refreshes with full top-to-bottom scrolling report per-round all-5-package memory (`liveListRefresh`) within the natural memory budget and near-zero steady-state delta across rounds 2–5. |
 
 ## Cleanup
 

@@ -4,11 +4,11 @@ Players can view available themes, resize their game window panel and scale addo
 
 ## Sub-features
 
-- `appearance-themes` lists `lycheegroupforever.default` and `lycheegroupforever.frosted`.
+- `appearance-themes` lists `lycheegroupforever.default` and `lycheegroupforever.frosted`; Settings also splits `关于` (`荔枝组队`) and `鸣谢` (64px rounded portraits).
 - `appearance-font` reflows visible text at 70%, 100% and 130%, then restores the original preference.
-- `appearance-resize` reflows Settings when the window bounds change.
-- `performance-idle` verifies deferred loading, natural memory and closed idle state.
-- `performance-layout` checks 24-child responsive timing and fixed-height list update costs.
+- `appearance-resize` reflows Settings when the window bounds change (min `860×560`).
+- `performance-idle` verifies deferred loading, natural memory, and closed idle state.
+- `performance-layout` checks 24-child responsive timing, fixed-height list update costs, `dense200` churn, and 5× All-Dungeons 190-row scroll-to-bottom + refresh memory (`liveListRefresh`).
 
 ## How to get to it (user POV)
 

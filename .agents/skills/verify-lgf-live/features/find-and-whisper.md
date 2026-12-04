@@ -1,30 +1,33 @@
-# Find activities and whisper
+# Find activities, P2P apply, and whisper
 
-Find lets players choose activities by category, browse eligible listings, and open a whisper addressed to a listing leader.
+Find lets players choose activities by category, filter and sort listings, apply directly to Lychee premades with saved roles/notes, or open a whisper addressed to any listing leader.
 
 ## Sub-features
 
 - `find-open` opens Find on a solo character with no listing.
-- `find-categories` opens and dismisses the activity picker for categories `2`, `114`, `116`, `118` and `120`.
-- `find-search` submits an activity search and presents results or the corresponding empty or error state.
+- `find-categories` opens and dismisses the activity picker for categories `2`, `114`, `116`, `118` and `120` (with `120` Custom auto-searching directly).
+- `find-search` submits an activity search, supports `副本名` / `队长` search mode switching, Forever-native filters (`仅荔枝预创建`, roles, level, social, class), and clickable header sorting.
+- `find-apply-roles` exposes `申请职责` + `自动申请` + `自动进组` in the application bar, gates selectable roles via `UnitGetAvailableRoles("player")`, and supports 1-click auto-apply on double-click for Lychee premades.
+- `find-raid-toggle` toggles raid rows between `[T][H][D]` role counts and `N / Max` total member count on click.
 - `find-whisper` opens chat addressed to the leader of a valid result.
 
 ## How to get to it (user POV)
 
-- Enter `/lgf`, `/lg` or `/lycheelfg` when the window is closed. The default page follows whether you have a listing. The default toggle binding is `;` when available. The floating and minimap buttons also open the addon when enabled.
+- Enter `/lgf`, `/lg` or `/lycheelfg` when the window is closed. The default page follows whether you have a listing. The default toggle binding is `;` when available. The floating, RurutiaSuite top-bar (anchored left of Polaris), and minimap buttons also open the addon when enabled.
 - Enter `/lgf find` or `/lgf search`, or choose Find in the header.
-- Choose a category in the left rail and pick activities. Double-click a result or right-click it and choose Whisper leader.
+- Choose a category in the left rail and pick activities. Click `自动申请` text or its role icons to configure default roles and note; double-click a Lychee premade to apply (or whisper for non-Lychee listings), or right-click for the context menu.
 
 ## Driving it with lycheedev live
 
 Preconditions require a cold-login receipt and a solo character without an active listing.
 
-- **Open and browse.** Run `lycheedev live exec --installation 'D:\Game\World of Warcraft\_forever_' --file tests/live/probe_e2e_features.lua --budget 30 --timeout-ms 45000`. The probe drives `/lgf`, intersects `{2, 114, 116, 118, 120}` with `C_LFGList.GetAvailableCategories()`, requires at least 4 available categories, opens and dismisses every available picker, and records both `categoryIds` and `unavailableCategoryIds` in the receipt.
+- **Open, browse, and protocol checks.** Run `lycheedev live exec --installation 'D:\Game\World of Warcraft\_forever_' --file tests/live/probe_e2e_features.lua --budget 30 --timeout-ms 45000`. The probe drives `/lgf`, intersects `{2, 114, 116, 118, 120}` with `C_LFGList.GetAvailableCategories()`, requires at least 4 available categories, opens and dismisses every available picker, validates Forever beacon/P2P burst cap (60) and art lookups, and records both `categoryIds` and `unavailableCategoryIds` in the receipt.
+- **All-Dungeons 5× scroll + refresh stress.** `tests/live/probe_perf_gates.lua` opens Find on category `2` (All Dungeons, 190 rows), executes 5 consecutive rounds of full refresh (`QueueFull` + `Flush`) followed by scrolling from top to bottom (`SetPixelOffset` step-by-step), and records all-5-package memory per round plus `steadyDeltaBytes`.
 - **Check search and whisper interactively.** Use an eligible character and a cooperating listing leader. Select an activity, check the search outcome, and open the result's whisper action. Verify that the chat input shows the expected recipient. Avoid sending a message while checking the recipient.
 
 ## Gotchas
 
-- The scripted journey exercises the category picker without submitting a server search. A valid listing and live server access are preconditions for whisper coverage.
+- The scripted E2E journey exercises the category picker without submitting a live server search. A valid listing and live server access are preconditions for interactive whisper and server-search coverage.
 - Forever advertises categories based on character eligibility (for example, sub-raid characters do not receive category `114` Raids from `C_LFGList.GetAvailableCategories()`). To verify `114` Raids specifically, run on a raid-eligible character. Any advertised category missing from Find fails the gate.
 - A listing without a public leader name or party identity can disable the whisper action. Chat restrictions can also affect it.
 - Production navigation can default to Create when a listing is active. Use `/lgf find` to reach Find in that scene.

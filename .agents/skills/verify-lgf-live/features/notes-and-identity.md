@@ -4,8 +4,8 @@ Notes stores records under the character's full Forever name so two players with
 
 ## Sub-features
 
-- `notes-save` stores text for a named player.
-- `notes-query` finds both full identities by a shared first-name substring and reopens each exact result.
+- `notes-save` stores text, class (`classicon_*.blp` FileDataIDs `625999`–`626008`), and 3-way rating (`推荐`/`中性`/`拉黑`) for a named player.
+- `notes-query` filters via the 188px sliding-selection left rail (`全部`/`推荐`/`中性`/`拉黑` with counts) and search box, finding both full identities by a shared first-name substring and reopening each exact result.
 - `notes-delete` requires two clicks and removes the selected record completely.
 
 ## How to get to it (user POV)
