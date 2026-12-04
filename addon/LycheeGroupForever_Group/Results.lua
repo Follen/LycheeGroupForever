@@ -100,6 +100,8 @@ local function Capture(id)
     local nativeIDs = PublicTable(info.activityIDs)
     if not nativeIDs then return nil, nil end
     local activityIDs, activities, names, seen = {}, {}, {}, {}
+    local activityArts, seenArt = {}, {}
+    local Labels = A.ActivityLabels
     local catalog = G.Catalog
     local complete = true
     for _, activityID in ipairs(nativeIDs) do
@@ -108,6 +110,15 @@ local function Capture(id)
             activityIDs[#activityIDs + 1], activities[#activities + 1] = activity.id, activity
             if activity.name and not seen[activity.name] then
                 names[#names + 1], seen[activity.name] = activity.name, true
+            end
+            local art, isWide
+            if Labels and Labels.ActivityArt then art, isWide = Labels.ActivityArt(activity) end
+            local artKey = art or ("map:" .. tostring(activity.mapID or activity.categoryID))
+            if not seenArt[artKey] then
+                seenArt[artKey] = true
+                activityArts[#activityArts + 1] = {
+                    art = art, wide = isWide == true, mapID = activity.mapID, categoryID = activity.categoryID,
+                }
             end
         else
             complete = false
@@ -132,11 +143,20 @@ local function Capture(id)
     local comment = not commentSecret and PublicString(info.comment) or nil
     local rosterMembers, rosterCounts = CaptureCompactRoster(id, members, activity.maxNumPlayers, leaderKey)
 
+    local fullActivityName = table.concat(names, " / ")
+    local compactActivityName = fullActivityName
+    if #names == 2 then
+        compactActivityName = names[1] .. " · " .. names[2]
+    elseif #names >= 3 then
+        compactActivityName = names[1] .. " +" .. (#names - 1)
+    end
     revisionCounter = revisionCounter + 1
     return {
         id = id, rev = revisionCounter,
         activityID = activity.id, activityIDs = activityIDs, activities = activities, activity = activity,
-        activitiesComplete = complete, activityName = table.concat(names, " / "), categoryID = activity.categoryID,
+        activityArts = activityArts,
+        activitiesComplete = complete, activityName = compactActivityName, fullActivityName = fullActivityName,
+        categoryID = activity.categoryID,
         mapID = activity.mapID, maxNumPlayers = activity.maxNumPlayers,
         leaderName = leaderName, leaderKey = leaderKey, leaderClass = leaderClass,
         leaderLevel = leaderLevel and leaderLevel > 0 and leaderLevel or nil,

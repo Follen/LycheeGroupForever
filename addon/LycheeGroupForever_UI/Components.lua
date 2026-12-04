@@ -43,7 +43,12 @@ end
 
 function UI:SetActivityIcon(icon, activity)
     local context = self:GetContext()
-    local art, isWide = Labels.ActivityArt(activity)
+    local art, isWide
+    if type(activity) == "table" and activity.art then
+        art, isWide = activity.art, activity.wide == true
+    else
+        art, isWide = Labels.ActivityArt(activity)
+    end
     if art then
         if isWide then
             context:SetGameTexture(icon, art, 0.22, 0.78, 0.06, 0.94)

@@ -154,12 +154,20 @@ Step(0.5, function()
             local button = categories[id]
             if button then
                 Click(button)
-                local picker = assert(ui.overlays.entries["find.activityPicker"], "Find picker is unavailable")
-                assert(picker.frame:IsVisible(), "Find picker did not open for " .. id)
-                observed[#observed + 1] = id
-                Sample("find_category_" .. id)
-                ui:HandleEscape()
-                assert(not picker.frame:IsShown() and ui.pageID == "find", "Escape did not dismiss Find picker")
+                if id == 120 then
+                    local picker = ui.overlays.entries["find.activityPicker"]
+                    assert(not picker or not picker.frame:IsShown(), "Custom category 120 should not open an empty picker")
+                    assert(find.category == 120, "Custom category 120 did not switch directly")
+                    observed[#observed + 1] = id
+                    Sample("find_category_" .. id)
+                else
+                    local picker = assert(ui.overlays.entries["find.activityPicker"], "Find picker is unavailable")
+                    assert(picker.frame:IsVisible(), "Find picker did not open for " .. id)
+                    observed[#observed + 1] = id
+                    Sample("find_category_" .. id)
+                    ui:HandleEscape()
+                    assert(not picker.frame:IsShown() and ui.pageID == "find", "Escape did not dismiss Find picker")
+                end
             else
                 missing[#missing + 1] = id
             end
@@ -175,8 +183,10 @@ Step(0.5, function()
     assert(ui.navItems.find and ui.navItems.find.fill == nil, "Primary nav button still creates a filled box")
     assert(ui.underline and ui.underline:IsShown(), "Active nav underline is not visible")
     local mapArtClassic = A.ActivityLabels.ActivityArt(389)
+    local mapArtAV, avWide = A.ActivityLabels.ActivityArt(30)
     local mapArtCamelot, isWide = A.ActivityLabels.ActivityArt(3001)
-    assert(mapArtClassic == 136350 and mapArtCamelot == 7963783 and isWide == true, "DB2 dungeon art lookup mismatch")
+    assert(mapArtClassic == 136350 and mapArtAV == 236388 and avWide == false
+        and mapArtCamelot == 7963783 and isWide == true, "DB2 dungeon art lookup mismatch")
     local group = ui:GetGroup()
     local proto = group.ApplyProtocol
     assert(proto.IsLycheeBeacon(2, true, 4) and not proto.IsLycheeBeacon(0, true, 4), "Three-way beacon mismatch")

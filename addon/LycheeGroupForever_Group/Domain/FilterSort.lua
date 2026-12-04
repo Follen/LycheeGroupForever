@@ -11,7 +11,8 @@ end
 local function MatchesText(row, keyword, mode)
     if keyword == "" then return true end
     if mode == "leader" then return Contains(row.leaderName, keyword) end
-    if Contains(row.activityName, keyword) or (not row.commentSecret and Contains(row.comment, keyword)) then
+    if Contains(row.activityName, keyword) or Contains(row.fullActivityName, keyword)
+        or (not row.commentSecret and Contains(row.comment, keyword)) then
         return true
     end
     for _, activity in ipairs(row.activities or {}) do

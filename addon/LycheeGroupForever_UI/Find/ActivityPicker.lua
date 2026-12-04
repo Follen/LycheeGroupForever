@@ -170,7 +170,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         row.check.mark:SetShown(picker.multi and checked)
         row.partial:SetShown(picker.multi and partial and not checked)
         row.toggle:SetShown(option.children ~= nil)
-        if option.children then row.toggle.icon.texture:SetRotation(picker.expanded[key] and -math.pi / 2 or math.pi) end
+        if option.children then row.toggle.icon.texture:SetRotation(picker.expanded[key] and -math.pi / 2 or 0) end
     end
 
     function picker:Refresh()
@@ -274,16 +274,17 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     function picker:SetCategory(category, activities, groups)
         self.category = category
         self.catalog = UI:GetGroup():GetActivityGroups(category)
-        self.multi = not creating and (category == 2 or category == 116)
+        self.multi = not creating and (category == 2 or category == 116 or category == 118)
         self.activities, self.groups = CopySet(activities), CopySet(groups)
         self.expanded = {}
+        local singleGroup = #self.catalog == 1
         for _, group in ipairs(self.catalog) do
             if group.children then
                 local checked, partial = SelectionState(group, self.activities, self.groups)
-                self.expanded[group.key] = partial and (not self.multi or not checked)
+                self.expanded[group.key] = singleGroup or (partial and (not self.multi or not checked))
             elseif not self.multi and #group.variants > 1 then
                 local _, partial = SelectionState(group, self.activities, self.groups)
-                self.expanded[-group.key] = partial
+                self.expanded[-group.key] = singleGroup or partial
             end
         end
         local name = UI:PageCategory(category)

@@ -8,11 +8,11 @@ local P = A.Presentation
 local E = A.Events
 local Compat = A.Platform.Compat
 local columns = {
-    { key = "activity", width = 236, min = 140 },
-    { key = "leader", width = 168, min = 110 },
-    { key = "members", width = 152, min = 136 },
-    { key = "level", width = 68, min = 54, align = "CENTER" },
-    { key = "comment", width = 280, min = 120 },
+    { key = "title", labelKey = "groupTitle", width = 320, min = 160 },
+    { key = "activities", labelKey = "activity", width = 128, min = 88 },
+    { key = "leader", width = 156, min = 110 },
+    { key = "members", width = 148, min = 128, align = "CENTER" },
+    { key = "level", width = 56, min = 44, align = "CENTER" },
     { key = "age", width = 88, min = 72, align = "RIGHT" },
 }
 local relationColors = {
@@ -60,20 +60,29 @@ local function EqualKeys(left, right)
     return true
 end
 
-local function SetSafeComment(ctx, label, result)
+local function TitleRelationColor(result)
+    if result.blocked then return relationColors.blocked end
+    if (result.numBNetFriends or 0) > 0 then return relationColors.bnet end
+    if result.isFriend or (result.numCharFriends or 0) > 0 then return relationColors.friend end
+    if result.isGuildMate or (result.numGuildMates or 0) > 0 then return relationColors.guild end
+end
+
+local function SetSafeTitle(ctx, label, result)
+    local relColor = TitleRelationColor(result)
     if result.commentSecret then
         label._text = nil
         label:SetText(result.rawComment)
-        ctx:Color(label, ctx.Theme.text)
+        ctx:Color(label, relColor or ctx.Theme.text)
         return
     end
     local comment = result.comment
     if type(comment) == "string" and comment ~= "" then
         ctx:SetText(label, comment)
-        ctx:Color(label, ctx.Theme.text)
+        ctx:Color(label, relColor or ctx.Theme.text)
     else
-        ctx:SetText(label, "—")
-        ctx:Color(label, ctx.Theme.dim or ctx.Theme.muted)
+        local fallback = result.activityName ~= "" and result.activityName or UI:T("unknown")
+        ctx:SetText(label, fallback)
+        ctx:Color(label, relColor or ctx.Theme.muted)
     end
 end
 
@@ -199,64 +208,88 @@ UI.Pages.find = function(host, container, ctx)
     toggle.label:SetPoint("LEFT", 44, 0)
 
     local refresh = C.IconButton(main, "refresh", 48, function() page:Search() end,
-        { variant = "tonal", radius = 24 })
+        { iconSize = 22, radius = 24, surfaceColors = { "selected", "refreshHover" } })
     refresh:SetPoint("TOPRIGHT", -24, -24)
-    local filters = C.Button(main, UI:T("filters"), 96, function()
-        if not drawer then drawer = UI:NewFilterDrawer(host, ctx, function(changes) page:Apply(changes) end) end
-        drawer:Open(page.category, page.group:GetFilters(), page.visible)
-    end, { variant = "tonal", height = 48, radius = 16 })
-    filters:SetPoint("RIGHT", refresh, "LEFT", -8, 0)
-    local modeItems = {
-        { value = "activity", label = UI:T("activity") },
-        { value = "leader", label = UI:T("leader") },
-    }
-    local mode = C.Choice(main, 120, modeItems, function(value)
-        page:Apply({ searchMode = value })
-    end)
-    mode:SetHeight(48)
-    mode:SetPoint("RIGHT", filters, "LEFT", -8, 0)
     local input = C.Edit(main, 200, 48, false, true)
     input:SetPoint("TOPLEFT", 24, -24)
-    input:SetPoint("RIGHT", mode, "LEFT", -8, 0)
-    input.box:SetPoint("BOTTOMRIGHT", input, "BOTTOMRIGHT", -38, 4)
+    input:SetPoint("RIGHT", refresh, "LEFT", -12, 0)
+    local searchGlyph = C.Glyph(input, "search", 18)
+    searchGlyph:SetPoint("LEFT", input, "LEFT", 16, 0)
+
+    local filters = C.Button(input, UI:T("filters"), 84, function()
+        if not drawer then drawer = UI:NewFilterDrawer(host, ctx, function(changes) page:Apply(changes) end) end
+        drawer:Open(page.category, page.group:GetFilters(), page.visible)
+    end, { variant = "text", selectionFill = false, height = 32 })
+    filters:SetTextColors("muted", "text", "brand")
+    filters.label:ClearAllPoints()
+    filters.label:SetPoint("LEFT", filters, "LEFT", 12, 0)
+    local filterChevron = C.Icon(filters, 12)
+    filterChevron:SetTexture(theme.media .. "chevron.tga")
+    filterChevron:SetVertexColor(unpack(theme.muted))
+    filterChevron:SetPoint("RIGHT", filters, "RIGHT", -10, 0)
+    filters:SetPoint("RIGHT", input, "RIGHT", -8, 0)
+
+    local mode = C.Button(input, UI:T("activity"), 64, function()
+        local current = page.group:GetFilters()
+        page:Apply({ searchMode = current.searchMode == "leader" and "activity" or "leader" })
+    end, { variant = "text", selectionFill = false, height = 32 })
+    mode:SetTextColors("muted", "text", "onSecondaryContainer")
+    mode:SetPoint("RIGHT", filters, "LEFT", -2, 0)
+
+    local clear = C.IconButton(input, "close", 24, function()
+        input.box:SetText("")
+        page:Apply({ keyword = "" })
+    end, { variant = "text", selectionFill = false, iconSize = 12 })
+    clear:SetPoint("RIGHT", mode, "LEFT", -4, 0)
+
+    input.box:ClearAllPoints()
+    input.box:SetPoint("TOPLEFT", input, "TOPLEFT", 42, -4)
+    input.box:SetPoint("BOTTOMRIGHT", clear, "BOTTOMLEFT", -4, 4)
+    input.box:HookScript("OnSizeChanged", function(box, width)
+        if input.placeholder then input.placeholder:SetWidth(math.max(1, width)) end
+    end)
     input.box:HookScript("OnTextChanged", function(box, userInput)
         if page.active and userInput then page:Apply({ keyword = box:GetText() }) end
     end)
-    input.box:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
-    local clear = C.IconButton(input, "close", 28, function()
-        input.box:SetText("")
-        page:Apply({ keyword = "" })
-    end, { variant = "text", selectionFill = false })
-    clear:SetPoint("RIGHT", -6, 0)
+    input.box:SetScript("OnEnterPressed", function(box)
+        box:ClearFocus()
+        page:Search()
+    end)
 
     local appBar = CreateFrame("Frame", nil, main)
-    appBar:SetHeight(40)
+    appBar:SetHeight(44)
     appBar:SetPoint("TOPLEFT", 24, -84)
     appBar:SetPoint("TOPRIGHT", -24, -84)
     C.Panel(appBar, "surfaceContainer", 12)
-    local appButton = C.Button(appBar, UI:T("applications") .. " 0 / 5", 136, function(button)
+    local appButton = C.Button(appBar, UI:T("applications") .. "  0 / 5", 136, function(button)
         page:OpenApplicationsMenu(button)
     end, { variant = "text", selectionFill = false, height = 32 })
-    appButton:SetPoint("LEFT", 8, 0)
-    local appSummary = Text(ctx, appBar, UI:T("noActiveApplications"), "font13", "muted")
+    appButton:SetTextColors("text", "brand", "brand")
+    appButton:SetPoint("LEFT", 12, 0)
+    local appSummary = Text(ctx, appBar, UI:T("noActiveApplications"), "font13", "dim")
     appSummary:SetPoint("LEFT", appButton, "RIGHT", 6, 0)
     local autoAccept = C.Check(appBar, UI:T("autoAcceptInvite"), function(value)
         A:SetSetting("autoAcceptInvite", value == true)
     end)
-    autoAccept:SetHeight(32)
-    autoAccept:SetWidth(math.max(132, math.ceil(C.MeasureTextWidth(autoAccept.label)) + (ctx.Theme.switchLabelX or 56) + 8))
-    autoAccept:SetPoint("RIGHT", -12, 0)
-    local lycheeToggle = C.Button(appBar, UI:T("lycheeOnly"), 116, function()
+    autoAccept:SetHeight(26)
+    autoAccept.label:ClearAllPoints()
+    autoAccept.track:ClearAllPoints()
+    autoAccept.track:SetPoint("RIGHT", autoAccept, "RIGHT", 0, 0)
+    autoAccept.label:SetPoint("RIGHT", autoAccept.track, "LEFT", -10, 0)
+    autoAccept:SetWidth(math.ceil(C.MeasureTextWidth(autoAccept.label)) + (ctx.Theme.switchWidth or 44) + 12)
+    autoAccept:SetPoint("RIGHT", -16, 0)
+    local lycheeToggle = C.Button(appBar, UI:T("lycheeOnly"), 112, function()
         local current = page.group:GetFilters()
         page:Apply({ lycheeOnly = not current.lycheeOnly })
     end, { variant = "compact", height = 28, radius = 8 })
-    lycheeToggle:SetPoint("RIGHT", autoAccept, "LEFT", -12, 0)
+    lycheeToggle:SetWidth(math.max(96, math.ceil(C.MeasureTextWidth(lycheeToggle.label)) + 24))
+    lycheeToggle:SetPoint("RIGHT", autoAccept, "LEFT", -14, 0)
     appSummary:SetPoint("RIGHT", lycheeToggle, "LEFT", -10, 0)
 
     local activity = Text(ctx, main, "", "font24", "text")
-    activity:SetPoint("TOPLEFT", 24, -140)
-    local count = Text(ctx, main, "", "font16", "muted")
-    count:SetPoint("TOPRIGHT", -24, -143)
+    activity:SetPoint("TOPLEFT", 24, -144)
+    local count = Text(ctx, main, "", "font16", "dim")
+    count:SetPoint("TOPRIGHT", -24, -147)
     activity:SetPoint("RIGHT", count, "LEFT", -16, 0)
 
     local definitions = {}
@@ -287,15 +320,61 @@ UI.Pages.find = function(host, container, ctx)
         { variant = "primary", height = 40 })
     search:SetPoint("TOP", empty, "BOTTOM", 0, -24)
 
+    local function RenderActivityIcons(row, result)
+        local cell = header.columns.activities
+        local width = cell and cell.width or 128
+        local maxSlots = math.max(1, math.min(4, math.floor((width - 8) / 26)))
+        local arts = result.activityArts
+        local total = arts and #arts or 0
+        if total == 0 then
+            UI:SetActivityIcon(row.activityIcons[1], result)
+            row.activityIcons[1]:Show()
+            for index = 2, 4 do row.activityIcons[index]:Hide() end
+            row.activityMore:Hide()
+            return
+        end
+        local overflow = total > maxSlots
+        local shown = overflow and math.max(1, maxSlots - 1) or math.min(total, maxSlots)
+        for index = 1, 4 do
+            local icon = row.activityIcons[index]
+            if index <= shown then
+                UI:SetActivityIcon(icon, arts[index])
+                icon:Show()
+            else
+                icon:Hide()
+            end
+        end
+        if overflow then
+            local baseX = (cell and cell.x or 0) + 6 + shown * 26
+            row.activityMore:ClearAllPoints()
+            row.activityMore:SetPoint("LEFT", row, "LEFT", baseX, 0)
+            ctx:SetText(row.activityMore, "+" .. (total - shown))
+            row.activityMore:Show()
+        else
+            row.activityMore:Hide()
+        end
+    end
+
     function page:LayoutRow(row)
         for _, entry in ipairs(columns) do
             local cell, label = header.columns[entry.key], row.cells[entry.key]
-            local inset, reserved = 6, 6
-            if entry.key == "activity" then inset = 36 end
-            if entry.key == "leader" then reserved = 22 end
-            label:ClearAllPoints()
-            label:SetPoint("LEFT", row, "LEFT", cell.x + inset, 0)
-            label:SetWidth(math.max(1, cell.width - inset - reserved))
+            if label then
+                local inset, reserved = 6, 6
+                if entry.key == "title" then inset = 12 end
+                if entry.key == "leader" then reserved = 22 end
+                label:ClearAllPoints()
+                label:SetPoint("LEFT", row, "LEFT", cell.x + inset, 0)
+                label:SetWidth(math.max(1, cell.width - inset - reserved))
+            end
+        end
+        local actCell = header.columns.activities
+        if actCell and row.activityIcons then
+            for index = 1, 4 do
+                local icon = row.activityIcons[index]
+                icon:ClearAllPoints()
+                icon:SetPoint("LEFT", row, "LEFT", actCell.x + 6 + (index - 1) * 26, 0)
+            end
+            if row.key and self.rows[row.key] then RenderActivityIcons(row, self.rows[row.key]) end
         end
         local memberCell = header.columns.members
         row.squad:ClearAllPoints()
@@ -308,14 +387,22 @@ UI.Pages.find = function(host, container, ctx)
         row.meta:Hide()
         row.cells = {}
         for _, entry in ipairs(columns) do
-            local color = entry.key == "age" and "muted" or "text"
-            local label = Text(ctx, row, "", "font16", color)
-            C.SetLineHeight(label, "line22", true)
-            label:SetJustifyH(entry.align or "LEFT")
-            row.cells[entry.key] = label
+            if entry.key ~= "activities" then
+                local color = entry.key == "age" and "muted" or "text"
+                local label = Text(ctx, row, "", "font16", color)
+                C.SetLineHeight(label, "line22", true)
+                label:SetJustifyH(entry.align or "LEFT")
+                row.cells[entry.key] = label
+            end
         end
-        row.icon = C.GameIcon(row, 24)
-        row.icon:SetPoint("LEFT", 6, 0)
+        row.activityIcons = {}
+        for index = 1, 4 do
+            local icon = C.GameIcon(row, 22)
+            icon:Hide()
+            row.activityIcons[index] = icon
+        end
+        row.activityMore = Text(ctx, row, "", "font12", "muted")
+        row.activityMore:Hide()
         row.badge = C.Icon(row, 8)
         row.badge:SetPoint("LEFT", row.cells.leader, "RIGHT", 5, 0)
         row.squad = UI.Members:CreateRoster(row, 23, 4)
@@ -347,11 +434,10 @@ UI.Pages.find = function(host, container, ctx)
         local result = page.rows[id]
         if not result then return end
         row.squad:Update(result.rosterMembers, result.rosterCounts, result.maxNumPlayers, nil, result.leaderKey)
-        UI:SetActivityIcon(row.icon, result)
-        ctx:SetText(row.cells.activity, result.activityName ~= "" and result.activityName or UI:T("unknown"))
+        SetSafeTitle(ctx, row.cells.title, result)
+        RenderActivityIcons(row, result)
         ctx:SetText(row.cells.level, result.leaderLevel and tostring(result.leaderLevel) or "—")
         ctx:SetText(row.cells.leader, result.leaderName or UI:T("unknown"))
-        SetSafeComment(ctx, row.cells.comment, result)
 
         local app = page.group:GetApplicationForGUID(result.partyGUID)
         if app and app.status ~= "cancelled" then
@@ -447,10 +533,20 @@ UI.Pages.find = function(host, container, ctx)
     end
 
     function page:OpenPicker(anchor, category)
+        local catInfo = self.group:GetCategory(category)
+        local activities = self.group:GetActivities(category)
+        if category == 120 or (catInfo and catInfo.autoChooseActivity) or #activities <= 1 then
+            if picker and picker:IsOpen() then picker:Close() end
+            self:SetCategory(category)
+            if self:Apply({ selectedActivities = {}, selectedGroups = {} }) then self:Search(nil, true) end
+            return
+        end
         if not picker then
-            picker = UI:NewActivityPicker(host, ctx, function(selected, ids, activities, groups)
+            picker = UI:NewActivityPicker(host, ctx, function(selected, ids, selectedActivities, selectedGroups)
                 self:SetCategory(selected)
-                if self:Apply({ selectedActivities = activities, selectedGroups = groups }) then self:Search(ids, true) end
+                if self:Apply({ selectedActivities = selectedActivities, selectedGroups = selectedGroups }) then
+                    self:Search(ids, true)
+                end
             end)
         end
         local current = self.group:GetFilters(category)
@@ -535,9 +631,27 @@ UI.Pages.find = function(host, container, ctx)
         ctx:SetText(activity, #names > 0 and table.concat(names, " · ") or UI:PageCategory(self.category))
     end
 
+    local function CountActiveFilters(current, category)
+        local n = 0
+        for _, key in ipairs({ "lycheeOnly", "recommendedOnly", "tank", "healer", "dps", "bloodlust", "sameClass",
+            "sameSpec", "friendsOnly", "guildOnly", "hideBlocked", "minLevel", "maxLevel" }) do
+            if current[key] then n = n + 1 end
+        end
+        if category == 2 and current.onlySelectedDungeons then n = n + 1 end
+        if current.sort and current.sort ~= "default" then n = n + 1 end
+        return n
+    end
+
     function page:SyncPreferences()
         local current = self.group:GetFilters()
-        mode:SetValue(current.searchMode, UI:T(current.searchMode))
+        local modeText = UI:T(current.searchMode == "leader" and "leader" or "activity")
+        ctx:SetText(mode.label, modeText)
+        mode:SetWidth(math.max(52, math.ceil(C.MeasureTextWidth(mode.label)) + 20))
+        local activeFilters = CountActiveFilters(current, self.category)
+        local filterText = activeFilters > 0 and (UI:T("filters") .. " " .. activeFilters) or UI:T("filters")
+        ctx:SetText(filters.label, filterText)
+        filters:SetWidth(math.max(72, math.ceil(C.MeasureTextWidth(filters.label)) + 36))
+        filters:SetActive(activeFilters > 0)
         input:SetPlaceholder(UI:T(current.searchMode == "leader" and "searchByLeader" or "searchByActivity"))
         if not input.box:HasFocus() then input.box:SetText(current.keyword) end
         clear:SetShown(current.keyword ~= "" or input.box:GetText() ~= "")
@@ -781,7 +895,7 @@ UI.Pages.find = function(host, container, ctx)
         end
     end
 
-    function page:GetMinSize() return 820, 520 end
+    function page:GetMinSize() return 820, 480 end
 
     return page
 end

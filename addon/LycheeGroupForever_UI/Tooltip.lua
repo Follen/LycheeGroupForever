@@ -320,10 +320,10 @@ end
 
 function Tooltip:Listing()
     local data, details, leader = self.data, self.details, self.leader
-    local title = Text(data.name) or Text(data.title) or Text(data.activityName) or UI:T("members")
+    local fullActivity = Text(data.fullActivityName) or Text(data.activityName)
+    local title = Text(data.name) or Text(data.title) or fullActivity or UI:T("members")
     self:Row(title, { title = true })
-    local activity = Text(data.activityName)
-    if activity and activity ~= title then self:Row(activity, { muted = true }) end
+    if fullActivity and fullActivity ~= title then self:Row(fullActivity, { muted = true }) end
     if data.isLychee then
         self:Badges({ { id = "positive", label = UI:T("lycheePremade") } })
     end

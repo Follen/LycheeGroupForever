@@ -10,10 +10,10 @@ local definition={
   memberIconShape="square",memberClassBorder=false,memberLeaderMark=true,memberIconScale=100,
  },
  layout={
-  window={width=1252,height=844},floating={position=false},find={railCollapsed=true},
+  window={width=1080,height=740},floating={position=false},find={railCollapsed=true},
   tables={
-   findResults={order={"activity","leader","members","level","comment","age"},widths={
-    activity=.22,leader=.16,members=.15,level=.07,comment=.30,age=.10,
+   findResults={order={"title","activities","leader","members","level","age"},widths={
+    title=.32,activities=.14,leader=.16,members=.17,level=.07,age=.14,
    },sortKey="age",descending=false},
    notesRecords={widths={player=.67164179104477617,timestamp=.32835820895522388},sortKey="timestamp",descending=true},
    blockedLeaders={widths={},sortKey=false,descending=false},
@@ -737,8 +737,8 @@ local definition={
   windowFirstPageMotionOffset=4,
   windowFontHeightGrowth=240,
   windowFontWidthGrowth=220,
-  windowMinHeight=760,
-  windowMinWidth=1200,
+  windowMinHeight=560,
+  windowMinWidth=860,
   windowModalFadeDelay=0.2,
   windowModalFadeDuration=0.16,
   windowNavMotionDuration=0.18,

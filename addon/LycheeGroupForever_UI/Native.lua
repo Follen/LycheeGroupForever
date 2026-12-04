@@ -225,12 +225,17 @@ function Native:AcquireComment(shell, categoryID, opts)
     comment:SetParent(shell)
     comment:ClearAllPoints()
     local inset = opts.inset or 8
-    for _, key in ipairs(stockBorder) do
-        local region = comment[key]
-        if region then
+    local function HideArt(region)
+        if region and lease.art[region] == nil then
             lease.art[region] = region:IsShown()
             region:Hide()
         end
+    end
+    for _, key in ipairs(stockBorder) do HideArt(comment[key]) end
+    HideArt(comment.NineSlice)
+    HideArt(comment.CharCount)
+    if comment.GetRegions then
+        for _, region in ipairs({ comment:GetRegions() }) do HideArt(region) end
     end
     comment:SetPoint("TOPLEFT", shell, "TOPLEFT", inset, -inset)
     comment:SetPoint("BOTTOMRIGHT", shell, "BOTTOMRIGHT", -inset, inset)

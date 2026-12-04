@@ -124,7 +124,7 @@ function Catalog:GetActivities(key)
     return result
 end
 
-local function AddQuestAreas(group, index)
+local function AddSubAreas(group, index)
     local areas, children = {}, {}
     for _, activity in ipairs(group.variants) do
         local name = activity.shortName or activity.name
@@ -164,9 +164,9 @@ function Catalog:GetGroups(key)
         end
         group.variants[#group.variants + 1] = activity
     end
-    if id == 116 then
+    if id == 116 or id == 118 then
         for _, group in ipairs(list) do
-            if group.key < areaKeyBase then AddQuestAreas(group, index) end
+            if group.key < areaKeyBase then AddSubAreas(group, index) end
         end
     end
     if #list > 0 then groups[id], groupIndex[id] = list, index end
