@@ -1,3 +1,4 @@
 /analyze/
 /dist/
+/.audit/
 /.audit/verify-lgf-live-*.json
