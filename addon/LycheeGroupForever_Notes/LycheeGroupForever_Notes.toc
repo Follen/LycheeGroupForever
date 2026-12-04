@@ -1,0 +1,15 @@
+## Interface: 16001
+## AllowLoadGameType: camelot
+## Title: Lychee LFG - Player Notes
+## Title-zhCN: 荔枝组队 - 玩家记录
+## Version: 1.0.0
+## Dependencies: LycheeGroupForever
+## LoadOnDemand: 1
+## SavedVariables: LycheeGroupForeverNotesDB
+## IconTexture: Interface\AddOns\LycheeGroupForever\Media\addon-logo.tga
+Locale.lua
+Domain\Store.lua
+Records.lua
+RosterReminder.lua
+PlayerInfo.lua
+Notes.lua
