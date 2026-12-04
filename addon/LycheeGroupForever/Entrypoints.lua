@@ -142,6 +142,33 @@ local function PageCommand(page)
     return { run = function() return A:Open(page) end }
 end
 
+R:RegisterWakeEvent("notes-invite", {
+    event = "PARTY_INVITE_REQUEST",
+    module = "notes",
+    when = function()
+        return A:GetSetting("notesEnabled") == true and A:GetSetting("notesHasRecords") == true
+            and A:GetSetting("notesRemindOnInvite") == true
+    end,
+    handler = function(module, ...)
+        if module and module.OnPartyInviteRequest then module:OnPartyInviteRequest(...) end
+    end,
+})
+R:RegisterWakeEvent("notes-party", {
+    event = "GROUP_ROSTER_UPDATE",
+    module = "notes",
+    when = function()
+        return A:GetSetting("notesEnabled") == true and A:GetSetting("notesHasRecords") == true
+            and A:GetSetting("notesRemindOnParty") == true
+    end,
+})
+R:RegisterWakeEvent("group-active-listing", {
+    event = activeListing,
+    module = "group",
+    when = function()
+        return A.Platform.Compat.HasActiveListing() == true
+    end,
+})
+
 R:RegisterSlashCommand("find", PageCommand("find"))
 R:RegisterSlashCommand("search", PageCommand("find"))
 R:RegisterSlashCommand("list", PageCommand("create"))
