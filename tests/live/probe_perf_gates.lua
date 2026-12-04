@@ -1,0 +1,261 @@
+local probe = ...
+assert(probe:Async(25))
+local A = assert(LycheeGroupForever, "Core is unavailable")
+local lib = assert(A:GetUI(), "LycheeUI is unavailable")
+local ui = assert(A.UI, "run the cold-login and functional probes first")
+local compat = A.Platform.Compat
+assert(probe:Guard(function()
+    return IsLoggedIn() and compat.CleanValue(IsInGroup(), true) == false and not compat.HasActiveListing()
+end, { "GROUP_ROSTER_UPDATE", "LFG_LIST_ACTIVE_ENTRY_UPDATE", "PLAYER_LEAVING_WORLD" }, "unexpected_client_state"))
+assert(lib.version >= 10002, "fixed-list dirty-key support is unavailable")
+
+local evidence = { probe = "probe_perf_gates", memory = {}, peakMemoryBytes = 0, scenes = {}, children = 24 }
+local packages = { "LycheeGroupForever", "LycheeGroupForever_Group", "LycheeGroupForever_Notes",
+    "LycheeGroupForever_UI", "LycheeGroupForever_Guide" }
+local function Sample(stage)
+    UpdateAddOnMemoryUsage()
+    local sample = { stage = stage, packages = {}, bytes = 0 }
+    for _, name in ipairs(packages) do
+        local bytes = C_AddOns.IsAddOnLoaded(name) and math.ceil(GetAddOnMemoryUsage(name) * 1024) or 0
+        sample.packages[name] = bytes
+        sample.bytes = sample.bytes + bytes
+    end
+    evidence.memory[#evidence.memory + 1] = sample
+    evidence.peakMemoryBytes = math.max(evidence.peakMemoryBytes, sample.bytes)
+    probe:Log(stage, sample.bytes)
+    assert(sample.bytes > 0 and sample.bytes <= 20000000, "natural memory exceeded 20000000 bytes at " .. stage)
+end
+
+local function AssertClosed()
+    assert(not ui.frame:IsShown() and not ui.current and ui.Native:GetLeaseState() == "idle", "window must be closed and lease idle")
+    local group = ui:GetGroup()
+    assert(not ui.noticeTimer and not A.Floating.hideTask and not group.Search.inFlight and not group:IsListingPending(),
+        "addon owns an outstanding timer or request")
+    for _, owner in ipairs({ ui, A.Floating, A.Minimap }) do
+        local context = owner.context
+        local motion = context and context.Motion
+        local layout = context and context.layoutScheduler
+        assert(not motion or not motion.running, "a motion driver is active")
+        assert(not layout or (#layout.queue == 0 and #layout.notifications == 0
+            and (not layout.driver or not layout.driver:GetScript("OnUpdate"))), "a layout queue is active")
+    end
+end
+
+AssertClosed()
+Sample("before_benchmark")
+
+local root = CreateFrame("Frame", nil, UIParent)
+root:SetSize(960, 660)
+root:SetPoint("TOPLEFT")
+root:SetAlpha(0)
+local context, fixed, textLayout, list
+local instrumented = {}
+assert(probe:OnCleanup(function()
+    root:SetScript("OnUpdate", nil)
+end))
+assert(probe:OnCleanup(function()
+    if list then list:Release() end
+    if fixed then fixed:Release() end
+    if textLayout then textLayout:Release() end
+    if context then context:Hide() end
+    root:Hide()
+    for _, hook in ipairs(instrumented) do hook.object[hook.method] = hook.original end
+end))
+
+local function Timed(action)
+    local start = debugprofilestop()
+    action()
+    return debugprofilestop() - start
+end
+
+local failures = {}
+local function Gate(passed, reason)
+    if not passed then failures[#failures + 1] = reason end
+end
+
+local function Benchmark(name, action, limit)
+    local durations, maxBatch = {}, 0
+    return function()
+        local started = debugprofilestop()
+        for index = #durations + 1, #durations + 20 do
+            local before = debugprofilestop()
+            action(index)
+            durations[index] = debugprofilestop() - before
+        end
+        maxBatch = math.max(maxBatch, debugprofilestop() - started)
+        if #durations < 300 then return false end
+
+        local sorted, samples = { unpack(durations) }, {}
+        table.sort(sorted)
+        for index, duration in ipairs(durations) do samples[index] = string.format("%.5f", duration) end
+        local result = { p95Ms = sorted[math.ceil(#sorted * 0.95)], maxMs = sorted[#sorted], batch20MaxMs = maxBatch,
+            samplesMs = durations }
+        evidence.scenes[name] = result
+        probe:Log(name, "p95", result.p95Ms, "max", result.maxMs, "batch20", result.batch20MaxMs)
+        probe:Log(name, "samples_ms", table.concat(samples, ","))
+        Gate(result.p95Ms <= limit and result.maxMs <= 3 and maxBatch <= 12, name .. " exceeded its CPU budget")
+    end
+end
+
+local fixedItems, textItems = {}, {}
+local rows, wide, narrow, height = evidence.children, 960, 720, 620
+local longText = "A group listing can contain multiple lines of wrapped text at the smaller width. "
+    .. "Use the activity name to identify which group you are joining."
+
+local function ChangeFixed(index)
+    fixedItems[1].height = 18 + index % 2
+    fixed:Invalidate("fixed-size-change")
+    fixed:Layout(wide, height)
+end
+
+local function CreateTextFixture()
+    local C = context.C
+    for index = 1, rows do
+        local label = C.Text(root, longText .. " " .. index, "label", "text")
+        label:SetWordWrap(true)
+        textItems[index] = { frame = label, width = "fill", height = "content" }
+    end
+    textLayout = C.Column(root, textItems, { mode = "flex", align = "stretch", gap = 2 })
+    textLayout:Layout(wide, height)
+    assert(#textLayout.active == rows and textItems[rows].frame:GetHeight() > 0,
+        "wrapped text fixture has no measured geometry")
+end
+
+local function FirstCreate()
+    evidence.firstCreateMs = Timed(function()
+        context = lib:CreateContext({ addon = "LycheeGroupForever", parent = root, reducedMotion = true })
+        for index = 1, rows do
+            fixedItems[index] = { frame = CreateFrame("Frame", nil, root), width = "fill", height = 18 }
+        end
+        fixed = context.C.Column(root, fixedItems, { mode = "flex", gap = 2 })
+        fixed:Layout(wide, height)
+        CreateTextFixture()
+    end)
+    probe:Log("first_create", evidence.firstCreateMs)
+    Gate(evidence.firstCreateMs <= 12, "first create exceeded 12 ms")
+    assert(#fixed.active == rows and fixedItems[rows].frame:GetNumPoints() == 1, "fixed fixture was not laid out")
+end
+
+local function ChangeText(index)
+    textItems[1].frame:SetText(index % 2 == 1 and "Short listing" or longText)
+    textLayout:Layout(wide, height)
+end
+
+local function ToggleWidth(index)
+    textLayout:Layout(index % 2 == 1 and narrow or wide, height)
+end
+
+local writes, measures = 0, 0
+local function CountMethod(object, method, count)
+    local original = object[method]
+    if not original then return end
+    instrumented[#instrumented + 1] = { object = object, method = method, original = original }
+    object[method] = function(self, ...)
+        count()
+        return original(self, ...)
+    end
+end
+
+local function CountSteady()
+    local function CountWrite() writes = writes + 1 end
+    local function CountMeasurement() measures = measures + 1 end
+    for _, item in ipairs(textItems) do
+        for _, method in ipairs({ "SetWidth", "SetHeight", "SetSize", "SetPoint", "ClearAllPoints" }) do
+            CountMethod(item.frame, method, CountWrite)
+        end
+    end
+    for _, region in ipairs({ root:GetRegions() }) do
+        for _, method in ipairs({ "GetUnboundedStringWidth", "GetStringWidth", "GetStringHeight" }) do
+            CountMethod(region, method, CountMeasurement)
+        end
+    end
+    ToggleWidth(1)
+    assert(writes > 0 and measures > 0, "steady-layout instrumentation missed a known width change")
+    ToggleWidth(2)
+    writes, measures = 0, 0
+    for _ = 1, 20 do textLayout:Layout(wide, height) end
+    local result = evidence.scenes.steady_reflow
+    result.geometryWrites, result.textMeasurements = writes, measures
+    probe:Log("steady_reflow", "geometry writes", writes, "text measurements", measures)
+    Gate(writes == 0 and measures == 0, "steady reflow performed geometry writes or text measurements")
+end
+
+local function FixedList()
+    local ids, data, rendered = {}, {}, {}
+    local reads, comparisons, setItemsCalls, fullRefreshes = 0, 0, 0, 0
+    local keyOrder = { __lt = function(left, right)
+        comparisons = comparisons + 1
+        return left.index < right.index
+    end }
+    for index = 1, 200 do
+        local key = setmetatable({ index = index }, keyOrder)
+        ids[index] = key
+        data[key] = "Result " .. index
+    end
+    list = context.C.List(root, 400, 160, 32)
+    local function Render(row, key)
+        reads = reads + 1
+        rendered[key] = (rendered[key] or 0) + 1
+        row.title:SetText(data[key])
+    end
+    list:SetItems(ids, Render)
+    assert(reads > 1, "fixed-list fixture has fewer than two rendered rows")
+    local dirty = assert(list.rows[2].key, "second visible row has no key")
+    rendered, reads = {}, 0
+    data[dirty] = "Updated result"
+    list:SetItems(ids, Render, { [dirty] = true })
+    assert(reads == 1 and rendered[dirty] == 1 and list.rows[2].title:GetText() == data[dirty],
+        "single dirty key repainted unchanged visible rows or missed the dirty row")
+
+    local setItems, refresh = list.SetItems, list.Refresh
+    list.SetItems = function(self, ...)
+        setItemsCalls = setItemsCalls + 1
+        return setItems(self, ...)
+    end
+    list.Refresh = function(self, positionOnly, ...)
+        if not positionOnly then fullRefreshes = fullRefreshes + 1 end
+        return refresh(self, positionOnly, ...)
+    end
+    rendered, reads, comparisons = {}, 0, 0
+    local scrolled, scrollError = pcall(list:GetScript("OnMouseWheel"), list, -1)
+    list.SetItems, list.Refresh = setItems, refresh
+    assert(scrolled, scrollError)
+    assert(list.pixelOffset > 0 and list.rows[1].key ~= ids[1], "wheel did not advance the fixed list")
+    assert(list.ids == ids and reads > 0 and reads <= #list.rows, "scroll read beyond its visible row pool")
+    assert(setItemsCalls == 0 and fullRefreshes == 0 and comparisons == 0, "scroll rebuilt or re-sorted fixed-list data")
+    evidence.fixedList = { inputRows = #ids, dirtyRenders = 1, scrollRowReads = reads, scrollFullReads = fullRefreshes,
+        scrollSetItemsCalls = setItemsCalls, scrollSortComparisons = comparisons }
+    probe:Log("fixed list", "dirty renders", 1, "scroll row reads", reads, "full reads", fullRefreshes,
+        "set items", setItemsCalls, "sort comparisons", comparisons)
+end
+
+local phases = {
+    function()
+        FirstCreate()
+        Sample("after_fixed")
+    end,
+    Benchmark("fixed", ChangeFixed, 0.5),
+    Benchmark("text", ChangeText, 0.5),
+    function()
+        Sample("after_text")
+    end,
+    Benchmark("width_toggle", ToggleWidth, 0.5),
+    Benchmark("steady_reflow", function() textLayout:Layout(wide, height) end, 0.1),
+    function()
+        CountSteady()
+        Sample("after_reflow")
+    end,
+    function()
+        FixedList()
+        Sample("after_scroll")
+        AssertClosed()
+        probe:Log("max_frame_interval_ms", evidence.maxFrameIntervalMs)
+        if #failures > 0 then probe:Fail(table.concat(failures, "; ")) else probe:Finish(evidence) end
+    end,
+}
+local index = 1
+evidence.maxFrameIntervalMs = 0
+root:SetScript("OnUpdate", assert(probe:Callback(function(_, elapsed)
+    evidence.maxFrameIntervalMs = math.max(evidence.maxFrameIntervalMs, elapsed * 1000)
+    if phases[index]() ~= false then index = index + 1 end
+end)))

@@ -1,0 +1,327 @@
+local probe = ...
+assert(probe:Async(20))
+local A = assert(LycheeGroupForever, "Core is unavailable")
+local compat = A.Platform.Compat
+local slash = assert(SlashCmdList.LYCHEEGROUPFOREVER, "/lgf is unavailable")
+local function Solo()
+    return IsLoggedIn() and compat.CleanValue(IsInGroup(), true) == false and not compat.HasActiveListing()
+end
+assert(probe:Guard(Solo, { "GROUP_ROSTER_UPDATE", "LFG_LIST_ACTIVE_ENTRY_UPDATE", "PLAYER_LEAVING_WORLD" },
+    "character_must_be_solo_without_a_listing"))
+assert(not A:IsOpen(), "close the addon before running the probe")
+
+local packages = { "LycheeGroupForever", "LycheeGroupForever_Group", "LycheeGroupForever_Notes",
+    "LycheeGroupForever_UI", "LycheeGroupForever_Guide" }
+local evidence = { probe = "probe_e2e_features", memory = {}, peakMemoryBytes = 0, fontSizes = {} }
+local failures = {}
+local function Sample(stage)
+    UpdateAddOnMemoryUsage()
+    local sample = { stage = stage, packages = {}, bytes = 0 }
+    for _, name in ipairs(packages) do
+        local bytes = C_AddOns.IsAddOnLoaded(name) and math.ceil(GetAddOnMemoryUsage(name) * 1024) or 0
+        sample.packages[name] = bytes
+        sample.bytes = sample.bytes + bytes
+    end
+    evidence.memory[#evidence.memory + 1] = sample
+    evidence.peakMemoryBytes = math.max(evidence.peakMemoryBytes, sample.bytes)
+    probe:Log(stage, sample.bytes)
+    assert(sample.bytes > 0 and sample.bytes <= 20000000, "natural memory exceeded 20000000 bytes at " .. stage)
+end
+
+local ui, ctx, findDrivers, notes, timer
+local fixtures = {
+    { name = "Verify Alpha", text = "verify-lgf-live fixture alpha" },
+    { name = "Verify Beta", text = "verify-lgf-live fixture beta" },
+}
+local owned = {}
+local originalFont = A:GetSetting("fontScale")
+local originalWidth, originalHeight = A.Appearance:GetWindowSize()
+assert(probe:OnCleanup(function()
+    local host = ui or A.UI
+    if host and host.frame and host.frame:IsShown() then host:FinishHide() end
+end))
+assert(probe:OnCleanup(function()
+    if A:GetSetting("fontScale") ~= originalFont then assert(A:SetSetting("fontScale", originalFont)) end
+end))
+assert(probe:OnCleanup(function()
+    for _, fixture in ipairs(fixtures) do
+        if owned[fixture.name] then
+            local record = notes:Find(fixture.name)
+            if record and record.note == fixture.text then assert(notes:Remove(fixture.name)) end
+        end
+    end
+end))
+assert(probe:OnCleanup(function()
+    if timer then timer:Cancel() end
+end))
+
+local function Click(button)
+    assert(button and not button:IsForbidden() and not button:IsProtected()
+        and button:IsVisible() and button:IsEnabled(), "expected an available addon button")
+    button:Click("LeftButton")
+end
+
+local function OpenPage(id)
+    Click(ui.navItems[id])
+    assert(ui.pageID == id and ui.current and ui.current.container:IsVisible(), "could not open " .. id)
+    return ui.current.controller
+end
+
+local function Frames()
+    local count, frames = 0, {}
+    local frame = EnumerateFrames()
+    while frame do
+        count = count + 1
+        assert(count <= 40000, "too many frames to observe addon drivers")
+        frames[frame] = true
+        frame = EnumerateFrames(frame)
+    end
+    return frames
+end
+
+local function VerifyIdle(waited)
+    local checked, updates, queues = {}, 0, 0
+    local function Inspect(frame)
+        if not frame or checked[frame] then return end
+        checked[frame] = true
+        if frame:IsVisible() and frame:GetScript("OnUpdate") then updates = updates + 1 end
+        for _, child in ipairs({ frame:GetChildren() }) do Inspect(child) end
+    end
+    for _, owner in ipairs({ A.Floating, A.Minimap, ui }) do
+        Inspect(owner.frame)
+        Inspect(owner.button)
+        Inspect(owner.panel)
+        local context = owner.context
+        if context then
+            Inspect(context.Motion.driver)
+            Inspect(context:GetMenu())
+            local scheduler = context.layoutScheduler
+            if scheduler then
+                Inspect(scheduler.driver)
+                queues = queues + #scheduler.queue + #scheduler.notifications
+            end
+        end
+    end
+    for _, driver in ipairs(findDrivers) do Inspect(driver) end
+    local group = ui:GetGroup()
+    local timers = (A.Floating.hideTask and 1 or 0) + (ui.noticeTimer and 1 or 0)
+        + (group.Search.inFlight and group.Search.inFlight.timer and 1 or 0) + (group:IsListingPending() and 1 or 0)
+    local lease = ui.Native:GetLeaseState()
+    probe:Log("post-close", waited, updates, timers, queues, lease)
+    assert(not ui.frame:IsShown() and not ui.current and waited > 0.45, "window did not finish closing")
+    assert(updates == 0 and timers == 0 and queues == 0 and lease == "idle", "addon is not idle after close")
+    return { waitedSeconds = waited, onUpdates = updates, timers = timers, layoutQueues = queues, lease = lease,
+        findDrivers = #findDrivers }
+end
+
+Sample("before_open")
+local beforeFrames = Frames()
+assert(slash(""), "/lgf failed")
+ui = assert(A.UI, "UI is unavailable")
+assert(ui:IsOpen() and ui.pageID == "find", "/lgf did not open Find")
+ctx = ui:GetContext()
+findDrivers = {}
+for frame in pairs(Frames()) do
+    if not beforeFrames[frame] and compat.CleanValue(frame:IsForbidden(), true) == false
+        and compat.CleanValue(frame:IsProtected(), true) == false then
+        local parent = frame:GetParent()
+        if not compat.IsSecret(parent) and (parent == nil or parent == UIParent) then
+            findDrivers[#findDrivers + 1] = frame
+        end
+    end
+end
+beforeFrames = nil
+assert(#findDrivers > 0 and C_AddOns.IsAddOnLoaded("LycheeGroupForever_Group"), "Find did not create its cold drivers")
+Sample("open_find")
+
+local steps = {}
+local function Step(delay, action) steps[#steps + 1] = { delay = delay, action = action } end
+Step(0.5, function()
+    local find = ui.current.controller
+    local categories, observed, missing, available = {}, {}, {}, {}
+    for _, button in ipairs(find.categoryButtons) do
+        if button:IsVisible() then categories[button.category] = button end
+    end
+    for _, id in ipairs({ 2, 114, 116, 118, 120 }) do
+        local button = categories[id]
+        if button then
+            Click(button)
+            local picker = assert(ui.overlays.entries["find.activityPicker"], "Find picker is unavailable")
+            assert(picker.frame:IsVisible(), "Find picker did not open for " .. id)
+            observed[#observed + 1] = id
+            Sample("find_category_" .. id)
+            ui:HandleEscape()
+            assert(not picker.frame:IsShown() and ui.pageID == "find", "Escape did not dismiss Find picker")
+        else
+            missing[#missing + 1] = id
+        end
+    end
+    for _, id in ipairs(compat.CleanValue(C_LFGList.GetAvailableCategories(), {})) do
+        id = compat.CleanValue(id)
+        if type(id) == "number" then available[#available + 1] = id end
+    end
+    probe:Log("Find categories opened", table.concat(observed, ","), "client reports", table.concat(available, ","))
+    if #missing > 0 then failures[#failures + 1] = "Find is missing categories " .. table.concat(missing, ", ") end
+    evidence.categoryIds = observed
+end)
+
+Step(0.06, function()
+    local stock = LFGListingFrame
+    if stock then
+        assert(not stock:IsVisible() and not stock.ActivityView.Comment.EditBox:HasText(),
+            "close Blizzard Group Finder and clear its unsaved comment before running")
+    end
+    local create = OpenPage("create")
+    assert(compat.IsVanillaStyle(), "client is missing VanillaStyle group finding")
+    local native = ui.Native
+    local comment = LFGListingFrame and LFGListingFrame.ActivityView.Comment
+    local box = comment and comment.EditBox
+    assert(box and create.comment == box and native:GetLeaseState() == "leased", "the native edit box was not leased")
+    local lease = native.lease
+    assert(comment:GetParent() == lease.shell and box:GetParent() == lease.stockBox.parent and box:IsVisible(),
+        "the leased native edit box is not mounted in the Create form")
+    Sample("create_leased")
+    OpenPage("notes")
+    assert(native:GetLeaseState() == "idle" and not native.lease, "lease did not return to idle")
+    for _, pair in ipairs({ { comment, lease.stockComment }, { box, lease.stockBox } }) do
+        local frame, saved = pair[1], pair[2]
+        assert(frame:GetParent() == saved.parent and frame:GetNumPoints() == #saved.points
+            and frame:IsShown() == saved.shown, "VanillaStyle ownership, anchors or visibility were not restored")
+        for index, point in ipairs(saved.points) do
+            local actual = { frame:GetPoint(index) }
+            for field = 1, 5 do
+                assert(actual[field] == point[field], "VanillaStyle anchor was not restored")
+            end
+        end
+    end
+    for _, script in ipairs(lease.scripts) do
+        assert(script[1]:GetScript(script[2]) == script[3], "VanillaStyle script was not restored")
+    end
+    evidence.commentLease = { widget = "LFGListingFrame.ActivityView.Comment.EditBox", acquired = true, released = true }
+    probe:Log(evidence.commentLease.widget, "leased and returned")
+    Sample("open_notes")
+end)
+
+Step(0.06, function()
+    local page = ui.current.controller
+    notes = ui:GetNotes()
+    for _, fixture in ipairs(fixtures) do
+        assert(not notes:Find(fixture.name), "a verification note already exists for " .. fixture.name)
+    end
+    Click(page.filter.buttons[1])
+    for _, fixture in ipairs(fixtures) do
+        Click(page.actions[3])
+        page.name.box:SetText(fixture.name)
+        page.note.box:SetText(fixture.text)
+        owned[fixture.name] = true
+        Click(page.actions[1])
+        local record = notes:Find(fixture.name)
+        assert(record and record.key == fixture.name and record.note == fixture.text and page.key == fixture.name,
+            "could not save " .. fixture.name)
+    end
+    page.search.box:SetText("Verify")
+    page:RefreshList()
+    local keys = {}
+    for _, key in ipairs(page.list.ids) do keys[key] = true end
+    assert(keys[fixtures[1].name] and keys[fixtures[2].name], "Notes search merged matching first names")
+    assert(not notes:Find("Verify"), "a first name alone resolved a Forever identity")
+    Sample("note_query")
+    for _, fixture in ipairs(fixtures) do
+        page.search.box:SetText(fixture.name)
+        page:RefreshList()
+        local target
+        for _, row in ipairs(page.list.rows) do
+            if row.key == fixture.name and row:IsVisible() then target = row; break end
+        end
+        assert(target, "Notes query did not show " .. fixture.name)
+        Click(target)
+        assert(page.key == fixture.name and page.note.box:GetText() == fixture.text, "wrong note opened")
+        Click(page.delete)
+        assert(page.deletePending and notes:Find(fixture.name), "the first delete click should only ask for confirmation")
+        Click(page.delete)
+        assert(not notes:Find(fixture.name) and not page.records[fixture.name], "note survived confirmed delete")
+        owned[fixture.name] = nil
+    end
+    evidence.notes = { names = { fixtures[1].name, fixtures[2].name }, separateKeys = true, deleted = true }
+    probe:Log(fixtures[1].name, fixtures[2].name, "saved, queried and deleted independently")
+    Sample("notes_deleted")
+end)
+
+local settings, font, theme
+Step(0.06, function()
+    settings = OpenPage("settings")
+    Click(settings.buttons.display)
+    assert(settings.selected == "display", "Appearance and Scale did not open")
+    for _, row in ipairs(settings.panel.rows) do
+        if row.definition.key == "fontScale" then font = row end
+        if row.definition.choices and row.definition.set and not row.definition.key then theme = row end
+    end
+    assert(font and theme, "font or theme controls are unavailable")
+    Click(theme.control)
+    assert(ctx:IsMenuOpen(theme.control), "theme picker did not open")
+    local ids = {}
+    for _, entry in ipairs(ctx:GetMenu().items) do ids[entry.value] = true end
+    assert(ids["lycheegroupforever.default"] and ids["lycheegroupforever.frosted"], "built-in themes are missing")
+    ui:CloseMenu()
+    evidence.themeIds = { "lycheegroupforever.default", "lycheegroupforever.frosted" }
+    probe:Log("themes", table.concat(evidence.themeIds, ","))
+    Sample("open_settings")
+end)
+
+for _, value in ipairs({ 70, 100, 130 }) do
+    Step(0.06, function()
+        font.control.slider:SetValue(value)
+        assert(A:GetSetting("fontScale") == value and ctx.fontScale == value / 100
+            and settings.scale == value / 100 and font.value:GetText() == value .. "%", "font scale did not reflow")
+        local _, size = font.label:GetFont()
+        local previous = evidence.fontSizes[#evidence.fontSizes]
+        assert(size > 0 and (not previous or previous.points < size), "rendered font size did not increase")
+        evidence.fontSizes[#evidence.fontSizes + 1] = { percent = value, points = size }
+        probe:Log("font", value, size)
+        Sample("font_" .. value)
+    end)
+end
+
+local closeAt
+Step(0.06, function()
+    local beforeWidth, beforeHeight = ui.frame:GetSize()
+    local width, height = ui.Resize:Fit(ui, beforeWidth + 40, beforeHeight + 30)
+    if width == beforeWidth then width, height = ui.Resize:Fit(ui, beforeWidth - 40, beforeHeight - 30) end
+    local beforeContent = settings.contentWidth
+    assert(ui:SetWindowSize(width, height), "viewport has no space for a resize sample")
+    assert(math.abs(ui.frame:GetWidth() - width) < 1 and settings.contentWidth ~= beforeContent,
+        "native resize did not reflow Settings")
+    evidence.resize = { beforeWidth = beforeWidth, beforeHeight = beforeHeight, width = width, height = height,
+        beforeContentWidth = beforeContent, contentWidth = settings.contentWidth }
+    probe:Log("resize", beforeWidth, beforeHeight, width, height)
+    Sample("window_resize")
+    font.control.slider:SetValue(originalFont)
+    ui:RefreshWindowSize()
+    local savedWidth, savedHeight = A.Appearance:GetWindowSize()
+    assert(A:GetSetting("fontScale") == originalFont and savedWidth == originalWidth and savedHeight == originalHeight,
+        "original font scale or saved window size changed")
+    Click(ui.closeButton)
+    closeAt = GetTimePreciseSec()
+    Sample("window_closing")
+end)
+
+Step(0.55, function()
+    local waited = GetTimePreciseSec() - closeAt
+    if waited <= 0.45 then return false end
+    evidence.idle = VerifyIdle(waited)
+    Sample("window_closed")
+    if #failures > 0 then probe:Fail(table.concat(failures, "; ")) else probe:Finish(evidence) end
+end)
+
+local index, advance = 0
+advance = assert(probe:Callback(function()
+    timer = nil
+    if steps[index].action() == false then
+        timer = C_Timer.NewTimer(0.06, advance)
+    else
+        index = index + 1
+        if steps[index] then timer = C_Timer.NewTimer(steps[index].delay, advance) end
+    end
+end))
+index = 1
+timer = C_Timer.NewTimer(steps[index].delay, advance)
