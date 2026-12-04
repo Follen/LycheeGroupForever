@@ -1,0 +1,154 @@
+param(
+    [string]$TlaJar = $env:TLA2TOOLS
+)
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+
+if (-not $TlaJar -and $env:LOCALAPPDATA) {
+    $TlaJar = Join-Path $env:LOCALAPPDATA 'wewe/tools/tla2tools.jar'
+}
+if (-not $TlaJar -or -not (Test-Path -LiteralPath $TlaJar -PathType Leaf)) {
+    throw 'TLC jar is missing. Pass -TlaJar or set TLA2TOOLS to tla2tools.jar.'
+}
+$jar = (Resolve-Path -LiteralPath $TlaJar).Path
+$java = (Get-Command java -CommandType Application).Source | Select-Object -First 1
+$formal = Join-Path (Split-Path -Parent $PSScriptRoot) 'formal'
+
+$mutations = [ordered]@{
+    LoaderLifecycle = [ordered]@{
+        'skip-loading-guard' = 'NoDuplicateLoad'
+        'skip-ready-emit' = 'NoStrandedWaiters'
+        'skip-ready-owner-cleanup' = 'NoStrandedWaiters'
+        'skip-failed-owner-cleanup' = 'NoStrandedWaiters'
+        'skip-wake-prune' = 'WakePrunedAfterDispatch'
+        'unregister-active-event' = 'WakePrunedAfterDispatch'
+    }
+    NativeCommentLease = [ordered]@{
+        'omit-parent-restore' = 'ReleasedResources'
+        'omit-anchor-restore' = 'ReleasedResources'
+        'omit-font-restore' = 'ReleasedResources'
+        'omit-script-restore' = 'ReleasedResources'
+        'omit-appearance-restore' = 'ReleasedResources'
+        'omit-focus-restore' = 'ReleasedResources'
+        'clear-focus-on-empty-release' = 'ReleaseIsIdempotent'
+        'omit-auth-popup' = 'UnauthenticatedClickOpensPopup'
+        'skip-parent-watch' = 'LeasedParentOwned'
+    }
+    ForeverIdentity = [ordered]@{
+        'drop-surname-key' = 'DistinctSurnameKeys'
+        'alias-incomplete' = 'IncompleteDoesNotAlias'
+        'compare-first-only' = 'ExactSelf'
+        'reject-regional-hyphen' = 'SeparatorAliases'
+    }
+    SearchListingFsm = [ordered]@{
+        'skip-search-inflight-guard' = 'SearchQueueBound'
+        'append-pending-search' = 'SearchQueueBound'
+        'keep-pending-on-exit' = 'BrowseExitDropsPending'
+        'keep-backoff-on-exit' = 'BrowseExitClearsBackoff'
+        'skip-voice-rollback' = 'VoiceRolledBackOnRejection'
+        'omit-listing-timer-cancel' = 'ListingTimeoutCleared'
+    }
+}
+$knownFinding = 'BrowseExitClearsBackoff'
+
+function Invoke-Tlc {
+    param([string]$Spec, [string]$Configuration, [string]$Label)
+
+    Set-Content -LiteralPath "$Spec.cfg" -Value $Configuration -Encoding ascii
+    $output = & $java "-Djava.io.tmpdir=$scratch" -XX:+UseParallelGC -Xmx512m -cp $jar tlc2.TLC -workers 1 -fp 0 -metadir $Label -config "$Spec.cfg" $Spec 2>&1
+    $code = $LASTEXITCODE
+    $log = $output -join [Environment]::NewLine
+    $verdict = [regex]::Match($log, '(?m)^Error: Invariant (\w+) is violated\b')
+    [pscustomobject]@{
+        ExitCode = $code
+        Log = $log
+        Invariant = $verdict.Groups[1].Value
+        Passed = $code -eq 0 -and $log.Contains('Model checking completed. No error has been found.')
+        Counts = [regex]::Match($log, '(?m)^[\d,]+ states generated, [\d,]+ distinct states found, [\d,]+ states left on queue\.').Value
+    }
+}
+
+function Set-Mutation {
+    param([string]$Configuration, [string]$Mutation)
+
+    $Configuration -replace '(?m)^CONSTANT Mutation = "none"\r?$', ('CONSTANT Mutation = "{0}"' -f $Mutation)
+}
+
+$scratch = [IO.Directory]::CreateTempSubdirectory('lgf-tlc-').FullName
+$errors = 0
+$findings = 0
+$kills = 0
+Push-Location -LiteralPath $scratch
+try {
+    foreach ($spec in $mutations.Keys) {
+        Copy-Item -LiteralPath (Join-Path $formal "$spec.tla") -Destination $scratch
+        $config = Get-Content -Raw -LiteralPath (Join-Path $formal "$spec.cfg")
+        $rules = [regex]::Matches($config, '(?m)^INVARIANT (\w+)\r?$') |
+            ForEach-Object { $_.Groups[1].Value }
+        $covered = @($mutations[$spec].Values)
+        $uncovered = @($rules | Where-Object { $_ -notin $covered })
+        if ($uncovered.Count -gt 0) {
+            throw "$spec has invariants without a negative control. $uncovered"
+        }
+
+        $baseline = Invoke-Tlc $spec $config "$spec-baseline"
+        if ($baseline.Passed) {
+            Write-Output "PASS $spec $($baseline.Counts)"
+        } elseif ($spec -eq 'SearchListingFsm' -and $baseline.ExitCode -eq 12 -and $baseline.Invariant -eq $knownFinding) {
+            $findings++
+            Write-Output "FINDING $spec $knownFinding $($baseline.Counts)"
+            Write-Output $baseline.Log
+            $repaired = $config -replace 'CONSTANT ResetBrowseBackoff = FALSE', 'CONSTANT ResetBrowseBackoff = TRUE'
+            $control = Invoke-Tlc $spec $repaired "$spec-repair-control"
+            if ($control.Passed) {
+                Write-Output "PASS $spec repair control (model only) $($control.Counts)"
+            } else {
+                $errors++
+                Write-Output "FAIL $spec repair control $($control.Log)"
+            }
+            $otherRules = $config -replace "(?m)^INVARIANT $knownFinding\r?\n?", ''
+            $rest = Invoke-Tlc $spec $otherRules "$spec-other-invariants"
+            if ($rest.Passed) {
+                Write-Output "PASS $spec remaining invariants on current code $($rest.Counts)"
+            } else {
+                $errors++
+                Write-Output "FAIL $spec remaining invariants $($rest.Log)"
+            }
+        } else {
+            $errors++
+            Write-Output "FAIL $spec baseline $($baseline.Log)"
+        }
+
+        $mutationBase = $config -replace '(?m)^INVARIANT \w+\r?\n?', ''
+        foreach ($mutation in $mutations[$spec].Keys) {
+            $rule = $mutations[$spec][$mutation]
+            if ($rule -notin $rules) { throw "$spec mutation $mutation targets an unconfigured invariant $rule" }
+
+            $mutant = Set-Mutation $mutationBase $mutation
+            if ($mutation -eq 'keep-backoff-on-exit') {
+                $mutant = $mutant -replace 'CONSTANT ResetBrowseBackoff = FALSE', 'CONSTANT ResetBrowseBackoff = TRUE'
+            }
+            $mutant = $mutant.TrimEnd() + "$([Environment]::NewLine)INVARIANT $rule"
+            $result = Invoke-Tlc $spec $mutant "$spec-$mutation"
+            if ($result.ExitCode -eq 12 -and $result.Invariant -eq $rule) {
+                $kills++
+                Write-Output "CAUGHT $spec $mutation -> $rule"
+            } else {
+                $errors++
+                Write-Output "FAIL $spec $mutation expected $rule, got exit $($result.ExitCode)"
+                Write-Output $result.Log
+            }
+        }
+    }
+} finally {
+    Pop-Location
+    $scratchParent = Split-Path -Parent (Resolve-Path -LiteralPath $scratch).Path
+    if ($scratchParent -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath())) {
+        Remove-Item -LiteralPath $scratch -Recurse -Force
+    }
+}
+
+Write-Output "FORMAL mutations caught=$kills, baseline findings=$findings, unexpected results=$errors"
+if ($errors -gt 0 -or $findings -gt 0) { exit 1 }
+exit 0
