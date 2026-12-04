@@ -1,0 +1,41 @@
+## Interface: 16001
+## AllowLoadGameType: camelot
+## Title: Lychee LFG
+## Title-zhCN: |cffD53C49荔枝|r组队 · 无限
+## Title-zhTW: |cffD53C49荔枝|r組隊 · 無限
+## Notes: Group finding and player notes for World of Warcraft: Forever.
+## Notes-zhCN: 无限服组队与玩家记录。
+## Notes-zhTW: 無限服組隊與玩家紀錄。
+## Author: FollenFang
+## Version: 1.0.0
+## SavedVariables: LycheeGroupForeverDB
+## SavedVariablesPerCharacter: LycheeGroupForeverPrefsDB
+## OptionalDeps: EllesmereUI, EllesmereUIDataBars
+## IconTexture: Interface\AddOns\LycheeGroupForever\Media\addon-logo.tga
+Libs\LycheeUI\embeds.xml
+Locale.lua
+Core\Events.lua
+Core\Registry.lua
+Core\Loader.lua
+Platform\Compat.lua
+Platform\Identity.lua
+Platform\WorldData.lua
+Platform\Roster.lua
+Configuration.lua
+FindPreferences.lua
+Core.lua
+Theme\Defaults.lua
+Theme\Elements.lua
+Theme\FindElements.lua
+Theme\Import.lua
+Appearance.lua
+Fonts.lua
+BrandMotion.lua
+Floating.lua
+API.lua
+Adapters\Rurutia.lua
+Adapters\DataBroker.lua
+Minimap.lua
+Entrypoints.lua
+ActivityLabels.lua
+Presentation.lua

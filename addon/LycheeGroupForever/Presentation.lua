@@ -1,0 +1,80 @@
+local A = _G.LycheeGroupForever
+local C = A.Platform.Compat
+local P = {}
+A.Presentation = P
+A.GroupPresentation = P
+
+local roles = {
+    TANK = { labelKey = "tank", icon = A.Media("role-tank.tga") },
+    HEALER = { labelKey = "healer", icon = A.Media("role-healer.tga") },
+    DAMAGER = { labelKey = "dps", icon = A.Media("role-dps.tga") },
+}
+
+function P.Role(role)
+    local entry = roles[C.CleanValue(role)]
+    return entry and A:T(entry.labelKey) or A:T("unknown"), entry and entry.icon
+end
+
+local function Positive(value)
+    value = C.CleanValue(value)
+    if type(value) == "number" and value > 0 and value < math.huge then return math.floor(value) end
+end
+
+function P.FormatLevel(minimum, maximum)
+    minimum, maximum = Positive(minimum), Positive(maximum)
+    if minimum and maximum and maximum > minimum then return A:T("levelRange", minimum, maximum) end
+    local level = minimum or maximum
+    return level and A:T("levelValue", level) or A:T("unknown")
+end
+
+function P.FormatAge(seconds)
+    seconds = C.CleanValue(seconds)
+    if type(seconds) ~= "number" or not (seconds >= 0 and seconds < math.huge) then return A:T("unknown") end
+    if seconds < 1 then return A:T("ageNow") end
+    if seconds < 60 then return A:T("ageSeconds", math.floor(seconds)) end
+    if seconds < 3600 then return A:T("ageMinutes", math.floor(seconds / 60)) end
+    if seconds < 86400 then return A:T("ageHours", math.floor(seconds / 3600)) end
+    return A:T("ageDays", math.floor(seconds / 86400))
+end
+
+local function Profile(kind, rosterMode)
+    return {
+        kind = kind, rosterMode = rosterMode,
+        applicant = { source = "applicant", canOpenDetails = true, showPlayerLinks = kind ~= "pvp" },
+    }
+end
+
+local dungeon, raid = Profile("dungeon", "list"), Profile("raid", "groups")
+local pvp, largePvp = Profile("pvp", "list"), Profile("pvp", "groups")
+local other, large = Profile("other", "list"), Profile("other", "groups")
+local sources = {
+    roster = { source = "roster", canOpenDetails = true, showPlayerLinks = true },
+    search = { source = "search", canOpenDetails = false, showPlayerLinks = false },
+}
+
+local function Resolve(category, capacity)
+    if category == 2 then return dungeon end
+    if category == 114 then return raid end
+    local grouped = type(capacity) == "number" and capacity > 5
+    if category == 118 then return grouped and largePvp or pvp end
+    return grouped and large or other
+end
+
+function P.Activity(activity)
+    if activity then return Resolve(activity.categoryID, activity.maxNumPlayers) end
+    return other
+end
+
+function P.Result(record)
+    local activity = record.activity or {}
+    return Resolve(record.categoryID or activity.categoryID, record.maxNumPlayers or activity.maxNumPlayers)
+end
+
+function P.Member(source, activity)
+    return source == "applicant" and P.Activity(activity).applicant or sources[source]
+end
+
+function P.GameTextColor(theme, color)
+    local tint = theme.gameTextTint
+    return color.r * tint[1], color.g * tint[2], color.b * tint[3]
+end

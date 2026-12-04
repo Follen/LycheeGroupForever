@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="LYCHEEGROUPFOREVER_TOGGLE" header="LYCHEEGROUPFOREVER" category="BINDING_HEADER_LYCHEEGROUPFOREVER">
+        LycheeGroupForever:Toggle();
+    </Binding>
+</Bindings>
