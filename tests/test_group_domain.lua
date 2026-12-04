@@ -1,0 +1,657 @@
+local function StandaloneFixture()
+    local env = setmetatable({}, { __index = _G })
+    env._G = env
+    local core = {}
+    local function Load(...)
+        for index = 1, select("#", ...) do
+            local path = "addon/LycheeGroupForever/" .. select(index, ...) .. ".lua"
+            setfenv(assert(loadfile(path)), env)("LycheeGroupForever", core)
+        end
+        return env.LycheeGroupForever
+    end
+    return env, Load
+end
+
+local function LoadGroup(env, group, ...)
+    for index = 1, select("#", ...) do
+        local path = "addon/LycheeGroupForever_Group/" .. select(index, ...) .. ".lua"
+        setfenv(assert(loadfile(path)), env)("LycheeGroupForever_Group", group)
+    end
+    return group
+end
+
+local function TestDomain(eq)
+    local group = LoadGroup(setmetatable({}, { __index = _G }), {}, "Domain/Preferences", "Domain/FilterSort")
+    local P, F = group.Preferences, group.FilterSort
+    for _, category in ipairs({ 2, 114, 116, 118, 120 }) do
+        eq(P.CategoryID(tostring(category)), category)
+    end
+    eq(P.CategoryID(3), nil)
+    eq(P.CategoryID(0 / 0), nil)
+    eq(P.Normalize().category, "2")
+    eq(P.Normalize({ category = "114" }, 116).category, "116")
+    local filters = P.Normalize({
+        category = "118", minLevel = "80.7", maxLevel = 12, onlySelectedDungeons = true,
+        tank = 1, healer = true, dps = false, rolesMode = "bad", listingKind = "bad", sort = "bad",
+        searchMode = "bad", notes = "bad", keyword = "  ZF   ",
+        selectedActivities = { ["805"] = true, [811] = true, [-2] = true, [1.5] = true, [2] = 1 },
+        selectedGroups = { ["20"] = true, [22] = false },
+    })
+    eq(filters.category, "118")
+    eq(filters.minLevel, 12)
+    eq(filters.maxLevel, 80)
+    eq(filters.onlySelectedDungeons, true)
+    eq(filters.tank, false)
+    eq(filters.healer, true)
+    eq(filters.dps, false)
+    eq(filters.rolesMode, "any")
+    eq(filters.listingKind, "all")
+    eq(filters.sort, "default")
+    eq(filters.searchMode, "activity")
+    eq(filters.notes, false)
+    eq(filters.keyword, "ZF")
+    eq(filters.selectedActivities[805], true)
+    eq(filters.selectedActivities[811], true)
+    eq(filters.selectedActivities[-2], nil)
+    eq(filters.selectedActivities[1.5], nil)
+    eq(filters.selectedActivities[2], nil)
+    eq(filters.selectedGroups[20], true)
+    eq(filters.selectedGroups[22], nil)
+    eq(P.Normalize({ minLevel = -3, maxLevel = 9999 }).minLevel, 1)
+    eq(P.Normalize({ minLevel = -3, maxLevel = 9999 }).maxLevel, 999)
+    eq(P.Normalize({ minLevel = math.huge }).minLevel, false)
+    eq(P.Normalize({ maxLevel = 0 / 0 }).maxLevel, false)
+    eq(P.Validate(filters), true)
+    eq(P.Validate({ category = "3" }), false)
+    eq(P.Validate({ unknown = true }), false)
+    eq(P.Validate({ minLevel = 40, maxLevel = 30 }), false)
+    eq(P.Validate({ minLevel = "20" }), false)
+    eq(P.Validate({ listingKind = true }), false)
+    eq(P.Validate({ selectedGroups = { ["20"] = true } }), false)
+    eq(P.Validate({ selectedActivities = { [10] = false } }), false)
+
+    local scarlet = { id = 805, groupKey = 805, name = "Scarlet Monastery" }
+    local library = { id = 827, groupKey = 805, name = "Scarlet Monastery Library", shortName = "Lib" }
+    local direMaul = { id = 813, groupKey = 813, name = "Dire Maul" }
+    local rows = {
+        {
+            id = 14, categoryID = 2, listingKind = "solo", leaderLevel = 60, leaderName = "Zed Surname",
+            leaderClass = "MAGE", leaderSpecID = 63, age = 30, activityName = scarlet.name, activities = { scarlet },
+            comment = "bring water [%", memberCounts = { LEADER_ROLE_DAMAGER = true }, isFriend = true,
+            noteType = "caution", blocked = true,
+        },
+        {
+            id = 9, categoryID = 2, listingKind = "group", leaderLevel = 45, leaderName = "Anna Surname",
+            leaderClass = "WARRIOR", age = 25, activityName = library.name, activities = { library, direMaul },
+            memberCounts = { TANK_REMAINING = 1, HEALER_REMAINING = 2, DAMAGER_REMAINING = 0 },
+            classes = { SHAMAN = true, DRUID = true }, specs = { [105] = true }, numGuildMates = 1,
+            noteType = "positive", recommended = true,
+        },
+        {
+            id = 5, categoryID = 2, listingKind = "group", leaderName = "Tara Surname",
+            leaderClass = "DRUID", age = 12, activityName = direMaul.name, activities = { direMaul },
+            memberCounts = { TANK_REMAINING = 1 }, classes = { MAGE = true, EVOKER = true },
+        },
+        {
+            id = 6, categoryID = 2, listingKind = "group", leaderName = "Ben Surname",
+            leaderClass = "SHAMAN", age = 12, activityName = direMaul.name, activities = { direMaul },
+            memberCounts = { HEALER_REMAINING = 1 }, numBNetFriends = 2, noteType = "neutral",
+        },
+        { id = 20, categoryID = 114, listingKind = "solo", leaderLevel = 60 },
+        { id = 21, categoryID = 2, listingKind = "solo", leaderLevel = 60, hasSelf = true },
+        { id = 22, categoryID = 2, listingKind = "solo", leaderLevel = 60, isDelisted = true },
+    }
+
+    local function Select(expected, options, player)
+        local ids = {}
+        for index, row in ipairs(F.Select(rows, P.Normalize(options), player or {})) do ids[index] = row.id end
+        eq(table.concat(ids, ","), expected)
+    end
+
+    Select("6,9,5,14")
+    Select("20", { category = "114" })
+    Select("14", { minLevel = 50, maxLevel = 60 })
+    Select("9", { minLevel = 45, maxLevel = 45 })
+    Select("", { minLevel = 61 })
+    Select("14", { listingKind = "solo" })
+    Select("6,9,5", { listingKind = "group" })
+    Select("9,14", { keyword = "  sCaRlEt  " })
+    Select("9", { keyword = "lib" })
+    Select("14", { keyword = "WATER" })
+    Select("14", { keyword = "[%" })
+    Select("", { keyword = "anna" })
+    Select("9", { keyword = "ANN", searchMode = "leader" })
+    Select("6,9,5", { tank = true, healer = true })
+    Select("9", { tank = true, healer = true, rolesMode = "all" })
+    Select("14", { dps = true })
+    Select("6,14", { friendsOnly = true })
+    Select("9", { guildOnly = true })
+    Select("6,9,5", { hideBlocked = true })
+    Select("9", { recommendedOnly = true })
+    Select("6,9,14", { notes = "any" })
+    Select("9", { notes = "positive" })
+    Select("14", { notes = "caution" })
+    Select("6,9,5", { notes = "noCaution" })
+    Select("6,9", { bloodlust = true })
+    Select("6,9", { sameClass = true }, { class = "MAGE" })
+    Select("6,5,14", { sameSpec = true }, { specID = 105 })
+    Select("9", { selectedActivities = { [827] = true } })
+    Select("9,14", { selectedGroups = { [805] = true } })
+    Select("14", { selectedGroups = { [805] = true }, onlySelectedDungeons = true })
+    Select("9,14", { selectedGroups = { [805] = true, [813] = true }, selectedActivities = { [805] = true },
+        onlySelectedDungeons = true, keyword = "scarlet" })
+    Select("14,9,5,6", { sort = "oldest" })
+    Select("5,6,9,14", { sort = "newest" })
+    Select("14,9,5,6", { sort = "level" })
+    Select("5,6,14,9", { sort = "activity" })
+    Select("9,6,5,14", { sort = "leader" })
+
+    local prior = { rows[1], rows[2], rows[3] }
+    local current = F.Copy(prior)
+    eq(next(F.ChangedKeys(prior, current)), nil)
+    current[1].memberCounts.LEADER_ROLE_DAMAGER = false
+    current[3] = rows[4]
+    local diff = F.ChangedKeys(prior, current)
+    eq(diff[14], true)
+    eq(diff[9], nil)
+    eq(diff[5], true)
+    eq(diff[6], true)
+    eq(rows[1].memberCounts.LEADER_ROLE_DAMAGER, true)
+    current[2], current[3] = current[3], current[2]
+    eq(F.ChangedKeys(prior, current)[9], true)
+end
+
+local function TestAdapters(eq, fixture)
+    local env, load = fixture()
+    local A = load("Locale", "Core/Events", "Core/Registry", "Core/Loader", "Platform/Compat",
+        "Platform/Identity", "Platform/WorldData", "Configuration", "FindPreferences", "Core")
+    local now, timers, frame, calls, tells = 0, {}, nil, {}, {}
+    local bulkReads, rowReads, friendReads, activityRequests = 0, 0, 0, 0
+    local pending, active, grouped, authority, locked = nil, nil, false, true, false
+    local voiceProvider, voiceChannel, voiceEnabled, writes = "10", nil, true, {}
+    local playerClass, secret = "MAGE", {}
+    env.issecretvalue = function(value) return value == secret end
+    env.RegionalUniqueNamesEnabled = function() return true end
+    env.WOW_PROJECT_ID, env.BNET_CLIENT_WOW = 18, "WoW"
+    env.LE_PARTY_CATEGORY_HOME = 1
+    env.Enum = {
+        PremadeGroupFinderStyle = { Vanilla = 1 },
+        LFGEntryVoiceMode = { None = 0, Legacy = 1, Discord = 2, Custom = 3 },
+        VoiceProviderID = { Legacy = 10, Discord = 20 },
+    }
+    env.Constants = { LFGConstsExposed = { GROUP_FINDER_MAX_ACTIVITY_CAPACITY = 4 } }
+    env.GetTime = function() return now end
+    env.C_Timer = { NewTimer = function(delay, callback)
+        local timer = { at = now + delay, callback = callback }
+        function timer:Cancel() self.cancelled = true end
+        timers[#timers + 1] = timer
+        return timer
+    end }
+    env.CreateFrame = function()
+        frame = { scripts = {}, events = {} }
+        function frame:SetScript(name, callback) self.scripts[name] = callback end
+        function frame:RegisterEvent(event) self.events[event] = true end
+        function frame:UnregisterEvent(event) self.events[event] = nil end
+        return frame
+    end
+    local function Emit(name, ...)
+        if frame.events[name] then frame.scripts.OnEvent(frame, name, ...) end
+    end
+    local function Advance(dt)
+        now = now + dt
+        for _, timer in ipairs(timers) do
+            if not timer.cancelled and timer.at <= now then
+                timer.fired = true
+                timer.callback()
+            end
+        end
+        if frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame, dt) end
+    end
+    local rosterOwner
+    A.Platform.Roster = {
+        Get = function() return { { nameKey = "Jaina Proudmoore", guid = "player-guid" } } end,
+        Acquire = function(_, owner) rosterOwner = owner end,
+        Release = function() rosterOwner = nil end,
+        CanManageListing = function() return authority end,
+    }
+    env.IsInGroup = function() return grouped end
+    env.UnitIsGroupLeader = function() return authority end
+    env.GetNumGroupMembers = function() return grouped and 3 or 0 end
+    env.UnitLevel = function() return 60 end
+    env.UnitClass = function() return "Mage", playerClass end
+    env.C_SpecializationInfo = {
+        GetSpecialization = function() return 1 end,
+        GetSpecializationInfo = function() return 63, "Fire", nil, 1, "DAMAGER" end,
+        GetNumSpecializationsForClassID = function(class) return class == 8 and 1 or 0 end,
+        GetSpecializationInfoForClassID = function() return 63, "Fire", nil, 1, "DAMAGER" end,
+    }
+    env.InCombatLockdown = function() return false end
+    env.C_LFGInfo = { CanPlayerUsePremadeGroup = function() return true end }
+    env.C_ChatInfo = { InChatMessagingLockdown = function() return locked end }
+    env.ChatFrameUtil = { SendTell = function(target) tells[#tells + 1] = target end }
+    env.C_Discord = { IsVoiceEnabled = function() return voiceEnabled end }
+    env.C_VoiceChat = {
+        GetActiveChannelID = function() return voiceChannel end,
+        GetActiveVoiceProviderID = function() return tonumber(voiceProvider) end,
+    }
+    env.GetCVar = function() return voiceProvider end
+    env.SetCVar = function(name, value)
+        eq(name, "voiceProvider")
+        writes[#writes + 1], voiceProvider = value, tostring(value)
+    end
+    env.C_FriendList = {
+        IsLegacyFriendSystemEnabled = function() return true end,
+        GetNumFriends = function() friendReads = friendReads + 1; return 1 end,
+        GetFriendInfoByIndex = function() return { name = "Jaina Proudmoore" } end,
+    }
+    env.BNGetNumFriends = function() return 1 end
+    env.C_BattleNet = {
+        GetFriendNumGameAccounts = function() return 1 end,
+        GetFriendGameAccountInfo = function()
+            return { clientProgram = "WoW", wowProjectID = 18, isOnline = true, isInCurrentRegion = true,
+                characterName = "Thrall Warchief", playerGuid = "player-guid" }
+        end,
+    }
+    env.C_Club = {
+        GetGuildClubId = function() return 1 end,
+        GetClubMembers = function() return { secret, 2 } end,
+        GetMemberInfo = function(_, id)
+            eq(id, 2)
+            return { name = "Jaina Proudmoore" }
+        end,
+    }
+    local activities = {
+        [805] = { categoryID = 2, fullName = "Scarlet Monastery Graveyard", minLevelSuggestion = 28 },
+        [999] = { categoryID = 2, fullName = "Gnomeregan", minLevelSuggestion = 29 },
+        [827] = { categoryID = 2, fullName = "Scarlet Monastery Library", minLevelSuggestion = 33 },
+        [701] = { categoryID = 114, fullName = "Molten Core" },
+        [903] = { categoryID = 116, fullName = "Westfall - A", shortName = "Westfall", mapID = 45, groupFinderActivityGroupID = 4 },
+        [904] = { categoryID = 116, fullName = "Westfall - A", shortName = "Westfall", mapID = 45, groupFinderActivityGroupID = 4 },
+    }
+    local categoryIDs = { [2] = { 827, 999, 805, secret }, [114] = { 701 }, [116] = { 903 } }
+    env.LFGUtil_GetFilteredActivities = function(id) return categoryIDs[id] end
+    local nativeRows, nativeIDs, nativeLeaders, nativeMembers = {}, {}, {}, {}
+    local create, update, remove, search
+    local savedRoles = { tank = false, healer = true, dps = false }
+    env.C_LFGListRoles = {
+        GetRoles = function() return pending end,
+        GetSavedRoles = function() return savedRoles end,
+        SetRoles = function(roles) pending = roles; return true end,
+    }
+    env.C_LFGList = {
+        GetPremadeGroupFinderStyle = function() return 1 end,
+        RequestAvailableActivities = function() activityRequests = activityRequests + 1 end,
+        GetAvailableCategories = function() return { 120, 114, 2, 3, 116, 118 } end,
+        GetLfgCategoryInfo = function(id) return { name = "Category " .. id } end,
+        GetActivityInfoTable = function(id) return activities[id] end,
+        GetActivityGroupInfo = function() return "Eastern Kingdoms" end,
+        GetAvailableActivityGroups = function() return { 4 } end,
+        GetAvailableActivities = function(id, group) return group and { 904 } or categoryIDs[id] end,
+        HasActiveEntryInfo = function() return active ~= nil end,
+        GetActiveEntryInfo = function() return active end,
+        CreateListing = function(payload) return create(payload) end,
+        UpdateListing = function(payload) return update(payload) end,
+        RemoveListing = function() return remove() end,
+        Search = function(...)
+            calls[#calls + 1] = { n = select("#", ...), ... }
+            if search then return search() end
+        end,
+        GetSearchResults = function()
+            bulkReads = bulkReads + 1
+            return #nativeIDs, nativeIDs
+        end,
+        GetSearchResultInfo = function(id) rowReads = rowReads + 1; return nativeRows[id] end,
+        GetSearchResultLeaderInfo = function(id) return nativeLeaders[id] end,
+        GetSearchResultPlayerInfo = function(id, index) return nativeMembers[id] and nativeMembers[id][index] end,
+        GetSearchResultMemberCounts = function() return { LEADER_ROLE_DAMAGER = true, TANK_REMAINING = 0 } end,
+        GetSearchResultEncounterInfo = function() return { "Lucifron", secret, "Magmadar" } end,
+    }
+    local group = {}
+    local toc = assert(io.open("addon/LycheeGroupForever_Group/LycheeGroupForever_Group.toc", "r"))
+    for line in toc:lines() do
+        if line:match("%.lua$") and not line:match("^Libs") then
+            LoadGroup(env, group, (line:sub(1, -5):gsub("\\", "/")))
+        end
+    end
+    toc:close()
+
+    eq(A.Registry:GetService("group"), group)
+    eq(A.Loader:GetState("group"), "ready")
+    eq(A.Registry:GetFloatingProviders()[1].id, "group.listing")
+    eq(frame.scripts.OnUpdate, nil)
+    eq(frame.events.FRIENDLIST_UPDATE, nil)
+    eq(friendReads, 0)
+    eq(activityRequests, 0)
+    eq(group:GetCategories()[1].id, 2)
+    eq(group:GetCategories()[3].id, 116)
+    eq(#group:GetCategories(), 5)
+    eq(group:GetActivities(2)[1].id, 805)
+    eq(group:GetActivities(2)[2].id, 827)
+    eq(group:GetActivities(2)[3].id, 999)
+    eq(#group:GetActivityGroups(2)[1].variants, 2)
+    local area = group:GetActivityGroups(116)[1].children[1]
+    eq(area.name, "Westfall")
+    eq(area.parentKey, 4)
+    eq(#area.variants, 2)
+    eq(group:GetActivities(116)[2].areaKey, area.key)
+    env.C_LFGList.GetLfgCategoryInfo = function() return { name = "Updated" } end
+    Emit("LFG_LIST_AVAILABILITY_UPDATE")
+    eq(group:GetCategories()[1].name, "Updated")
+
+    local searchView, createView = {}, {}
+    group:Attach(searchView, "search")
+    eq(activityRequests, 1)
+    eq(friendReads, 0)
+    eq(frame.events.FRIENDLIST_UPDATE, true)
+    group:Attach(createView, "create")
+    eq(rosterOwner, group.Game)
+    eq(group:GetRoster()[1].isCharFriend, true)
+    eq(group:GetRoster()[1].isGuildMate, true)
+    eq(group:GetRoster()[1].isBNetFriend, true)
+    eq(friendReads, 1)
+    group:Detach(createView)
+    eq(rosterOwner, nil)
+    eq(frame.events.FRIENDLIST_UPDATE, true)
+
+    eq(group:SearchFromClick(2, { 805, 805, 701 }), true)
+    eq(group:GetSearchState(), "searching")
+    eq(#calls, 1)
+    eq(calls[1].n, 7)
+    eq(calls[1][1], 2)
+    eq(calls[1][2], 0)
+    eq(calls[1][3], 0)
+    eq(calls[1][4], nil)
+    eq(calls[1][5], false)
+    eq(calls[1][6], nil)
+    eq(table.concat(calls[1][7], ","), "805")
+    eq(group:SearchFromClick(2, 827), false)
+    eq(group:SearchFromClick(2, 999), false)
+    eq(#calls, 1)
+    local _, queued = group:GetSearchState()
+    eq(queued, true)
+    Emit("LFG_LIST_SEARCH_FAILED", "throttled")
+    eq(timers[#timers].cancelled, true)
+    eq(group:GetSearchState(), "throttled")
+    local delays = { 5, 10, 20, 40, 60, 60 }
+    for index, delay in ipairs(delays) do
+        local _, hasPending, remaining = group:GetSearchState()
+        eq(hasPending, true)
+        eq(remaining, delay)
+        eq(group:SubmitPendingSearchFromClick(), false)
+        eq(#calls, index)
+        Advance(delay)
+        eq(#calls, index)
+        eq(group:SubmitPendingSearchFromClick(), true)
+        eq(calls[#calls][7][1], 999)
+        if index < #delays then Emit("LFG_LIST_SEARCH_FAILED", "SOME_RATE_LIMIT_ERROR") end
+    end
+    local countBeforeSwitch = #calls
+    eq(group:SearchFromClick(114, 701), false)
+    eq(group:GetSearchState(), "idle")
+    eq(timers[#timers].cancelled, true)
+    Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    eq(frame.scripts.OnUpdate, nil)
+    eq(#calls, countBeforeSwitch)
+    eq(group:SubmitPendingSearchFromClick(), true)
+    eq(calls[#calls][1], 114)
+    local raid = {
+        activityIDs = { 701 }, leaderName = "Jaina Proudmoore", partyGUID = "party-guid",
+        numMembers = 2, numBNetFriends = 2, numCharFriends = 1, numGuildMates = 3, age = 20,
+        hasSelf = false, isDelisted = false, comment = "Fresh",
+    }
+    nativeRows[7] = raid
+    nativeRows[9] = secret
+    nativeIDs = { 7, 9, secret }
+    nativeLeaders[7] = { name = raid.leaderName, classFilename = "MAGE", specName = "Fire", level = 59 }
+    nativeMembers[7] = {
+        { name = raid.leaderName, classFilename = "MAGE", level = 59, isLeader = true },
+        { name = secret, classFilename = "SHAMAN", level = secret },
+    }
+    Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    eq(timers[#timers].cancelled, true)
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 7)
+    Advance(0.15)
+    eq(group:GetResultCount(), 0)
+    eq(bulkReads, 0)
+    Advance(0.06)
+    eq(bulkReads, 1)
+    eq(rowReads, 2)
+    eq(group:GetResultCount(), 1)
+    eq(frame.scripts.OnUpdate, nil)
+    local row = group:GetResult(7)
+    eq(row.leaderLevel, 59)
+    eq(row.listingKind, "group")
+    eq(row.numBNetFriends, 2)
+    eq(row.numCharFriends, 1)
+    eq(row.numGuildMates, 3)
+    eq(row.progressCount, 2)
+    eq(row.encounters[2], "Magmadar")
+    eq(row.isGuildMate, true)
+    eq(row.isCharFriend, true)
+    eq(group:GetIDsForNote("Jaina Proudmoore")[7], true)
+    eq(group:GetSnapshot().changedKeys[7], true)
+    row.activities[1].name = "mutated"
+    eq(group:GetResult(7).activities[1].name, "Molten Core")
+    local details = group:GetResultDetails(7)
+    eq(details.members[2].class, "SHAMAN")
+    eq(details.members[2].name, nil)
+    eq(details.members[2].level, nil)
+    eq(details.counts.LEADER_ROLE_DAMAGER, true)
+    eq(group:SetFilters({ bloodlust = true }), true)
+    Advance(0)
+    eq(group:GetResultCount(), 1)
+    eq(group:SetFilters({ sameClass = true }), true)
+    Advance(0)
+    eq(group:GetResultCount(), 0)
+    eq(group:SetFilters({ sameClass = false }), true)
+    Advance(0)
+    eq(group:SetFilters({ sameSpec = true }), true)
+    Advance(0)
+    eq(group:GetResultCount(), 0)
+    eq(group:SetFilters({ sameSpec = false }), true)
+    Advance(0)
+
+    local resultReads = rowReads
+    raid.comment = "Second"
+    nativeLeaders[7] = secret
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 7)
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 7)
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", secret)
+    Advance(0)
+    eq(rowReads, resultReads + 1)
+    eq(bulkReads, 1)
+    eq(group:GetResult(7).leaderLevel, nil)
+    eq(group:GetResult(7).comment, "Second")
+    eq(group:GetChangedResults()[7], true)
+    eq(frame.scripts.OnUpdate, nil)
+
+    local note = { rating = "blocked", note = "Avoid\nDetails" }
+    A.Registry:RegisterService("notes", { Find = function(_, key) return key == raid.leaderName and note end })
+    A.Events:Emit("notes:changed", { Unknown = true })
+    eq(frame.scripts.OnUpdate, nil)
+    A.Events:Emit("notes:changed", { [raid.leaderName] = true })
+    Advance(0)
+    eq(group:GetChangedResults()[7], true)
+    eq(group:GetResult(7).noteType, "caution")
+    eq(group:GetResult(7).noteReason, "Avoid")
+    eq(group:SetFilters({ hideBlocked = true }), true)
+    Advance(0)
+    eq(group:GetResultCount(), 0)
+    note = { rating = "recommended", note = "Good" }
+    A.Events:Emit("notes:changed", { [raid.leaderName] = true })
+    Advance(0)
+    eq(group:GetResult(7).noteType, "positive")
+
+    local id, guid, leader = 7, raid.partyGUID, raid.leaderName
+    eq(group:WhisperResult(id, guid, leader), true)
+    eq(tells[1], "Jaina-Proudmoore")
+    local readsBeforeLock = rowReads
+    locked = true
+    eq(group:WhisperResult(id, guid, leader), false)
+    eq(rowReads, readsBeforeLock)
+    locked = false
+    eq(group:WhisperResult(id, secret, leader), false)
+    eq(group:WhisperResult(id, "wrong", leader), false)
+    eq(group:WhisperResult(id, guid, "wrong"), false)
+    raid.partyGUID = "changed"
+    eq(group:WhisperResult(id, guid, leader), false)
+    raid.partyGUID, raid.leaderName = guid, "Other Leader"
+    eq(group:WhisperResult(id, guid, leader), false)
+    raid.leaderName, raid.isDelisted = leader, true
+    eq(group:WhisperResult(id, guid, leader), false)
+    raid.isDelisted, raid.hasSelf = false, true
+    eq(group:WhisperResult(id, guid, leader), false)
+    raid.hasSelf = secret
+    eq(group:WhisperResult(id, guid, leader), false)
+    raid.hasSelf = false
+    nativeRows[id] = secret
+    eq(group:WhisperResult(id, guid, leader), false)
+    nativeRows[id] = raid
+    eq(#tells, 1)
+
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    eq(type(frame.scripts.OnUpdate), "function")
+    group:Detach(searchView)
+    eq(group:GetResultCount(), 0)
+    eq(group:GetChangedResults()[7], true)
+    eq(frame.scripts.OnUpdate, nil)
+    eq(frame.events.FRIENDLIST_UPDATE, nil)
+    eq(frame.events.LFG_LIST_SEARCH_RESULT_UPDATED, nil)
+    eq(frame.events.LFG_LIST_SEARCH_RESULTS_RECEIVED, nil)
+    Advance(1)
+    eq(bulkReads, 1)
+
+    eq(group:GetActiveVoiceMode(), 0)
+    voiceChannel = 17
+    eq(group:GetActiveVoiceMode(), 1)
+    voiceEnabled = false
+    eq(group:GetVoiceOptions()[3].enabled, false)
+    eq(group:Publish({ activityID = 805, voiceMode = 2 }), false)
+    eq(#writes, 0)
+    voiceEnabled = true
+
+    local listing = { activityIDs = { 805, 827 }, categoryID = 2, label = "  Scarlet run  ", newPlayerFriendly = true,
+        generalPlaystyle = 1, voiceMode = 2, roles = { dps = true } }
+    grouped, authority = true, false
+    local canPublish, why = group:Publish(listing)
+    eq(canPublish, false)
+    eq(why, group:T("listingPermission"))
+    eq(#writes, 0)
+    grouped, authority = false, true
+    create = function(payload)
+        eq(voiceProvider, "20")
+        eq(payload.newPlayerFriendly, true)
+        eq(payload.generalPlaystyle, 1)
+        eq(table.concat(payload.activityIDs, ","), "805,827")
+        return false
+    end
+    eq(group:Publish(listing), false)
+    eq(group:IsListingPending(), false)
+    eq(#writes, 2)
+    eq(writes[1], 20)
+    eq(writes[2], "10")
+    eq(voiceProvider, "10")
+    eq(group:ConsumeListingResult().kind, "publish")
+    create = function()
+        Emit("LFG_LIST_ENTRY_CREATION_FAILED")
+        return true
+    end
+    eq(group:Publish(listing), false)
+    eq(voiceProvider, "10")
+    eq(group:IsListingPending(), false)
+
+    eq(group:GetRoles().healer, true)
+    eq(group:GetSavedRoles().dps, false)
+    create = function() return true end
+    eq(group:Publish(listing), true)
+    eq(group:GetActiveVoiceMode(), 2)
+    eq(group:GetRoles().dps, true)
+    eq(group:IsListingPending(), true)
+    local listingTimer = timers[#timers]
+    eq(listingTimer.cancelled, nil)
+    active = { activityIDs = { 805, 827 }, name = secret, voiceMode = 2, newPlayerFriendly = true }
+    Emit("LFG_LIST_ACTIVE_ENTRY_UPDATE", true)
+    eq(listingTimer.cancelled, true)
+    eq(group:IsListingPending(), false)
+    eq(group:GetListing().name, nil)
+    eq(group:GetListing().voiceMode, 2)
+    eq(A.Registry:GetFloatingProviders()[1].getSummary().recruiting, true)
+    eq(group:ConsumeListingResult().error, nil)
+    eq(group:ConsumeListingResult(), nil)
+    update = function(payload)
+        eq(payload.generalPlaystyle, nil)
+        eq(payload.voiceMode, 2)
+        return true
+    end
+    eq(group:Update({ activityIDs = { 805, 827 } }), true)
+    listingTimer = timers[#timers]
+    Emit("LFG_LIST_ENTRY_CREATION_FAILED")
+    eq(listingTimer.cancelled, true)
+    eq(group:IsListingPending(), false)
+    eq(group:ConsumeListingResult().error, group:T("updateFailed"))
+    remove = function()
+        active = nil
+        Emit("LFG_LIST_ACTIVE_ENTRY_UPDATE", false)
+    end
+    eq(group:RemoveListing(), true)
+    eq(group:IsListingPending(), false)
+    eq(group:GetListing(), nil)
+    eq(A.Registry:GetFloatingProviders()[1].getSummary(), nil)
+
+    local success, presetID = group:SaveCreationPreset(listing)
+    eq(success, true)
+    eq(presetID, 1)
+    eq(group:GetCreationPresets()[1].label, "Scarlet run")
+    eq(group:GetCreationPresets()[1].roles.dps, true)
+    eq(env.LycheeGroupForeverGroupDB.creationPresets[1].voiceMode, 2)
+    listing.label = "Updated"
+    eq(group:SaveCreationPreset(listing, presetID), true)
+    eq(group:GetCreationPresets()[1].label, "Updated")
+    eq(group:RemoveCreationPreset(presetID), true)
+    eq(#group:GetCreationPresets(), 0)
+    eq(group:SaveCreationPreset({ label = "Broken" }), false)
+
+    search = function() error("hardware event required") end
+    eq(group:SearchFromClick(2, 805), false)
+    eq(group:GetSearchError(), group:T("searchRestricted"))
+    eq(timers[#timers].cancelled, true)
+    search = nil
+    eq(group:SearchFromClick(2, 805), true)
+    Advance(12)
+    eq(group:GetSearchState(), "failed")
+    eq(group:GetSearchError(), group:T("searchTimeout"))
+    eq(group:SearchFromClick(2, 805), true)
+    group.Search:EndBrowse()
+    eq(group:GetSearchState(), "idle")
+    eq(timers[#timers].cancelled, true)
+    eq(frame.scripts.OnUpdate, nil)
+    Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    eq(frame.events.LFG_LIST_SEARCH_RESULTS_RECEIVED, nil)
+    eq(group:SetCategory(116), true)
+    eq(group:SetFilters({ selectedGroups = { [area.key] = true } }), true)
+    eq(group:SearchFromClick(), true)
+    eq(calls[#calls][1], 116)
+    eq(table.concat(calls[#calls][7], ","), "903,904")
+    group.Search:EndBrowse()
+    Emit("LFG_LIST_SEARCH_FAILED")
+end
+
+local function Suite(eq, fixture)
+    TestDomain(eq)
+    TestAdapters(eq, fixture)
+end
+
+if arg and type(arg[0]) == "string" and arg[0]:match("test_group_domain%.lua$") then
+    local count = 0
+    local function Equal(actual, expected)
+        count = count + 1
+        if actual ~= expected then
+            error("expected " .. tostring(expected) .. ", got " .. tostring(actual), 2)
+        end
+    end
+    Suite(Equal, StandaloneFixture)
+    print(("group_domain: %d assertions passed (%s)"):format(count, _VERSION))
+end
+
+return Suite

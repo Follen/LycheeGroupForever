@@ -1,0 +1,25 @@
+## Interface: 16001
+## AllowLoadGameType: camelot
+## Title: Lychee LFG - Search & Listings
+## Title-zhCN: 荔枝组队 - 搜索与招募
+## Version: 1.0.0
+## Dependencies: LycheeGroupForever
+## LoadOnDemand: 1
+## SavedVariables: LycheeGroupForeverGroupDB
+## IconTexture: Interface\AddOns\LycheeGroupForever\Media\addon-logo.tga
+
+Libs\LibStub\LibStub.lua
+Libs\LibSpecialization\LibSpecialization.lua
+Locale.lua
+Domain\Preferences.lua
+Domain\FilterSort.lua
+Catalog.lua
+Voice.lua
+Relations.lua
+Search.lua
+Results.lua
+Listing.lua
+CreationPresets.lua
+Whisper.lua
+Game.lua
+Group.lua

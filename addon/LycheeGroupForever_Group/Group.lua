@@ -1,0 +1,188 @@
+local _, G = ...
+local A = _G.LycheeGroupForever
+local C, E, registry = A.Platform.Compat, A.Events, A.Registry
+local P, F = G.Preferences, G.FilterSort
+local views, current, extras = {}, nil, {}
+local requestedActivities, initialized
+G.CHANGED = "GROUP_CHANGED"
+G.Roster = A.Platform.Roster
+
+function G:Notify(kind, ...)
+    if kind == "listing" and A.Floating and A.Floating.initialized then A.Floating:Update() end
+    E:Emit(self.CHANGED, kind, ...)
+end
+
+function G:Subscribe(callback, owner)
+    local token = E:On(self.CHANGED, callback, owner)
+    return function() return E:Off(token) end
+end
+
+function G:HasViews(kind)
+    for _, value in pairs(views) do
+        if not kind or value == kind then return true end
+    end
+    return false
+end
+
+local function EnsureNotes()
+    if A:GetSetting("notesEnabled") and A:GetSetting("notesHasRecords") then A:EnsureModule("notes") end
+end
+
+function G:Attach(owner, kind)
+    assert(owner ~= nil, "group view requires an owner")
+    kind = kind or "search"
+    assert(kind == "search" or kind == "create", "unknown group view")
+    if views[owner] == kind then return end
+    if views[owner] then self:Detach(owner) end
+    views[owner] = kind
+    if kind == "search" then
+        current = current or A.FindPreferences:InitialCategory()
+        self.Search:SelectCategory(current)
+        self.Results:SetFilters(self:GetFilters())
+        EnsureNotes()
+    end
+    self.Relations:Acquire(owner)
+    self.Game:RefreshSubscriptions()
+    if not requestedActivities then requestedActivities = C.RequestAvailableActivities() end
+end
+
+function G:Detach(owner)
+    local kind = views[owner]
+    if not kind then return end
+    views[owner] = nil
+    self.Relations:Release(owner)
+    if kind == "search" and not self:HasViews("search") then self.Search:EndBrowse() end
+    self.Game:RefreshSubscriptions()
+end
+
+function G:GetFilters(category)
+    category = tostring(P.CategoryID(category) or P.CategoryID(current) or tonumber(A.FindPreferences:InitialCategory()))
+    local filters = A.FindPreferences:Category(category)
+    local session = extras[category]
+    if session then filters.keyword, filters.notes = session.keyword, session.notes end
+    return P.Normalize(filters, category)
+end
+
+function G:SetCategory(category)
+    local id = P.CategoryID(category)
+    if not id then return false, self:T("invalidActivity") end
+    current = tostring(id)
+    self.Search:SelectCategory(id)
+    local ok, reason = A.FindPreferences:SetCategory(current)
+    self.Results:SetFilters(self:GetFilters())
+    return ok, reason
+end
+
+function G:SetFilters(changes)
+    if type(changes) ~= "table" then return false, self:T("invalidAction") end
+    local filters = self:GetFilters()
+    for key, value in pairs(changes) do
+        if filters[key] == nil or key == "category" then return false, self:T("unknownSetting", tostring(key)) end
+        filters[key] = value
+    end
+    local category = filters.category
+    filters = P.Normalize(filters, category)
+    local session = { keyword = filters.keyword, notes = filters.notes }
+    filters.category, filters.keyword, filters.notes = nil, nil, nil
+    local ok, reason = A.FindPreferences:SetFilters(category, filters)
+    if not ok then return false, reason end
+    extras[category] = session
+    if self:HasViews("search") then EnsureNotes() end
+    self.Results:SetFilters(self:GetFilters(category))
+    return true
+end
+
+function G:SearchFromClick(category, activities)
+    category = category or current or A.FindPreferences:InitialCategory()
+    local id = P.CategoryID(category)
+    if id and tostring(id) ~= current then
+        local ok, reason = self:SetCategory(category)
+        if not ok then return false, reason end
+    end
+    if id and activities == nil then
+        local filters = self:GetFilters(id)
+        if next(filters.selectedActivities) or next(filters.selectedGroups) then
+            activities = {}
+            self.Catalog:GetGroups(id)
+            for _, activity in ipairs(self.Catalog:GetActivities(id)) do
+                if F.ActivitySelected(activity, filters) then activities[#activities + 1] = activity.id end
+            end
+        end
+    end
+    return self.Search:StartFromClick(category, activities)
+end
+
+function G:GetCategories() return F.Copy(self.Catalog:GetCategories()) end
+function G:GetCategory(key) return F.Copy(self.Catalog:GetCategory(key)) end
+function G:GetActivity(id) return F.Copy(self.Catalog:GetActivity(id)) end
+function G:GetActivities(key) return F.Copy(self.Catalog:GetActivities(key)) end
+function G:GetActivityGroups(key) return F.Copy(self.Catalog:GetGroups(key)) end
+function G:GetSearchState() return self.Search:GetState() end
+function G:GetSearchError() return self.Search:GetSearchError() end
+function G:SubmitPendingSearchFromClick() return self.Search:SubmitPendingFromClick() end
+function G:GetResults() return self.Results:GetResults() end
+function G:GetResult(id) return self.Results:GetResult(id) end
+function G:GetResultDetails(id) return self.Results:GetDetails(id) end
+function G:GetResultCount() return self.Results:GetCount() end
+function G:GetSnapshot() return self.Results:GetSnapshot() end
+function G:GetChangedResults() return self.Results:GetChangedResults() end
+function G:GetIDsForNote(key) return self.Results:GetIDsForNote(key) end
+function G:WhisperResult(id, guid, leader) return self.Whisper:Send(id, guid, leader) end
+function G:GetListing() return self.Listing:GetListing() end
+function G:CanManageListing() return self.Listing:CanManage() end
+function G:Publish(data) return self.Listing:Publish(data) end
+function G:Update(data) return self.Listing:Update(data) end
+function G:RemoveListing() return self.Listing:RemoveListing() end
+function G:IsListingPending() return self.Listing:IsPending() end
+function G:ConsumeListingResult() return self.Listing:ConsumeResult() end
+function G:GetRoles() return self.Listing:GetRoles() end
+function G:GetSavedRoles() return self.Listing:GetSavedRoles() end
+function G:SetRoles(roles) return self.Listing:SetRoles(roles) end
+function G:GetVoiceOptions() return self.Voice:GetOptions() end
+function G:GetActiveVoiceMode() return self.Voice:GetActiveMode() end
+function G:GetCreationPresets() return self.CreationPresets:Get() end
+function G:SaveCreationPreset(data, id) return self.CreationPresets:Save(data, id) end
+function G:RemoveCreationPreset(id) return self.CreationPresets:Remove(id) end
+
+function G:GetRoster()
+    local members = F.Copy(self.Roster:Get())
+    for _, member in ipairs(members) do self.Relations:Decorate(member, member.nameKey, member.guid) end
+    return members
+end
+
+function G:Initialize()
+    if initialized then return true end
+    initialized = true
+    self.Listing:Restore()
+    self.Game:Initialize()
+    self.playerDecorators = registry:GetPlayerDecorators()
+    E:On(E.CONTRIBUTION_REGISTERED, function(kind)
+        if kind == "playerDecorator" then
+            self.playerDecorators = registry:GetPlayerDecorators()
+            self.Results:NoteChanged()
+        end
+    end, self)
+    E:On("notes:changed", function(keys)
+        for key in pairs(keys) do self.Results:NoteChanged(key) end
+    end, self)
+    E:On(E.CONFIGURATION_CHANGED, function(changes)
+        if self:HasViews("search") then
+            if changes["settings.notesEnabled"] or changes["settings.notesHasRecords"] then
+                EnsureNotes()
+                self.Results:NoteChanged()
+            end
+            if current and (changes["settings.rememberFilters"] or changes["settings.find.categories." .. current]) then
+                self.Results:SetFilters(self:GetFilters())
+            end
+        end
+    end, self)
+    return true
+end
+
+G:Initialize()
+assert(registry:RegisterService("group", G))
+assert(registry:RegisterFloatingProvider("group.listing", {
+    order = 10, page = "create",
+    getSummary = function() return G.Listing:GetFloatingSummary() end,
+}))
+assert(A.Loader:MarkReady("group", G))

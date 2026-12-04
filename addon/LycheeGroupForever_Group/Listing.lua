@@ -1,0 +1,255 @@
+local _, G = ...
+local A = _G.LycheeGroupForever
+local C = A.Platform.Compat
+local P, F = G.Preferences, G.FilterSort
+local L = {}
+G.Listing = L
+
+local pending, result, snapshot
+local failures = { publish = "publishFailed", update = "updateFailed", remove = "removeFailed" }
+local timeout = 8
+
+local function PublicTable(value)
+    value = C.CleanValue(value)
+    if type(value) == "table" then return value end
+end
+
+local function CopyRoles(roles)
+    roles = PublicTable(roles)
+    if roles then
+        return P.Roles({ tank = C.CleanValue(roles.tank), healer = C.CleanValue(roles.healer), dps = C.CleanValue(roles.dps) })
+    end
+end
+
+function L:GetRoles()
+    return CopyRoles(C_LFGListRoles.GetRoles()) or self:GetSavedRoles()
+end
+
+function L:GetSavedRoles()
+    return CopyRoles(C_LFGListRoles.GetSavedRoles())
+end
+
+function L:SetRoles(roles)
+    roles = CopyRoles(roles)
+    if not roles or C.CleanValue(IsInGroup(LE_PARTY_CATEGORY_HOME)) ~= false then
+        return false, G:T("rolesFailed")
+    end
+    local ok, accepted = pcall(C_LFGListRoles.SetRoles, roles)
+    if not ok or C.CleanValue(accepted) ~= true then return false, G:T("rolesFailed") end
+    return true
+end
+
+local function HasActiveEntry()
+    return C.CleanValue(C_LFGList.HasActiveEntryInfo())
+end
+
+local function ReadEntry()
+    local active = HasActiveEntry()
+    if active == false then return end
+    if active ~= true and not snapshot then return end
+    local info = active == true and PublicTable(C_LFGList.GetActiveEntryInfo())
+    if not info then
+        local previous = snapshot or {}
+        return {
+            active = true, activityID = previous.activityID, activityIDs = previous.activityIDs or {},
+            activityName = previous.activityName, categoryID = previous.categoryID,
+        }
+    end
+    local ids = {}
+    for _, activityID in ipairs(PublicTable(info.activityIDs) or {}) do
+        activityID = C.CleanValue(activityID)
+        if P.PositiveID(activityID) then ids[#ids + 1] = activityID end
+    end
+    local activity = G.Catalog:GetActivity(ids[1])
+    return {
+        active = true, activityID = ids[1], activityIDs = ids, activityName = activity and activity.name,
+        categoryID = activity and activity.categoryID, name = C.CleanValue(info.name), comment = C.CleanValue(info.comment),
+        duration = C.CleanValue(info.duration), newPlayerFriendly = C.CleanValue(info.newPlayerFriendly) == true,
+        generalPlaystyle = C.CleanValue(info.generalPlaystyle), voiceMode = G.Voice:Normalize(info.voiceMode),
+    }
+end
+
+function L:Restore()
+    snapshot = ReadEntry()
+end
+
+function L:GetListing()
+    return F.Copy(snapshot)
+end
+
+function L:GetFloatingSummary()
+    if not snapshot then return end
+    local count = C.CleanValue(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), 0)
+    local active = G:T("recruiting")
+    return {
+        active = true, recruiting = true, page = "create", pillText = active,
+        title = snapshot.activityName or active,
+        detail = count > 0 and A:T("rosterCount", count) or A:T("solo"),
+    }
+end
+
+function L:CanManage()
+    local grouped = C.CleanValue(IsInGroup(LE_PARTY_CATEGORY_HOME))
+    if grouped == false or grouped == true and C.CleanValue(UnitIsGroupLeader("player", LE_PARTY_CATEGORY_HOME)) == true then
+        return true
+    end
+    return false, G:T("listingPermission")
+end
+
+local function CanAct()
+    if pending then return false, G:T("listingPending") end
+    if C.CleanValue(InCombatLockdown()) or not C.CanUsePremadeGroup() or not C.IsVanillaStyle() then
+        return false, G:T("listingUnavailable")
+    end
+    return L:CanManage()
+end
+
+local function BuildPayload(data, current)
+    data = PublicTable(data)
+    if not data then return nil, G:T("invalidActivity") end
+    local ids = C.CleanValue(data.activityIDs)
+    local single = C.CleanValue(data.activityID)
+    if ids == nil and single then
+        ids = current and current.activityID == single and current.activityIDs or { single }
+    elseif ids == nil and current then
+        ids = current.activityIDs
+    end
+    ids = PublicTable(ids)
+    local activity = ids and G.Catalog:GetActivity(ids[1])
+    local category = activity and G.Catalog:GetCategory(activity.categoryID)
+    local requestedCategory = C.CleanValue(data.categoryID)
+    if not category or (requestedCategory and P.CategoryID(requestedCategory) ~= category.id) then
+        return nil, G:T("invalidActivity")
+    end
+    local selected = G.Catalog:ResolveActivityIDs(category.id, ids)
+    if #selected == 0 or #selected ~= #ids then return nil, G:T("invalidActivity") end
+    if category.autoChooseActivity then selected = G.Catalog:GetFilteredActivityIDs(category.id) end
+    if #selected == 0 then return nil, G:T("invalidActivity") end
+    if #selected > Constants.LFGConstsExposed.GROUP_FINDER_MAX_ACTIVITY_CAPACITY then
+        return nil, G:T("listingCapacity")
+    end
+    local party = C.CleanValue(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), 0)
+    for _, id in ipairs(selected) do
+        local maximum = G.Catalog:GetActivity(id).maxNumPlayers
+        if maximum and maximum > 0 and party >= maximum then return nil, G:T("listingPartyFull", maximum) end
+    end
+
+    local friendly = C.CleanValue(data.newPlayerFriendly)
+    if friendly == nil and current then friendly = current.newPlayerFriendly end
+    local voice = C.CleanValue(data.voiceMode)
+    if voice == nil and current then voice = current.voiceMode end
+    if voice ~= nil and G.Voice:Normalize(voice) == nil then return nil, G:T("voiceUnavailable") end
+    local playstyle = C.CleanValue(data.generalPlaystyle)
+    if playstyle ~= nil and (type(playstyle) ~= "number" or playstyle < 0 or playstyle > 4 or playstyle % 1 ~= 0) then
+        return nil, G:T("invalidActivity")
+    end
+    return {
+        activityIDs = selected, newPlayerFriendly = friendly == true,
+        generalPlaystyle = not current and playstyle or nil, voiceMode = voice,
+    }
+end
+
+local function Finish(request, status)
+    if pending ~= request then return end
+    pending = nil
+    if request.timer then request.timer:Cancel() end
+    L:Restore()
+    local errorKey = request.roleError and "rolesFailed" or nil
+    if status == "failed" or (request.kind == "remove" and snapshot) or (request.kind ~= "remove" and not snapshot) then
+        errorKey = failures[request.kind]
+    elseif status == "timeout" and request.kind == "update" then
+        errorKey = "listingUpdateTimeout"
+    end
+    result = { kind = request.kind, errorKey = errorKey }
+    G.Game:RefreshSubscriptions()
+    G:Notify("listing")
+end
+
+local function Submit(kind, operation, data, current)
+    local payload, message
+    if kind ~= "remove" then
+        payload, message = BuildPayload(data, current)
+        if not payload then return false, message end
+    end
+    local ready, previous = G.Voice:Prepare(payload and payload.voiceMode)
+    if not ready then return false, previous end
+
+    local request = { kind = kind }
+    result, pending = nil, request
+    G.Game:RefreshSubscriptions()
+    local ok, accepted
+    if payload then ok, accepted = pcall(operation, payload) else ok, accepted = pcall(operation) end
+    accepted = C.CleanValue(accepted)
+    if not ok or (payload and accepted ~= true) or accepted == false or request.status == "failed" then
+        G.Voice:Restore(previous)
+        Finish(request, "failed")
+        return false, G:T(failures[kind])
+    end
+
+    local roles = payload and PublicTable(data.roles)
+    if roles and C.CleanValue(IsInGroup(LE_PARTY_CATEGORY_HOME)) == false then
+        request.roleError = not L:SetRoles(roles)
+    end
+    request.accepted = true
+    if request.status then
+        Finish(request, request.status)
+    else
+        request.timer = C_Timer.NewTimer(timeout, function() Finish(request, "timeout") end)
+        G:Notify("listing")
+    end
+    return true
+end
+
+function L:Publish(data)
+    local allowed, reason = CanAct()
+    if not allowed then return false, reason end
+    if HasActiveEntry() ~= false then return false, G:T("publishFailed") end
+    return Submit("publish", C_LFGList.CreateListing, data)
+end
+
+function L:Update(data)
+    local allowed, reason = CanAct()
+    if not allowed then return false, reason end
+    local current = ReadEntry()
+    if not current then return false, G:T("noActiveListing") end
+    return Submit("update", C_LFGList.UpdateListing, data, current)
+end
+
+function L:RemoveListing()
+    local allowed, reason = CanAct()
+    if not allowed then return false, reason end
+    if HasActiveEntry() ~= true then return false, G:T("noActiveListing") end
+    return Submit("remove", C_LFGList.RemoveListing)
+end
+
+function L:IsPending()
+    return pending ~= nil, pending and pending.kind
+end
+
+function L:ConsumeResult()
+    local last = result
+    result = nil
+    if last then return { kind = last.kind, error = last.errorKey and G:T(last.errorKey) } end
+end
+
+function L:OnEntryUpdate(created)
+    if not pending then
+        self:Restore()
+        G.Game:RefreshSubscriptions()
+        G:Notify("listing")
+        return
+    end
+    local active = HasActiveEntry()
+    if (pending.kind == "publish" and active == true)
+        or (pending.kind == "update" and active == true and C.CleanValue(created) ~= true)
+        or (pending.kind == "remove" and active == false) then
+        pending.status = "confirmed"
+        if pending.accepted then Finish(pending, "confirmed") end
+    end
+end
+
+function L:OnCreationFailed()
+    if not pending then return end
+    pending.status = "failed"
+    if pending.accepted then Finish(pending, "failed") end
+end

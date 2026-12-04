@@ -1,0 +1,163 @@
+local _, G = ...
+local F = {}
+G.FilterSort = F
+
+local roles = { tank = "TANK", healer = "HEALER", dps = "DAMAGER" }
+
+local function Contains(value, keyword)
+    return type(value) == "string" and value:lower():find(keyword, 1, true) ~= nil
+end
+
+local function MatchesText(row, keyword, mode)
+    if keyword == "" then return true end
+    if mode == "leader" then return Contains(row.leaderName, keyword) end
+    if Contains(row.activityName, keyword) or Contains(row.comment, keyword) then return true end
+    for _, activity in ipairs(row.activities or {}) do
+        if Contains(activity.name, keyword) or Contains(activity.shortName, keyword) then return true end
+    end
+    return false
+end
+
+function F.ActivitySelected(activity, filters)
+    return filters.selectedActivities[activity.id] or filters.selectedGroups[activity.groupKey]
+        or filters.selectedGroups[activity.areaKey]
+end
+
+local function MatchesActivities(row, filters)
+    if tostring(row.categoryID) ~= filters.category then return false end
+    local ids, groups = filters.selectedActivities, filters.selectedGroups
+    if not next(ids) and not next(groups) then return true end
+    local requireAll = filters.category == "2" and filters.onlySelectedDungeons
+    if requireAll and row.activitiesComplete == false then return false end
+    local matched = false
+    for _, activity in ipairs(row.activities or {}) do
+        if F.ActivitySelected(activity, filters) then
+            if not requireAll then return true end
+            matched = true
+        elseif requireAll then
+            return false
+        end
+    end
+    return matched
+end
+
+local function IsAvailable(value)
+    return value == true or type(value) == "number" and value > 0
+end
+
+local function MatchesRoles(row, filters)
+    local requested, matched = 0, 0
+    local counts = row.memberCounts or {}
+    for key, role in pairs(roles) do
+        if filters[key] then
+            requested = requested + 1
+            local field = row.listingKind == "solo" and "LEADER_ROLE_" .. role or role .. "_REMAINING"
+            if IsAvailable(counts[field]) then matched = matched + 1 end
+        end
+    end
+    return requested == 0 or (filters.rolesMode == "all" and matched == requested)
+        or (filters.rolesMode == "any" and matched > 0)
+end
+
+local function MatchesParty(row, filters, player)
+    local classes, specs = row.classes, row.specs
+    if filters.bloodlust and not (row.leaderClass == "SHAMAN" or (classes and classes.SHAMAN)) then return false end
+    if filters.sameClass and player.class
+        and (row.leaderClass == player.class or (classes and classes[player.class])) then return false end
+    if filters.sameSpec and player.specID
+        and (row.leaderSpecID == player.specID or (specs and specs[player.specID])) then return false end
+    return true
+end
+
+local function HasFriend(row)
+    return row.isFriend == true or (row.numBNetFriends or 0) > 0 or (row.numCharFriends or 0) > 0
+end
+
+local function HasGuild(row)
+    return row.isGuildMate == true or (row.numGuildMates or 0) > 0
+end
+
+local function Matches(row, filters, player, keyword)
+    if row.isDelisted or row.hasSelf or not MatchesActivities(row, filters) then return false end
+    local level = row.leaderLevel
+    if filters.minLevel and (not level or level < filters.minLevel) then return false end
+    if filters.maxLevel and (not level or level > filters.maxLevel) then return false end
+    if filters.listingKind ~= "all" and filters.listingKind ~= row.listingKind then return false end
+    if filters.recommendedOnly and not row.recommended then return false end
+    if filters.friendsOnly and not HasFriend(row) or filters.guildOnly and not HasGuild(row) then return false end
+    local note = row.noteType
+    if filters.hideBlocked and row.blocked then return false end
+    if filters.notes == "noCaution" then
+        if note == "caution" then return false end
+    elseif filters.notes and (not note or filters.notes ~= "any" and filters.notes ~= note) then
+        return false
+    end
+    return MatchesText(row, keyword, filters.searchMode)
+        and MatchesRoles(row, filters) and MatchesParty(row, filters, player)
+end
+
+local function SortValue(row, order)
+    if order == "activity" then return row.activityName and row.activityName:lower() end
+    if order == "leader" then return row.leaderName and row.leaderName:lower() end
+    if order == "level" then return row.leaderLevel end
+    return row.age
+end
+
+function F.Select(rows, filters, player)
+    local selected, values = {}, {}
+    local keyword, order = filters.keyword:lower(), filters.sort
+    for _, row in pairs(rows) do
+        if Matches(row, filters, player, keyword) then
+            selected[#selected + 1] = row
+            values[row.id] = SortValue(row, order)
+        end
+    end
+    table.sort(selected, function(left, right)
+        if order == "default" then
+            local cautionLeft, cautionRight = left.noteType == "caution", right.noteType == "caution"
+            if cautionLeft ~= cautionRight then return cautionRight end
+            local socialLeft, socialRight = HasFriend(left) or HasGuild(left), HasFriend(right) or HasGuild(right)
+            if socialLeft ~= socialRight then return socialLeft end
+        end
+        local a, b = values[left.id], values[right.id]
+        if a ~= b then
+            if a == nil then return false end
+            if b == nil then return true end
+            if order == "oldest" or order == "level" then return a > b end
+            return a < b
+        end
+        return left.id < right.id
+    end)
+    return selected
+end
+
+function F.Equal(left, right)
+    if left == right then return true end
+    if type(left) ~= "table" or type(right) ~= "table" then return false end
+    for key, value in pairs(left) do
+        if not F.Equal(value, right[key]) then return false end
+    end
+    for key in pairs(right) do
+        if left[key] == nil then return false end
+    end
+    return true
+end
+
+function F.ChangedKeys(previous, current)
+    local changed, positions = {}, {}
+    for index, row in ipairs(previous) do positions[row.id] = index end
+    for index, row in ipairs(current) do
+        local before = positions[row.id]
+        if before ~= index or not F.Equal(previous[before], row) then changed[row.id] = true end
+        positions[row.id] = nil
+    end
+    for id in pairs(positions) do changed[id] = true end
+    return changed
+end
+
+function F.Copy(value)
+    if type(value) ~= "table" then return value end
+    local copy = {}
+    for key, item in pairs(value) do copy[key] = F.Copy(item) end
+    return copy
+end
