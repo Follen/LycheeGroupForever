@@ -521,7 +521,8 @@ UI.Pages.find = function(host, container, ctx)
     local function Render(row, id)
         local result = page.rows[id]
         if not result then return end
-        row.squad:Update(result.rosterMembers, result.rosterCounts, result.maxNumPlayers, nil, result.leaderKey)
+        row.squad:Update(result.rosterMembers, result.rosterCounts, result.maxNumPlayers, nil, result.leaderKey,
+            result.numMembers, result.id)
         SetSafeTitle(ctx, row.cells.title, result)
         RenderActivityCell(row, result)
         ctx:SetText(row.cells.level, result.leaderLevel and tostring(result.leaderLevel) or "—")

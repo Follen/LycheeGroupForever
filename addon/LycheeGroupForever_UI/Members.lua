@@ -113,6 +113,26 @@ function Members:CreateRoster(parent, size, gap)
         counts[index] = { icon = icon, text = label, role = role }
         frame.elementSlots["countIcon:" .. role], frame.elementSlots["countText:" .. role] = icon, label
     end
+    local totalText = C.Text(frame, "", "font14", "text", baseWidth)
+    totalText:SetJustifyH("CENTER")
+    totalText:SetPoint("CENTER", frame, "CENTER", 0, 0)
+    totalText:Hide()
+    local function ApplyRaidDisplay()
+        local showTotal = frame.showTotal == true
+        for _, item in ipairs(counts) do
+            item.icon:SetShown(not showTotal)
+            item.text:SetShown(not showTotal)
+        end
+        totalText:SetShown(showTotal)
+    end
+    local raidToggle = C.Button(frame, "", baseWidth, function()
+        if frame.isParty then return end
+        frame.showTotal = not frame.showTotal
+        ApplyRaidDisplay()
+    end, { height = size + 6, radius = 6, selectionFill = false, surfaceColors = { "transparent", "rowHover", "pressed" } })
+    raidToggle:SetAllPoints(frame)
+    raidToggle:Hide()
+    frame.raidToggle, frame.totalText = raidToggle, totalText
 
     function frame:SetAvailableWidth(width)
         local prefScale = (A:GetSetting("memberIconScale") or 100) / 100
@@ -126,19 +146,27 @@ function Members:CreateRoster(parent, size, gap)
         end
     end
 
-    function frame:Update(members, roleCounts, maximum, _, leaderKey)
+    function frame:Update(members, roleCounts, maximum, _, leaderKey, numMembers, toggleKey)
         members = members or none
         maximum = clean(maximum) or 5
         local party = maximum <= 5 and #members <= 5
-        for _, item in ipairs(counts) do
-            item.icon:SetShown(not party)
-            item.text:SetShown(not party)
+        self.isParty = party
+        if toggleKey ~= self._toggleKey then
+            self._toggleKey = toggleKey
+            self.showTotal = false
         end
         if not party then
             roleCounts = roleCounts or (#members > 0 and UI:MemberCounts(members))
+            local sum = 0
             for _, item in ipairs(counts) do
-                context:SetText(item.text, roleCounts and clean(roleCounts[item.role]) or "—")
+                local v = roleCounts and clean(roleCounts[item.role])
+                context:SetText(item.text, v or "—")
+                if type(v) == "number" then sum = sum + v end
             end
+            local total = tonumber(clean(numMembers)) or (sum > 0 and sum) or (#members > 0 and #members)
+            context:SetText(totalText, total and (tostring(total) .. " / " .. tostring(maximum)) or "—")
+            raidToggle:Show()
+            ApplyRaidDisplay()
             for _, slot in ipairs(slots) do
                 slot.icon:Hide()
                 slot.role:Hide()
@@ -146,6 +174,12 @@ function Members:CreateRoster(parent, size, gap)
                 if slot.border then slot.border:Hide() end
             end
             return
+        end
+        raidToggle:Hide()
+        totalText:Hide()
+        for _, item in ipairs(counts) do
+            item.icon:Hide()
+            item.text:Hide()
         end
         local used, present = 0, self.present or {}
         self.present = present
