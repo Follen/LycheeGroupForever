@@ -1,0 +1,12 @@
+## Interface: 16001
+## AllowLoadGameType: camelot
+## Title: Lychee LFG - Guide
+## Title-zhCN: 荔枝组队 - 使用引导
+## Version: 1.0.0
+## Dependencies: LycheeGroupForever
+## LoadOnDemand: 1
+## IconTexture: Interface\AddOns\LycheeGroupForever\Media\addon-logo.tga
+
+Locale.lua
+View.lua
+Guide.lua

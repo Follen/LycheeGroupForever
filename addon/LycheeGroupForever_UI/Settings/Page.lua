@@ -1,0 +1,768 @@
+local addonName, private = ...
+local A = _G.LycheeGroupForever
+local UI = A.UI or {}
+A.UI = UI
+UI.Pages = UI.Pages or {}
+
+local Registry, Events = A.Registry, A.Events
+local Theme = A.API.Theme
+local Page = {}
+Page.__index = Page
+local bindingAction = "LYCHEEGROUPFOREVER_TOGGLE"
+
+local function S(en, zh)
+    return A:GetLocale() == "enUS" and en or zh
+end
+
+local function Local(en, zh)
+    return function() return S(en, zh) end
+end
+
+local function Resolve(value)
+    if type(value) == "function" then return value() end
+    return value
+end
+
+local function Choice(value, en, zh)
+    return { value = value, label = S(en, zh) }
+end
+
+local function ThemeName(theme)
+    if theme.id == "lycheegroupforever.default" then return S("Default Dark", "默认深色") end
+    if theme.id == "lycheegroupforever.frosted" then return S("Frosted Glass", "透明毛玻璃") end
+    return theme.name
+end
+
+local function ThemeChoices()
+    local items = {}
+    for _, theme in ipairs(Theme:List()) do
+        items[#items + 1] = { value = theme.id, label = ThemeName(theme) }
+    end
+    table.sort(items, function(a, b)
+        local first = "lycheegroupforever.default"
+        local second = "lycheegroupforever.frosted"
+        if a.value == b.value then return false end
+        if a.value == first or b.value == first then return a.value == first end
+        if a.value == second or b.value == second then return a.value == second end
+        if a.label == b.label then return a.value < b.value end
+        return a.label < b.label
+    end)
+    return items
+end
+
+local fontLabels = {}
+
+local function FontChoices()
+    local items = { Choice("default", "LycheeFont", "荔枝字体"), Choice("game", "Game Default", "游戏默认") }
+    fontLabels = {}
+    for _, item in ipairs(A.Fonts:Choices()) do
+        items[#items + 1] = item
+        fontLabels[item.value] = item.label
+    end
+    return items
+end
+
+local function FontName(value)
+    if value == "default" then return S("LycheeFont", "荔枝字体") end
+    if value == "game" then return S("Game Default", "游戏默认") end
+    return fontLabels[value] or (value and value:match("([^\\/]+)%.[^%.]+$")) or S("Installed font", "已选字体")
+end
+
+local function OpenThemeTransfer(mode)
+    return UI:OpenTransferModal({ kind = "theme", mode = mode, activate = true })
+end
+
+local function OpenGuide()
+    if InCombatLockdown() then
+        local err = S("Start the guide after combat.", "请在战斗结束后开始引导。")
+        if not UI:ShowNotice(err) then A:Print(err) end
+        return false, err
+    end
+    local guide, reason = A:EnsureModule("guide")
+    if guide then
+        local ok, err = guide:Open()
+        if not ok and err and not UI:ShowNotice(err) then A:Print(err) end
+        return ok, err
+    end
+    if not UI:ShowNotice(reason) then A:Print(reason) end
+    return false, reason
+end
+
+Registry:RegisterSlashCommand("guide", { run = OpenGuide })
+
+local function IntegrationStatus()
+    local api, adapters = A.API.Floating, A.Adapters
+    local suite, broker = adapters and adapters.Rurutia, adapters and adapters.DataBroker
+    if not api:IsAvailable() then return S("Disabled", "已关闭") end
+    if suite and suite.record then return S("Connected to Rurutia Suite", "已接入露露缇雅套件") end
+    if broker and broker.object then return S("Data Broker available", "Data Broker 已就绪") end
+    return S("Ready for a compatible bar", "等待兼容的工具栏")
+end
+
+local function Register(id, order, title, rows)
+    Registry:RegisterSettingsSection(id, { order = order, title = title, rows = rows })
+end
+
+local function Toggle(key, en, zh, help, helpZH)
+    return { kind = "toggle", key = key, label = Local(en, zh), help = Local(help, helpZH) }
+end
+
+local function Slider(key, min, max, en, zh, help, helpZH, commitOnRelease)
+    return { kind = "slider", key = key, min = min, max = max, step = 5,
+        label = Local(en, zh), help = Local(help, helpZH), commitOnRelease = commitOnRelease }
+end
+
+local function Action(id, en, zh, help, helpZH, action)
+    return { kind = "action", id = id, label = Local(en, zh), help = Local(help, helpZH),
+        button = Local(en, zh), action = action }
+end
+
+local definitions = {}
+for path, definition in pairs({
+    ["settings.autoRefresh"] = { default = false, storage = "character" },
+    ["settings.confirmWhisper"] = { default = false, storage = "character" },
+    ["settings.notesRemindOnInvite"] = { default = true },
+    ["settings.notesRemindOnParty"] = { default = true },
+}) do
+    if A.Configuration.definitions[path] == nil then definitions[path] = definition end
+end
+assert(A.Configuration:RegisterDefinitions(definitions))
+
+Register("general", 10, Local("General", "常规与入口"), {
+    { kind = "choice", key = "language", label = Local("Language", "语言"), help = Local("Choose the addon language.", "选择插件使用的语言。"),
+        choices = function() return { Choice("auto", "Game language", "跟随游戏"),
+            { value = "zhCN", label = "简体中文" }, { value = "zhTW", label = "繁體中文" }, { value = "enUS", label = "English" } } end },
+    { kind = "binding", label = Local("Toggle Lychee LFG", "开关荔枝组队") },
+    Action("guide", "Start guide", "开始引导", "Walk through the main controls in game.", "在游戏中跟随引导操作主要控件。", OpenGuide),
+})
+
+Register("display", 20, Local("Appearance and Scale", "外观与缩放"), {
+    { kind = "choice", label = Local("Theme", "主题"), help = Local("Choose a built-in or imported theme.", "选择内置主题或已导入的主题。"),
+        choices = ThemeChoices, get = function() return Theme:GetStatus().selected end, set = function(value) return Theme:Activate(value) end },
+    { kind = "action", label = Local("Theme ready to apply", "主题等待生效"), help = Local("Reload the interface to apply the selected theme.", "重载界面后应用选中的主题。"),
+        button = Local("Reload interface", "重载界面"), action = ReloadUI, visible = function() return Theme:GetStatus().pending end },
+    { kind = "choice", key = "font", label = Local("UI font", "界面字体"), help = Local("Choose a font for the main and floating windows.", "选择主窗口与悬浮窗使用的字体。"),
+        choices = FontChoices, valueLabel = FontName },
+    Slider("fontScale", 70, 130, "Font size", "字体大小", "Resize text throughout the addon.", "调节插件全局文字大小。"),
+    Slider("uiScale", 75, 125, "Window scale", "主窗口缩放", "Resize the main window independently.", "单独调节主窗口的缩放比例。", true),
+    Toggle("reduceMotion", "Reduced motion", "减少动态效果", "Reduce window and control animations.", "减少窗口与控件的动效。"),
+})
+
+Register("browse", 30, Local("Find a Group", "寻队偏好"), {
+    Slider("memberIconScale", 75, 175, "Member icon size", "成员图标大小", "Resize member icons in group results.", "调整队伍结果中的成员图标。"),
+    { kind = "choice", key = "defaultSort", label = Local("Default sort", "默认排序"), help = Local("Set the default order of search results.", "选择寻队结果的默认顺序。"),
+        choices = function() return { Choice("default", "Game order", "游戏默认"), Choice("oldest", "Oldest listings", "最早发布"),
+            Choice("newest", "Newest listings", "最近发布"), Choice("level", "Level", "等级"),
+            Choice("activity", "Activity", "活动"), Choice("leader", "Leader", "队长") } end },
+    Toggle("autoRefresh", "Auto-refresh results", "自动刷新结果", "Refresh search results while browsing.", "浏览队伍时自动刷新结果。"),
+    Toggle("confirmWhisper", "Confirm whispers", "密语确认", "Confirm before opening a whisper to a group leader.", "打开队长的密语输入前先确认。"),
+})
+
+Register("floating", 40, Local("Floating Window", "悬浮窗"), {
+    Toggle("floating", "Floating window", "悬浮窗", "Show a quick entry point to Lychee LFG.", "显示荔枝组队的快捷入口。"),
+    Toggle("minimap", "Minimap button", "小地图按钮", "Show the Lychee button on the minimap.", "是否显示小地图按钮。"),
+    Toggle("nativeLFGEntry", "Native queue eye", "原生组队眼睛", "Open your active listing from the game's queue eye when available.", "有可用招募时，从游戏的组队眼睛打开招募。"),
+    Toggle("floatingCompatibility", "External bar integration", "外部工具栏接入", "Allow compatible launchers to display the floating window.", "允许兼容的工具栏显示悬浮窗。"),
+    { kind = "status", label = Local("Integration status", "接入状态"), get = IntegrationStatus },
+})
+
+Register("notes", 50, Local("Player Notes", "玩家记录"), {
+    Toggle("notesEnabled", "Player notes", "玩家记录", "Display player notes and ratings while grouping.", "组队时显示玩家记录和评价。"),
+    Toggle("notesRemindOnInvite", "Invite reminder", "邀请提醒", "Show saved notes when a player invites you.", "收到邀请时显示对方的记录。"),
+    Toggle("notesRemindOnParty", "Party join reminder", "入队提醒", "Show saved notes when a player joins your group.", "玩家加入队伍时显示对方的记录。"),
+})
+
+Register("transfer", 60, Local("Import and Export", "导入与导出"), {
+    Action("themeImport", "Import theme", "导入主题", "Paste a theme export to install it.", "粘贴主题导出文本。", function() OpenThemeTransfer("import") end),
+    Action("themeExport", "Export theme", "导出主题", "Copy the selected theme.", "复制所选主题。", function() OpenThemeTransfer("export") end),
+    Action("notesImport", "Import notes", "导入记录", "Merge player notes from an export.", "从导出文本合并玩家记录。", function() UI:OpenNotesTransfer("import") end),
+    Action("notesExport", "Export notes", "导出记录", "Copy your player notes.", "复制你的玩家记录。", function() UI:OpenNotesTransfer("export") end),
+})
+
+Register("about", 70, Local("About and Credits", "关于与鸣谢"), {
+    { kind = "status", label = "Lychee LFG Forever", help = Local("Group finder and player notes for Forever.", "无限服寻队、招募与玩家记录。"),
+        get = function() return C_AddOns.GetAddOnMetadata("LycheeGroupForever", "Version") or "" end },
+    { kind = "links", label = Local("Lychee Launcher", "荔枝启动器"), help = Local("Quick access to addons and utilities.", "快速打开插件和常用功能。"),
+        icon = "about-launcher.tga", links = {
+            { "WCLBox", "https://www.wclbox.com/share/AJKkdJtw8gt" }, { "网易 DD", "https://url.cc.163.com/HoH0Od" },
+        } },
+    { kind = "links", label = Local("Lychee Talents", "荔枝天赋"), help = Local("Browse and share talent builds.", "浏览和分享天赋方案。"),
+        icon = "about-talent.tga", links = {
+            { "WCLBox", "https://www.wclbox.com/share/AJu72Mjcmed" }, { "网易 DD", "https://url.cc.163.com/w64q1s" },
+        } },
+    { kind = "links", label = "@露露缇雅", icon = "credits-rurutia.tga", links = {
+        { "Bilibili", "https://space.bilibili.com/455259", "credits-bilibili.tga" },
+        { "Douyin", "https://v.douyin.com/U6Jk7GPitmk/", "credits-douyin.tga" },
+    } },
+    { kind = "links", label = "@灵魂复苏", icon = "credits-soul-revival.tga", links = {
+        { "Bilibili", "https://space.bilibili.com/10420749", "credits-bilibili.tga" },
+        { "Douyin", "https://v.douyin.com/UD4dIzYrhao/", "credits-douyin.tga" },
+    } },
+})
+
+local function BindingContext()
+    return C_KeyBindings.GetBindingContextForAction(bindingAction)
+end
+
+function Page:StopCapture()
+    self.capturing, self.bindingConflict = nil, nil
+    self.events:EnableKeyboard(false)
+end
+
+function Page:CancelBindingCapture()
+    if not (self.capturing or self.bindingConflict or self.deferred) then return false end
+    self.deferred = nil
+    self:StopCapture()
+    self:Sync()
+    return true
+end
+
+function Page:ApplyBinding(key, confirmed)
+    self:StopCapture()
+    if InCombatLockdown() then
+        self.deferred = { key = key, confirmed = confirmed }
+        self:Sync()
+        return
+    end
+    local context = BindingContext()
+    local previous = GetBindingKey(bindingAction, nil, context)
+    local occupied = GetBindingAction(key, nil, context)
+    if occupied == bindingAction then self:Sync(); return end
+    if occupied ~= "" and occupied ~= nil and occupied ~= confirmed then
+        self.bindingConflict = { key = key, action = occupied }
+        self:Sync()
+        return
+    end
+    if not SetBinding(key, bindingAction, context) then
+        UI:ShowNotice(A:T("bindingFailed"))
+    else
+        local removed = not previous or SetBinding(previous, nil, context)
+        if not removed or SaveBindings(GetCurrentBindingSet()) == false then
+            SetBinding(key, occupied ~= "" and occupied or nil, context)
+            if previous then SetBinding(previous, bindingAction, context) end
+            UI:ShowNotice(A:T("bindingFailed"))
+        end
+    end
+    self:Sync()
+end
+
+function Page:CaptureBinding()
+    local conflict = self.bindingConflict
+    if conflict then return self:ApplyBinding(conflict.key, conflict.action) end
+    if self.capturing or self.deferred then
+        self.deferred = nil
+        self:StopCapture()
+    elseif InCombatLockdown() then
+        self.deferred = {}
+    else
+        self.ctx:ClearFocus()
+        self.capturing = true
+        self.events:EnableKeyboard(true)
+        self.events:SetPropagateKeyboardInput(false)
+    end
+    self:Sync()
+end
+
+local modifiers = {
+    LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true,
+    LALTGR = true, RALTGR = true, UNKNOWN = true,
+}
+
+function Page:OnKeyDown(key)
+    if not self.capturing then return end
+    if key == "ESCAPE" then
+        self:StopCapture()
+        self:Sync()
+        return
+    end
+    if modifiers[key] then return end
+    local modifier = (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "")
+        .. (IsShiftKeyDown() and "SHIFT-" or "")
+    self:ApplyBinding(modifier .. key)
+end
+
+function Page:SyncBinding(row)
+    local key = GetBindingKey(bindingAction, nil, BindingContext())
+    local detail = A:T("bindingCurrent", key and GetBindingText(key) or A:T("bindingUnbound"))
+    local button = A:T("bindingChange")
+    if self.capturing then
+        detail, button = A:T("bindingListen"), A:T("cancel")
+    elseif self.deferred then
+        detail, button = A:T("bindingCombat"), A:T("cancel")
+    elseif self.bindingConflict then
+        local conflict = self.bindingConflict
+        detail = S("Key already bound to ", "该按键已绑定到 ") .. (GetBindingName(conflict.action) or conflict.action)
+        button = S("Replace binding", "覆盖按键")
+        row.cancel:Show()
+    end
+    row.cancel:SetShown(self.bindingConflict ~= nil)
+    self.ctx:SetText(row.help, detail)
+    self.ctx:SetText(row.control.label, button)
+end
+
+local function RowValue(row)
+    if row.get then return row.get() end
+    return A:GetSetting(row.key)
+end
+
+function Page:SetValue(definition, value)
+    local ok, err
+    if definition.set then ok, err = definition.set(value)
+    else ok, err = A:SetSetting(definition.key, value) end
+    if not ok and err then UI:ShowNotice(err) end
+    self:Sync()
+end
+
+local function RowLabel(definition, value)
+    if definition.valueLabel then return definition.valueLabel(value) end
+    for _, option in ipairs(Resolve(definition.choices)) do
+        if value == option.value then return option.label end
+    end
+    return tostring(value or "")
+end
+
+function Page:BuildRow(panel, definition, index)
+    local C = self.ctx.C
+    local row = CreateFrame("Frame", nil, panel.canvas)
+    row.definition = definition
+    if index % 2 == 0 then C.Fill(row, self.ctx.Theme.rowAlternate) end
+    row.label = C.Text(row, "", "font16", "text")
+    row.label:SetWordWrap(true)
+    row.help = C.Text(row, "", "font14", "muted")
+    row.help:SetWordWrap(true)
+    local kind = definition.kind or "status"
+    if kind == "toggle" then
+        row.control = C.Check(row, "", function(value) self:SetValue(definition, value) end)
+        row.control:SetWidth(self.ctx.Theme.switchWidth)
+    elseif kind == "choice" then
+        row.control = C.Choice(row, 200, function() return Resolve(definition.choices) end,
+            function(value) self:SetValue(definition, value) end)
+    elseif kind == "slider" then
+        row.value = C.Text(row, "", "font14", "text")
+        row.value:SetPoint("RIGHT", -16, 0)
+        local function Preview(value)
+            self.ctx:SetText(row.value, string.format("%d%%", value))
+        end
+        row.control = C.Slider(row, 128, definition.min, definition.max, definition.step, function(value)
+            Preview(value)
+            self:SetValue(definition, value)
+        end, { commitOnRelease = definition.commitOnRelease, onPreview = Preview })
+    elseif kind == "action" then
+        row.control = C.Button(row, "", 200, function() definition.action(self, row) end)
+    elseif kind == "binding" then
+        row.control = C.Button(row, "", 200, function() self:CaptureBinding() end)
+        row.cancel = C.Button(row, A:T("cancel"), 200, function() self:StopCapture(); self:Sync() end)
+        row.cancel:SetPoint("TOPRIGHT", row.control, "BOTTOMRIGHT", 0, -4)
+        row.cancel:Hide()
+    elseif kind == "links" then
+        self:BuildLinks(row, definition)
+    else
+        row.control = C.Text(row, "", "font14", "muted")
+        row.control:SetJustifyH("RIGHT")
+        row.control:SetWordWrap(true)
+    end
+    return row
+end
+
+function Page:SyncRow(row)
+    local def, ctx = row.definition, self.ctx
+    row:SetShown(not def.visible or def.visible())
+    ctx:SetText(row.label, Resolve(def.label) or "")
+    ctx:SetText(row.help, Resolve(def.help) or "")
+    if def.kind == "toggle" then
+        row.control:SetValue(RowValue(def))
+    elseif def.kind == "choice" then
+        local value = RowValue(def)
+        row.control:SetValue(value, RowLabel(def, value))
+    elseif def.kind == "slider" then
+        if not row.control:IsDragging() then
+            local value = RowValue(def)
+            if row.control:GetValue() ~= value then row.control:SetValue(value) end
+            ctx:SetText(row.value, string.format("%d%%", value))
+        end
+    elseif def.kind == "action" then
+        ctx:SetText(row.control.label, Resolve(def.button) or Resolve(def.label))
+    elseif def.kind == "binding" then
+        self:SyncBinding(row)
+    elseif def.kind ~= "links" then
+        ctx:SetText(row.control, tostring(RowValue(def) or ""))
+    end
+end
+
+function Page:BuildLinks(row, definition)
+    local C = self.ctx.C
+    local icon = C.Icon(row, 44)
+    icon:SetTexture(A.UIMedia(definition.icon))
+    icon:SetPoint("TOPLEFT", 16, -16)
+    row.links = {}
+    for index, link in ipairs(definition.links) do
+        local function Open() self:OpenCopy(row, link) end
+        local button
+        if link[3] then
+            button = C.Button(row, "", 40, Open, { variant = "text" })
+            local glyph = C.Icon(button, 24)
+            glyph:SetTexture(A.UIMedia(link[3]))
+            glyph:SetPoint("CENTER")
+        else
+            button = C.Button(row, link[1], 104, Open)
+        end
+        row.links[index] = button
+        if index > 1 then button:SetPoint("LEFT", row.links[index - 1], "RIGHT", 8, 0) end
+    end
+end
+
+function Page:BuildCopy(row)
+    local C = self.ctx.C
+    local clip = CreateFrame("Frame", nil, row)
+    clip:SetClipsChildren(true)
+    local content = CreateFrame("Frame", nil, clip)
+    content:SetPoint("TOPLEFT")
+    local hint = C.Text(content, "", "font14", "muted")
+    hint:SetPoint("TOPLEFT", 0, -5)
+    local close = C.IconButton(content, "close", 24, function() self:SetCopy(nil) end)
+    close:SetPoint("TOPRIGHT")
+    local edit = C.Edit(content, 216, 40)
+    edit:SetPoint("TOPLEFT", 0, -30)
+    edit.box:HookScript("OnEscapePressed", function() self:SetCopy(nil) end)
+    local copy = { clip = clip, content = content, hint = hint, edit = edit, progress = 0, target = 0 }
+    edit.box:HookScript("OnTextChanged", function(box, user)
+        if user then box:SetText(copy.value or ""); box:HighlightText() end
+    end)
+    row.copy = copy
+    clip:Hide()
+    return copy
+end
+
+function Page:OpenCopy(row, link)
+    local copy = row.copy or self:BuildCopy(row)
+    copy.value = link[2]
+    self.ctx:SetText(copy.hint, link[1] .. S(" · Press Ctrl+C to copy", " · 按 Ctrl+C 复制"))
+    copy.edit.box:SetText(copy.value)
+    self:SetCopy(row)
+end
+
+function Page:SetCopy(row, immediate)
+    local panel = self.panel
+    if not panel then return end
+    self.ctx.Motion:Stop(self.copyMotion)
+    self.copyRow = row
+    local moving = false
+    for _, item in ipairs(panel.rows) do
+        local copy = item.copy
+        if copy then
+            copy.from, copy.target = copy.progress, item == row and 1 or 0
+            if copy.target == 0 then copy.edit.box:ClearFocus() end
+            if copy.from ~= copy.target then moving = true end
+        end
+    end
+    local function Finish()
+        for _, item in ipairs(panel.rows) do
+            local copy = item.copy
+            if copy then
+                copy.progress = copy.target
+                if copy.target == 0 then
+                    copy.value = nil
+                    copy.edit.box:SetText("")
+                end
+            end
+        end
+        self:PlaceRows(panel)
+        if row and self.active then
+            local box = row.copy.edit.box
+            box:SetFocus()
+            box:SetCursorPosition(0)
+            box:HighlightText()
+        end
+    end
+    if immediate or not moving or self.ctx:IsReducedMotion() then Finish(); return end
+    local elapsed = 0
+    self.ctx.Motion:Start(self.copyMotion, function(dt)
+        elapsed = math.min(.18, elapsed + dt)
+        local p = elapsed / .18
+        if p == 1 then Finish(); return true end
+        for _, item in ipairs(panel.rows) do
+            local copy = item.copy
+            if copy then copy.progress = copy.from + (copy.target - copy.from) * p * (2 - p) end
+        end
+        self:PlaceRows(panel)
+    end)
+end
+
+function Page:MeasureRows(panel, width)
+    local actionWidth = math.min(216, math.floor(width * .38))
+    local textWidth = width - actionWidth - 64
+    for _, row in ipairs(panel.rows) do
+        if row:IsShown() then
+            row:SetWidth(width)
+            local inset = row.links and 76 or 16
+            local measureWidth = row.links and width - inset - 16 or textWidth
+            row.label:SetWidth(measureWidth)
+            row.help:SetWidth(measureWidth)
+            row.label:ClearAllPoints()
+            row.label:SetPoint("TOPLEFT", inset, -14)
+            row.help:ClearAllPoints()
+            row.help:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -4)
+            local labelHeight = math.ceil(row.label:GetStringHeight())
+            local helpHeight = math.ceil(row.help:GetStringHeight())
+            row.baseHeight = math.max(76, labelHeight + helpHeight + 34)
+            if row.links then
+                local y = labelHeight + helpHeight + 26
+                local button = row.links[1]
+                button:SetPoint("TOPLEFT", inset, -y)
+                row.baseHeight = math.max(row.baseHeight, y + button:GetHeight() + 12)
+            else
+                local control = row.control
+                control:ClearAllPoints()
+                if row.value then
+                    row.value:SetWidth(56)
+                    control:SetPoint("RIGHT", row.value, "LEFT", -8, 0)
+                    control:SetWidth(actionWidth - 64)
+                elseif row.cancel and row.cancel:IsShown() then
+                    control:SetPoint("TOPRIGHT", -16, -8)
+                    control:SetWidth(actionWidth)
+                    row.cancel:SetWidth(actionWidth)
+                    row.baseHeight = math.max(row.baseHeight, control:GetHeight() + row.cancel:GetHeight() + 20)
+                else
+                    control:SetPoint("RIGHT", -16, 0)
+                    if row.definition.kind ~= "toggle" then control:SetWidth(actionWidth) end
+                end
+            end
+        end
+    end
+    panel.width = width
+end
+
+function Page:PlaceRows(panel)
+    if not panel.width then return end
+    local y = 0
+    for _, row in ipairs(panel.rows) do
+        if row:IsShown() then
+            if row.y ~= y then
+                row:SetPoint("TOPLEFT", 0, -y)
+                row.y = y
+            end
+            local copy, extra = row.copy, 0
+            if copy then
+                local width = panel.width - 92
+                if copy.width ~= width then
+                    copy.clip:SetWidth(width)
+                    copy.content:SetSize(width, 82)
+                    copy.hint:SetWidth(width - 30)
+                    copy.edit:SetWidth(width)
+                    copy.width = width
+                end
+                if copy.top ~= row.baseHeight then
+                    copy.clip:SetPoint("TOPLEFT", 76, -row.baseHeight)
+                    copy.top = row.baseHeight
+                end
+                extra = math.floor(copy.progress * 82 + .5)
+                copy.clip:SetHeight(math.max(1, extra))
+                copy.clip:SetAlpha(copy.progress)
+                copy.clip:SetShown(extra > 0)
+            end
+            local height = row.baseHeight + extra
+            if row:GetHeight() ~= height then row:SetHeight(height) end
+            y = y + height
+        end
+    end
+    if panel.canvas:GetHeight() ~= y then panel.canvas:SetHeight(math.max(1, y)) end
+end
+
+function Page:BuildPanel(section)
+    local frame = CreateFrame("Frame", nil, self.viewport)
+    frame:SetAllPoints()
+    local scroll = CreateFrame("ScrollFrame", nil, frame)
+    scroll:SetPoint("TOPLEFT")
+    scroll:SetPoint("BOTTOMRIGHT", -14, 0)
+    local canvas = CreateFrame("Frame", nil, scroll)
+    canvas:SetSize(1, 1)
+    scroll:SetScrollChild(canvas)
+    local slider = self.ctx.C.ScrollBar(frame)
+    slider:SetPoint("TOPRIGHT", 0, -2)
+    slider:SetPoint("BOTTOMRIGHT", 0, 2)
+    slider:SetScript("OnValueChanged", function(_, value)
+        if scroll:GetVerticalScroll() ~= value then scroll:SetVerticalScroll(value) end
+    end)
+    scroll:SetScript("OnScrollRangeChanged", function(_, _, height)
+        slider:SetMinMaxValues(0, math.max(0, height))
+        slider:SetShown(height > 0)
+    end)
+    scroll:SetScript("OnVerticalScroll", function(_, offset)
+        if slider:GetValue() ~= offset then slider:SetValue(offset) end
+    end)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(_, delta)
+        scroll:SetVerticalScroll(math.max(0, math.min(scroll:GetVerticalScrollRange(), scroll:GetVerticalScroll() - delta * 42)))
+    end)
+    local panel = { frame = frame, canvas = canvas, rows = {} }
+    for i, definition in ipairs(Resolve(section.rows) or {}) do
+        panel.rows[i] = self:BuildRow(panel, definition, i)
+    end
+    self.panels[section.id] = panel
+    return panel
+end
+
+function Page:Select(id)
+    local section = self.sections[id]
+    if not section then return end
+    if self.selected ~= id then
+        self.ctx:CloseMenu()
+        self:SetCopy(nil, true)
+        self:StopCapture()
+        self.deferred = nil
+        if self.panel then self.panel.frame:Hide() end
+        self.selected = id
+        self.panel = self.panels[id] or self:BuildPanel(section)
+        self.panel.frame:Show()
+    end
+    for item, button in pairs(self.buttons) do button:SetActive(item == id) end
+    self:Sync()
+end
+
+function Page:RefreshSections()
+    local C, ctx = self.ctx.C, self.ctx
+    local sections = Registry:GetSettingsSections()
+    for index, section in ipairs(sections) do
+        local id = section.id
+        self.sections[id] = section
+        local title = Resolve(section.title or section.label) or (section.labelKey and UI:T(section.labelKey)) or id
+        local button = self.buttons[id]
+        if not button then
+            local width = self.rail:GetWidth()
+            button = C.Navigation(self.rail, title, width, function() self:Select(id) end)
+            button.label:SetWidth(width - 30)
+            self.buttons[id] = button
+        end
+        ctx:SetText(button.label, title)
+        button:SetPoint("TOPLEFT", 0, -(index - 1) * 42)
+        button:SetHeight(38)
+    end
+    self.rail:SetHeight(math.max(1, #sections * 42))
+    return sections[1] and sections[1].id
+end
+
+function Page:Sync()
+    local panel = self.panel
+    if not panel then return end
+    for _, row in ipairs(panel.rows) do self:SyncRow(row) end
+    if self.contentWidth then
+        if panel.canvas:GetWidth() ~= self.contentWidth then panel.canvas:SetWidth(self.contentWidth) end
+        self:MeasureRows(panel, self.contentWidth)
+        self:PlaceRows(panel)
+    end
+end
+
+function Page:Enter(params)
+    if not self.active then
+        self.active = true
+        self.events:RegisterEvent("UPDATE_BINDINGS")
+        self.events:RegisterEvent("PLAYER_REGEN_DISABLED")
+        self.events:RegisterEvent("PLAYER_REGEN_ENABLED")
+        self.events:RegisterEvent("ADDON_LOADED")
+        Events:On("theme.changed", function() self:Sync() end, self)
+        Events:On(Events.CONTRIBUTION_REGISTERED, function(kind)
+            if kind == "settingsSection" then self:RefreshSections() end
+        end, self)
+        self.unsubscribe = A.API.Floating:Subscribe(function() if self.selected == "floating" then self:Sync() end end)
+    end
+    local first = self:RefreshSections()
+    local preferred = params and (params.section or params.sectionID) or self.selected
+    self:Select(preferred and self.sections[preferred] and preferred or first)
+end
+
+function Page:Leave()
+    self.active, self.deferred = nil, nil
+    self.events:UnregisterAllEvents()
+    Events:OffOwner(self)
+    if self.unsubscribe then self.unsubscribe(); self.unsubscribe = nil end
+    self:StopCapture()
+    self:SetCopy(nil, true)
+    self.ctx:CloseMenu()
+    UI:HideTooltip()
+end
+
+function Page:GetGuideTarget(target)
+    if target == "floating" then return self.buttons.floating end
+    return self.rail
+end
+
+function Page:GetMinSize()
+    return 680, 360
+end
+
+function Page:Reflow(width, height)
+    local scale = A.Fonts:GetScale()
+    local font = self.ctx.fontPath
+    if self.width == width and self.scale == scale and self.font == font then
+        self.height = height
+        return
+    end
+    self.width, self.height, self.scale, self.font = width, height, scale, font
+    local railWidth = width < 800 and 168 or 190
+    self.railScroll:SetWidth(railWidth)
+    self.rail:SetWidth(railWidth)
+    for _, button in pairs(self.buttons) do
+        button:SetWidth(railWidth)
+        button.label:SetWidth(railWidth - 30)
+    end
+    self.contentWidth = math.max(1, width - railWidth - 54)
+    for _, panel in pairs(self.panels) do
+        if panel.canvas:GetWidth() ~= self.contentWidth then panel.canvas:SetWidth(self.contentWidth) end
+    end
+    self:Sync()
+end
+
+function Page:OnPreferencesChanged(changes)
+    if changes and changes["settings.language"] then self:RefreshSections() end
+    if changes and changes["settings.uiScale"] then
+        local frame, scale = self.host.frame, A.Appearance:GetUIScale()
+        if frame and frame:GetScale() ~= scale then
+            frame:SetScale(scale)
+            self.host:RefreshWindowSize()
+            self.host:LayoutPage()
+        end
+    end
+    if changes and changes["settings.reduceMotion"] and self.ctx:IsReducedMotion() and self.copyRow then
+        self:SetCopy(self.copyRow, true)
+    end
+    if self.width and (not changes or changes["settings.font"] or changes["settings.fontScale"]) then
+        self:Reflow(self.width, self.height)
+    else self:Sync() end
+end
+
+UI.Pages.settings = function(host, container, ctx)
+    ctx = ctx or UI:GetContext()
+    local self = setmetatable({ host = host, ctx = ctx, panels = {}, buttons = {}, sections = {}, copyMotion = {} }, Page)
+    local railScroll = CreateFrame("ScrollFrame", nil, container)
+    railScroll:SetPoint("TOPLEFT", 12, -12)
+    railScroll:SetPoint("BOTTOMLEFT", 12, 12)
+    railScroll:SetWidth(190)
+    self.rail = CreateFrame("Frame", nil, railScroll)
+    self.rail:SetSize(190, 1)
+    railScroll:SetScrollChild(self.rail)
+    railScroll:EnableMouseWheel(true)
+    railScroll:SetScript("OnMouseWheel", function(scroll, delta)
+        scroll:SetVerticalScroll(math.max(0, math.min(scroll:GetVerticalScrollRange(), scroll:GetVerticalScroll() - delta * 42)))
+    end)
+    self.railScroll = railScroll
+    self.viewport = CreateFrame("Frame", nil, container)
+    self.viewport:SetPoint("TOPLEFT", railScroll, "TOPRIGHT", 16, 0)
+    self.viewport:SetPoint("BOTTOMRIGHT", -12, 12)
+    local events = CreateFrame("Frame", nil, container)
+    events:SetAllPoints()
+    events:SetScript("OnKeyDown", function(_, key) self:OnKeyDown(key) end)
+    events:EnableKeyboard(false)
+    events:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_DISABLED" and self.capturing then
+            self.deferred = {}
+            self:StopCapture()
+        elseif event == "PLAYER_REGEN_ENABLED" and self.deferred then
+            local pending = self.deferred
+            self.deferred = nil
+            if pending.key then self:ApplyBinding(pending.key, pending.confirmed) else self:CaptureBinding() end
+        end
+        if event ~= "ADDON_LOADED" or self.selected == "floating" then self:Sync() end
+    end)
+    self.events = events
+    return self
+end
