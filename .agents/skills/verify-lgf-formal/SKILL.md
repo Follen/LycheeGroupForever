@@ -5,7 +5,7 @@ description: "Model-check LycheeGroupForever's load-on-demand lifecycle, native 
 
 # Verify LycheeGroupForever state machines
 
-The models in `formal/` describe the Forever 16001 addon at commit `79a03e0db2147f946d1b1fa26627d9e2ca402ab7`. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all four.
+The models in `formal/` describe the Forever 16001 addon at commit `3ee7ad1d8bb8efdb1342ab02707dd3e6bebb3f55`. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all four.
 
 ## Run
 
@@ -17,11 +17,11 @@ pwsh -NoProfile -File tools/Verify-Formal.ps1
 
 The runner checks each baseline with one TLC worker and uses temporary configs to check each mutation against its named invariant. A mutation is caught only when TLC returns its invariant-violation exit code and names the expected rule. Exit 0 requires four passing baselines and every mutation caught. Exit 1 covers a baseline violation, a missed mutation, or a verification error. Read each result with `/statechart` to see the explored transitions or the shortest violation path. Reproduce that path with the Lua 5.1 fixtures before treating a model violation as a source bug.
 
-### Current finding
+### Verified status
 
-`BrowseExitClearsBackoff` fails on the synchronized source. Start a search, receive a throttle event, and leave Find or select a different category. `EndBrowse` empties the queue and sets the state to idle while retaining `retryAt` and `failures`. At the same clock time, a click in the new category queues instead of calling the native search API. The first carried-over delay is five seconds. Both the page leave and category switch were reproduced with the original Lua. A scratch reset of both fields made both paths pass.
+All four baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 11,664 distinct states) and all 25/25 negative mutation controls trigger their named safety invariant (`exit 0`).
 
-`ResetBrowseBackoff = FALSE` in the checked-in config describes the Lua. The runner prints the violation and still checks the remaining rules on that config. A separate control uses `TRUE` to demonstrate that resetting both fields satisfies the full model. The `keep-backoff-on-exit` mutation disables the reset in that control and must still trigger the intended violation. The finding makes the overall runner exit 1.
+The initial check against `79a03e0` surfaced a real bug where `Search.lua:EndBrowse` left `retryAt` and `failures` set after leaving Browse or switching categories; `3ee7ad1` fixed `EndBrowse` to reset both fields, added a Lua 5.1 regression test in `tests/test_group_domain.lua`, and set `ResetBrowseBackoff = TRUE` in `formal/SearchListingFsm.cfg`. The `keep-backoff-on-exit` mutation continues to catch any regression of that reset.
 
 ## Covered paths and properties
 
