@@ -25,32 +25,34 @@ local function Label(ctx, parent, text, size, color)
     return label
 end
 
-local function Playstyles()
-    return {
-        { value = 0, label = UI:T("none") },
-        { value = 1, label = UI:PageText("playstyleLearning") },
-        { value = 2, label = UI:PageText("playstyleRelaxed") },
-        { value = 3, label = UI:PageText("playstyleSerious") },
-        { value = 4, label = UI:PageText("playstyleExpert") },
-    }
+local function RoleSummaryText(roleTable)
+    if type(roleTable) ~= "table" then return "" end
+    local parts = {}
+    if roleTable.tank then parts[#parts + 1] = UI:T("tank") end
+    if roleTable.healer then parts[#parts + 1] = UI:T("healer") end
+    if roleTable.dps then parts[#parts + 1] = UI:T("dps") end
+    return table.concat(parts, "/")
 end
 
 UI.Pages.create = function(host, container, ctx)
-    local C = ctx.C
-    local page = {}
+    local C, theme = ctx.C, ctx.Theme
+    local page = { applicantByKey = {} }
     local main = CreateFrame("Frame", nil, container)
     main:SetPoint("TOPLEFT")
     main:SetPoint("BOTTOMLEFT")
     local form = CreateFrame("Frame", nil, main)
     form:SetPoint("TOPLEFT")
     form:SetPoint("BOTTOMRIGHT", 0, 112)
-    C.Panel(form, "surface", 24)
+    C.Panel(form, "surfaceLow", 24)
     local picker
     local presets = UI:NewPresetsDrawer(container, ctx, function() return page:Payload() end,
         function(preset) page:ApplyPreset(preset) end, function() page:LayoutDrawer() end)
 
     local formTitle = Label(ctx, form, UI:T("create"), "font24", "text")
     formTitle:SetPoint("TOPLEFT", 24, -24)
+    local beaconChip = UI.Components.CreateChip(form, UI:T("lycheePremade"), "brand")
+    beaconChip:SetPoint("LEFT", formTitle, "RIGHT", 12, 0)
+
     local fields = CreateFrame("Frame", nil, form)
     fields:SetPoint("TOPLEFT", 24, -68)
     fields:SetPoint("BOTTOMRIGHT", -24, 72)
@@ -72,7 +74,7 @@ UI.Pages.create = function(host, container, ctx)
     activity:SetPoint("TOPRIGHT")
     local descriptionLabel = Label(ctx, fields, UI:T("comment"), "font16", "text")
     descriptionLabel:SetPoint("TOPLEFT", 0, -60)
-    local description = C.Field(fields, 340, 118)
+    local description = C.Field(fields, 340, 148)
     description:SetPoint("TOPLEFT", 0, -88)
     description:SetPoint("TOPRIGHT", 0, -88)
     description:EnableMouse(true)
@@ -86,32 +88,9 @@ UI.Pages.create = function(host, container, ctx)
     unavailable:SetPoint("RIGHT", -12, 0)
     unavailable:Hide()
 
-    local requirements = CreateFrame("Frame", nil, fields)
-    requirements:SetPoint("TOPLEFT", description, "BOTTOMLEFT", 0, -12)
-    requirements:SetPoint("TOPRIGHT", description, "BOTTOMRIGHT", 0, -12)
-    requirements:SetHeight(114)
-    local friendly = C.Checkbox(requirements, function(value)
-        page.draft.newPlayerFriendly = value
-    end, { size = 32, boxSize = 18, radius = 5 })
-    friendly:SetPoint("TOPLEFT")
-    local friendlyLabel = Label(ctx, requirements, UI:T("newPlayerFriendly"), "font16", "text")
-    friendlyLabel:SetPoint("LEFT", friendly, "RIGHT", 4, 0)
-    local playstyleLabel = Label(ctx, requirements, UI:PageText("playstyle"), "font16", "text")
-    playstyleLabel:SetPoint("TOPLEFT", 0, -44)
-    local voiceLabel = Label(ctx, requirements, UI:T("voice"), "font16", "text")
-    voiceLabel:SetPoint("TOP", playstyleLabel, "TOP")
-    local playstyle = C.Choice(requirements, 220, Playstyles, function(value) page.draft.generalPlaystyle = value end)
-    playstyle:SetHeight(40)
-    playstyle:SetPoint("TOPLEFT", 0, -70)
-    local voice = C.Choice(requirements, 220, function() return page:VoiceOptions() end, function(value)
-        page.draft.voiceMode = value
-    end)
-    voice:SetHeight(40)
-    voice:SetPoint("TOPRIGHT", 0, -70)
-
     local roleBar = CreateFrame("Frame", nil, fields)
-    roleBar:SetPoint("TOPLEFT", requirements, "BOTTOMLEFT", 0, -12)
-    roleBar:SetPoint("TOPRIGHT", requirements, "BOTTOMRIGHT", 0, -12)
+    roleBar:SetPoint("TOPLEFT", description, "BOTTOMLEFT", 0, -16)
+    roleBar:SetPoint("TOPRIGHT", description, "BOTTOMRIGHT", 0, -16)
     roleBar:SetHeight(74)
     local roleTitle = Label(ctx, roleBar, UI:PageText("chooseRoles"), "font16", "text")
     roleTitle:SetPoint("TOPLEFT")
@@ -133,9 +112,10 @@ UI.Pages.create = function(host, container, ctx)
     end
 
     local submit = C.Button(form, UI:T("publish"), 146, function() page:Submit() end,
-        { variant = "filled", height = 40 })
+        { variant = "primary", height = 40 })
     submit:SetPoint("BOTTOMRIGHT", -24, 20)
-    local cancel = C.Button(form, UI:T("cancel"), 96, function() page:CancelEdit() end, { height = 40 })
+    local cancel = C.Button(form, UI:T("cancel"), 96, function() page:CancelEdit() end,
+        { variant = "tonal", height = 40 })
     cancel:SetPoint("RIGHT", submit, "LEFT", -8, 0)
     local notice = Label(ctx, form, "", "font14", "muted")
     notice:SetPoint("LEFT", form, "BOTTOMLEFT", 24, 40)
@@ -143,38 +123,99 @@ UI.Pages.create = function(host, container, ctx)
 
     local summary = CreateFrame("Frame", nil, main)
     summary:SetAllPoints(form)
-    C.Panel(summary, "surface", 24)
+    C.Panel(summary, "surfaceLow", 24)
     local summaryTitle = Label(ctx, summary, "", "font24", "text")
     summaryTitle:SetPoint("TOPLEFT", 24, -24)
     local card = CreateFrame("Frame", nil, summary)
-    card:SetPoint("TOPLEFT", 24, -76)
-    card:SetPoint("TOPRIGHT", -24, -76)
-    card:SetHeight(166)
-    C.Panel(card, "surfaceLow", 16)
-    local listingIcon = C.Icon(card, 32)
-    listingIcon:SetPoint("TOPLEFT", 20, -20)
-    local listingTitle = Label(ctx, card, "", "font24", "text")
+    card:SetPoint("TOPLEFT", 24, -68)
+    card:SetPoint("TOPRIGHT", -24, -68)
+    card:SetHeight(124)
+    C.Panel(card, "surfaceContainer", 16)
+    local listingIcon = C.GameIcon(card, 36)
+    listingIcon:SetPoint("TOPLEFT", 18, -18)
+    local listingTitle = Label(ctx, card, "", "font20", "text")
     listingTitle:SetPoint("LEFT", listingIcon, "RIGHT", 12, 0)
-    listingTitle:SetPoint("RIGHT", -20, 0)
-    local listingDetail = C.Text(card, "", "font16", "muted")
-    listingDetail:SetPoint("TOPLEFT", 64, -62)
-    listingDetail:SetPoint("BOTTOMRIGHT", -20, 54)
+    listingTitle:SetPoint("RIGHT", -248, 0)
+    local listingDetail = C.Text(card, "", "font14", "muted")
+    listingDetail:SetPoint("TOPLEFT", 66, -54)
+    listingDetail:SetPoint("BOTTOMRIGHT", -20, 16)
     listingDetail:SetJustifyV("TOP")
     listingDetail:SetMaxLines(2)
-    local unlist = C.Button(card, UI:T("delist"), 126, function() page:Unlist() end, { height = 40 })
-    unlist:SetPoint("BOTTOMRIGHT", -12, 12)
-    local edit = C.Button(card, UI:T("edit"), 100, function() page:Edit() end, { variant = "tonal", height = 40 })
+    local unlist = C.Button(card, UI:T("delist"), 116, function() page:Unlist() end,
+        { variant = "tonal", height = 36 })
+    unlist:SetPoint("TOPRIGHT", -14, -18)
+    local edit = C.Button(card, UI:T("edit"), 88, function() page:Edit() end,
+        { variant = "tonal", height = 36 })
     edit:SetPoint("RIGHT", unlist, "LEFT", -8, 0)
+
+    local applicantsHeading = Label(ctx, summary, UI:T("applicants"), "font18", "text")
+    applicantsHeading:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -18)
+    local applicantsCount = Label(ctx, summary, "", "font14", "muted")
+    applicantsCount:SetPoint("LEFT", applicantsHeading, "RIGHT", 10, 0)
+    local applicantsList = C.List(summary, 520, 120, 56, function() end)
+    applicantsList:SetPoint("TOPLEFT", applicantsHeading, "BOTTOMLEFT", 0, -8)
+    applicantsList:SetGutter(14)
+    applicantsList:SetStyle({ alternateRows = true, selectionFill = false, selectionMark = false, radius = 8 })
+    local applicantsEmpty = Label(ctx, summary, UI:T("noApplicants"), "font14", "muted")
+    applicantsEmpty:SetPoint("TOPLEFT", applicantsList, "TOPLEFT", 8, -12)
+
+    applicantsList:SetRowInitializer(function(row)
+        row.title:Hide()
+        row.meta:Hide()
+        row.avatar = C.GameIcon(row, 28)
+        row.avatar:SetPoint("LEFT", 10, 0)
+        row.nameText = Label(ctx, row, "", "font16", "text")
+        row.nameText:SetPoint("TOPLEFT", 48, -8)
+        row.infoText = Label(ctx, row, "", "font12", "muted")
+        row.infoText:SetPoint("BOTTOMLEFT", 48, 8)
+        row.noteText = Label(ctx, row, "", "font14", "muted")
+        row.noteText:SetPoint("LEFT", 224, 0)
+        row.declineBtn = C.IconButton(row, "close", 32, function()
+            local ok, err = page.group:DeclineApplicant(row.key)
+            if not ok and err then UI:ShowNotice(err) end
+        end, { variant = "tonal", radius = 8 })
+        row.declineBtn:SetPoint("RIGHT", -8, 0)
+        row.inviteBtn = C.Button(row, UI:T("invite"), 76, function()
+            local ok, err = page.group:InviteApplicant(row.key)
+            if not ok and err then UI:ShowNotice(err) end
+        end, { variant = "primary", height = 32, radius = 8 })
+        row.inviteBtn:SetPoint("RIGHT", row.declineBtn, "LEFT", -6, 0)
+        row.noteText:SetPoint("RIGHT", row.inviteBtn, "LEFT", -10, 0)
+        row.nameText:SetWidth(168)
+        row.infoText:SetWidth(168)
+    end)
+
+    local function RenderApplicant(row, key)
+        local entry = page.applicantByKey[key]
+        if not entry then return end
+        UI:SetMemberIcon(row.avatar, entry)
+        ctx:SetText(row.nameText, entry.name or key)
+        local r, g, b = UI:ClassColor(entry.classFile)
+        row.nameText:SetTextColor(r, g, b, 1)
+        local specName = UI:SpecName(entry) or ""
+        local metaParts = {}
+        if entry.level and entry.level > 0 then metaParts[#metaParts + 1] = UI:T("levelValue", entry.level) end
+        if entry.ilvl and entry.ilvl > 0 then metaParts[#metaParts + 1] = UI:T("itemLevel") .. " " .. entry.ilvl end
+        local roleText = RoleSummaryText(entry.roles)
+        if roleText ~= "" then metaParts[#metaParts + 1] = roleText end
+        if specName ~= "" then metaParts[#metaParts + 1] = specName end
+        ctx:SetText(row.infoText, table.concat(metaParts, " · "))
+        ctx:SetText(row.noteText, (entry.note and entry.note ~= "") and entry.note or "—")
+        local invited = entry.status == "invited"
+        ctx:SetText(row.inviteBtn.label, UI:T(invited and "invited" or "invite"))
+        row.inviteBtn:SetEnabled(not invited)
+    end
+
     local summaryNotice = Label(ctx, summary, "", "font14", "muted")
-    summaryNotice:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -12)
-    summaryNotice:SetPoint("RIGHT", card, "RIGHT", 0, 0)
+    summaryNotice:SetPoint("BOTTOMLEFT", 24, 16)
+    summaryNotice:SetPoint("BOTTOMRIGHT", -24, 16)
     summary:Hide()
 
     local roster = CreateFrame("Frame", nil, main)
     roster:SetHeight(96)
     roster:SetPoint("BOTTOMLEFT")
     roster:SetPoint("BOTTOMRIGHT")
-    C.Panel(roster, "surface", 24)
+    C.Panel(roster, "surfaceLow", 24)
     local rosterTitle = Label(ctx, roster, UI:T("yourGroup"), "font20", "text")
     rosterTitle:SetPoint("TOPLEFT", 20, -16)
     local rosterCount = Label(ctx, roster, "", "font14", "muted")
@@ -197,24 +238,16 @@ UI.Pages.create = function(host, container, ctx)
         local data = self.draft
         return {
             categoryID = data.categoryID, activityIDs = CopyArray(data.activityIDs),
-            newPlayerFriendly = data.newPlayerFriendly, generalPlaystyle = data.generalPlaystyle,
-            voiceMode = data.voiceMode, roles = not Roster:GetAuthority().isGrouped and CopyRoles(data.roles) or nil,
+            lycheeBeacon = true,
+            roles = not Roster:GetAuthority().isGrouped and CopyRoles(data.roles) or nil,
         }
-    end
-
-    function page:VoiceOptions()
-        local entries = {}
-        for index, value in ipairs(self.group:GetVoiceOptions()) do
-            entries[index] = { value = value.mode, label = value.label, disabled = not value.enabled }
-        end
-        return entries
     end
 
     function page:ResetDraft()
         local categories = self.group:GetCategories()
         self.draft = {
             categoryID = categories[1] and categories[1].id or 2, activityIDs = {},
-            roles = CopyRoles(self.group:GetRoles()), voiceMode = self.group:GetActiveVoiceMode(),
+            roles = CopyRoles(self.group:GetRoles()),
         }
         self.rolesEdited = nil
         self.resetComment = true
@@ -242,9 +275,13 @@ UI.Pages.create = function(host, container, ctx)
             if self.copyComment then
                 self.copyComment = nil
                 native:CopyActiveEntryToFields()
-            elseif self.resetComment then native:ClearText() end
+            elseif self.resetComment then
+                native:ClearText()
+            end
             self.resetComment = nil
-        else ctx:SetText(unavailable, reason or UI:T("nativeUnavailable")) end
+        else
+            ctx:SetText(unavailable, reason or UI:T("nativeUnavailable"))
+        end
         self:Validate()
     end
 
@@ -268,9 +305,6 @@ UI.Pages.create = function(host, container, ctx)
         edit:SetEnabled(enabled and self.listing ~= nil and self.listing.activityID ~= nil)
         unlist:SetEnabled(enabled)
         activity:SetEnabled(enabled and not self.editing)
-        friendly:SetEnabled(enabled)
-        playstyle:SetEnabled(enabled and not self.editing)
-        voice:SetEnabled(enabled)
         for _, button in pairs(roleChecks) do button:SetEnabled(enabled) end
         presets:SetEnabled(enabled and not self.listing)
     end
@@ -290,19 +324,20 @@ UI.Pages.create = function(host, container, ctx)
             if entry and entry.name then names[#names + 1] = entry.name end
         end
         activity:SetValue(data.activityIDs[1], #names > 0 and table.concat(names, " · ") or UI:PageText("chooseActivity"))
-        friendly:SetValue(data.newPlayerFriendly)
-        local playstyleName
-        for _, option in ipairs(Playstyles()) do
-            if option.value == data.generalPlaystyle then playstyleName = option.label; break end
-        end
-        playstyle:SetValue(data.generalPlaystyle, playstyleName or UI:PageText("choosePlaystyle"))
-        local voiceName
-        for _, option in ipairs(self:VoiceOptions()) do
-            if option.value == data.voiceMode then voiceName = option.label; break end
-        end
-        voice:SetValue(data.voiceMode, voiceName or UI:T("voiceNone"))
         self:SyncRoles()
         self:Validate()
+    end
+
+    function page:SyncApplicants()
+        local entries = self.group:GetApplicants()
+        local keys, byKey = {}, {}
+        for index, entry in ipairs(entries) do
+            keys[index], byKey[entry.key] = entry.key, entry
+        end
+        self.applicantByKey = byKey
+        applicantsList:SetItems(keys, RenderApplicant)
+        applicantsEmpty:SetShown(#keys == 0)
+        ctx:SetText(applicantsCount, #keys > 0 and UI:T("applicantCount", #keys) or "")
     end
 
     function page:SyncRoster()
@@ -337,9 +372,11 @@ UI.Pages.create = function(host, container, ctx)
             form:Hide()
             summary:Show()
             ctx:SetText(summaryTitle, self.group:T("recruiting"))
-            listingIcon:SetTexture(A.ActivityLabels.CategoryIcon(listing.categoryID))
+            local act = listing.activityID and self.group:GetActivity(listing.activityID)
+            UI:SetActivityIcon(listingIcon, act or { categoryID = listing.categoryID })
             ctx:SetText(listingTitle, listing.activityName or UI:T("unknown"))
             ctx:SetText(listingDetail, listing.comment or "")
+            self:SyncApplicants()
         else
             summary:Hide()
             form:Show()
@@ -361,8 +398,7 @@ UI.Pages.create = function(host, container, ctx)
         if picker then picker:Close() end
         self.draft = {
             categoryID = preset.categoryID, activityIDs = CopyArray(preset.activityIDs),
-            newPlayerFriendly = preset.newPlayerFriendly, generalPlaystyle = preset.generalPlaystyle,
-            voiceMode = preset.voiceMode, roles = CopyRoles(preset.roles or self.group:GetRoles()),
+            roles = CopyRoles(preset.roles or self.group:GetRoles()),
         }
         self.rolesEdited = preset.roles ~= nil
         self.message = nil
@@ -377,8 +413,7 @@ UI.Pages.create = function(host, container, ctx)
         self.rolesEdited = nil
         self.draft = {
             categoryID = listing.categoryID, activityIDs = CopyArray(listing.activityIDs),
-            newPlayerFriendly = listing.newPlayerFriendly, generalPlaystyle = listing.generalPlaystyle,
-            voiceMode = listing.voiceMode, roles = CopyRoles(self.group:GetRoles()),
+            roles = CopyRoles(self.group:GetRoles()),
         }
         self:SyncListing()
     end
@@ -412,6 +447,7 @@ UI.Pages.create = function(host, container, ctx)
         self.group:Attach(self, "create")
         self.group:Subscribe(function(event)
             if event == "listing" then self:SyncListing()
+            elseif event == "applicants" then self:SyncApplicants()
             elseif event == "presets" then presets:Refresh()
             elseif event == "permissions" then self:Validate()
             elseif event == "roles" and not self.group:IsListingPending() then self:SyncRoles(true)
@@ -435,22 +471,21 @@ UI.Pages.create = function(host, container, ctx)
         presets:Leave()
         Roster:Release(self)
         self.group:Detach(self)
+        applicantsList:Clear()
+        self.applicantByKey = {}
         self.comment, self.editing, self.copyComment, self.listing, self.message = nil, nil, nil, nil, nil
     end
 
     function page:Reflow(width, height)
         self.width, self.height = width, height
         if self.layoutWidth == width and self.layoutHeight == height then return end
+        local listWidth = math.max(120, width - presets:GetWidth() - 64)
         if self.layoutWidth ~= width then
-            local fieldsWidth = math.max(20, width - presets:GetWidth() - 64)
-            local half = (fieldsWidth - 12) / 2
-            playstyle:SetWidth(half)
-            voice:SetWidth(half)
-            voiceLabel:SetPoint("TOPLEFT", requirements, "TOPLEFT", half + 12, -44)
-            friendly:SetHitRectInsets(0, -math.max(0, fieldsWidth - 32), 0, 0)
+            applicantsList:SetWidth(listWidth)
         end
         if self.layoutHeight ~= height then
-            description:SetHeight(math.max(84, math.min(188, height - 548)))
+            description:SetHeight(math.max(96, math.min(220, height - 420)))
+            applicantsList:SetViewport(math.max(80, height - 388))
             presets:Reflow(height)
         end
         self.layoutWidth, self.layoutHeight = width, height
@@ -460,10 +495,14 @@ UI.Pages.create = function(host, container, ctx)
     function page:OnPreferencesChanged(changes)
         if not self.active then return end
         if changes["settings.font"] or changes["settings.fontScale"] then UI.Native:SyncFont() end
-        if changes["settings.memberIconShape"] or changes["settings.memberLeaderMark"] then self:SyncRoster() end
+        if changes["settings.memberIconShape"] or changes["settings.memberClassBorder"]
+            or changes["settings.memberLeaderMark"] then
+            self:SyncRoster()
+            self:SyncApplicants()
+        end
     end
 
-    function page:GetMinSize() return 840, 632 end
+    function page:GetMinSize() return 840, 600 end
 
     return page
 end

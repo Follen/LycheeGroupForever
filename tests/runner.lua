@@ -14,7 +14,7 @@ local function Fixture()
 end
 
 local total, failures = 0, 0
-local suites = { "identity", "core_registry", "find_preferences", "group_domain", "notes_domain", "native_lease" }
+local suites = { "identity", "core_registry", "find_preferences", "group_domain", "apply_protocol", "notes_domain", "native_lease" }
 for _, name in ipairs(suites) do
     local count = 0
     local function Equal(actual, expected, message)

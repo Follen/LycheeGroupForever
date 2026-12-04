@@ -119,7 +119,6 @@ end
 
 local definitions = {}
 for path, definition in pairs({
-    ["settings.confirmWhisper"] = { default = false, storage = "character" },
     ["settings.notesRemindOnInvite"] = { default = true },
     ["settings.notesRemindOnParty"] = { default = true },
 }) do
@@ -149,6 +148,11 @@ Register("display", 20, Local("Appearance and Scale", "外观与缩放"), {
 
 Register("browse", 30, Local("Find a Group", "寻队偏好"), {
     Slider("memberIconScale", 75, 175, "Member icon size", "成员图标大小", "Resize member icons in group results.", "调整队伍结果中的成员图标。"),
+    { kind = "choice", key = "memberIconShape", label = Local("Member icon shape", "成员图标形状"),
+        help = Local("Choose square or circular member icons.", "选择成员图标为圆角方形或圆形。"),
+        choices = function() return { Choice("square", "Square", "方形"), Choice("circle", "Circle", "圆形") } end },
+    Toggle("memberClassBorder", "Class color border", "职业颜色边框", "Show class-colored borders on member icons.", "在成员图标外圈显示职业颜色边框。"),
+    Toggle("memberLeaderMark", "Leader crown", "队长皇冠标记", "Show a crown above the group leader's icon.", "在队长图标上方显示皇冠标记。"),
     { kind = "choice", key = "defaultSort", label = Local("Default sort", "默认排序"), help = Local("Set the default order of search results.", "选择寻队结果的默认顺序。"),
         choices = function() return { Choice("default", "Game order", "游戏默认"), Choice("oldest", "Oldest listings", "最早发布"),
             Choice("newest", "Newest listings", "最近发布"), Choice("level", "Level", "等级"),
@@ -165,7 +169,7 @@ Register("browse", 30, Local("Find a Group", "寻队偏好"), {
             end
             return ok, err
         end },
-    Toggle("confirmWhisper", "Confirm whispers", "密语确认", "Confirm before opening a whisper to a group leader.", "打开队长的密语输入前先确认。"),
+    Toggle("autoAcceptInvite", "Auto-accept invite", "自动进组", "Automatically accept invites from leaders you applied to.", "收到已申请队长的组队邀请时自动接受进组。"),
 })
 
 Register("floating", 40, Local("Floating Window", "悬浮窗"), {
@@ -580,7 +584,8 @@ end
 
 function Page:BuildPanel(section)
     local frame = CreateFrame("Frame", nil, self.viewport)
-    frame:SetAllPoints()
+    frame:SetPoint("TOPLEFT", 16, -16)
+    frame:SetPoint("BOTTOMRIGHT", -16, 16)
     local scroll = CreateFrame("ScrollFrame", nil, frame)
     scroll:SetPoint("TOPLEFT")
     scroll:SetPoint("BOTTOMRIGHT", -14, 0)
@@ -620,10 +625,14 @@ function Page:Select(id)
         self:SetCopy(nil, true)
         self:StopCapture()
         self.deferred = nil
-        if self.panel then self.panel.frame:Hide() end
+        if self.panel then
+            self.ctx.Motion:FinishPlacement(self.panel.frame)
+            self.panel.frame:Hide()
+        end
         self.selected = id
         self.panel = self.panels[id] or self:BuildPanel(section)
         self.panel.frame:Show()
+        self.ctx.Motion:Reveal(self.panel.frame, "TOPLEFT", self.viewport, "TOPLEFT", 16, -16, 0, 12, 0.16)
     end
     for item, button in pairs(self.buttons) do button:SetActive(item == id) end
     self:Sync()
@@ -687,6 +696,7 @@ function Page:Leave()
     if self.unsubscribe then self.unsubscribe(); self.unsubscribe = nil end
     self:StopCapture()
     self:SetCopy(nil, true)
+    if self.panel then self.ctx.Motion:FinishPlacement(self.panel.frame) end
     self.ctx:CloseMenu()
     UI:HideTooltip()
 end
@@ -715,7 +725,7 @@ function Page:Reflow(width, height)
         button:SetWidth(railWidth)
         button.label:SetWidth(railWidth - 30)
     end
-    self.contentWidth = math.max(1, width - railWidth - 54)
+    self.contentWidth = math.max(1, width - railWidth - 86)
     for _, panel in pairs(self.panels) do
         if panel.canvas:GetWidth() ~= self.contentWidth then panel.canvas:SetWidth(self.contentWidth) end
     end
@@ -758,6 +768,7 @@ UI.Pages.settings = function(host, container, ctx)
     self.viewport = CreateFrame("Frame", nil, container)
     self.viewport:SetPoint("TOPLEFT", railScroll, "TOPRIGHT", 16, 0)
     self.viewport:SetPoint("BOTTOMRIGHT", -12, 12)
+    ctx.C.Panel(self.viewport, "surfaceLow", 24)
     local events = CreateFrame("Frame", nil, container)
     events:SetAllPoints()
     events:SetScript("OnKeyDown", function(_, key) self:OnKeyDown(key) end)

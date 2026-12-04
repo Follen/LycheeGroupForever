@@ -116,6 +116,7 @@ end
 
 function Tooltip:Pin()
     self.pinned = true
+    self.frame:SetScript("OnUpdate", nil)
     self.frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
 end
 
@@ -323,6 +324,9 @@ function Tooltip:Listing()
     self:Row(title, { title = true })
     local activity = Text(data.activityName)
     if activity and activity ~= title then self:Row(activity, { muted = true }) end
+    if data.isLychee then
+        self:Badges({ { id = "positive", label = UI:T("lycheePremade") } })
+    end
     local description = Text(data.comment)
     if description then self:Row(description) end
     local function AddMember(member, isLeader)
@@ -396,9 +400,10 @@ function Tooltip:Show(host, anchor, data, opts)
     if type(data) ~= "table" and type(data) ~= "string" then return false end
     if not self.frame then self:Build(host) end
     if self.pinned and self.anchor ~= anchor then return false end
-    if self.anchor == anchor and self.data == data then return true end
+    local rev = type(data) == "table" and data.rev or nil
+    if self.anchor == anchor and self.data == data and self.dataRev == rev then return true end
     self:Hide(true)
-    self.anchor, self.data, self.options = anchor, data, opts or {}
+    self.anchor, self.data, self.dataRev, self.options = anchor, data, rev, opts or {}
     self.details = self.options.details or {}
     if type(data) == "table" then
         self.leader = Leader(data)
@@ -411,7 +416,9 @@ function Tooltip:Show(host, anchor, data, opts)
     if self.options.pinned then self:Pin() end
     host.overlays:Show("tooltip")
     self.scroll:SetVerticalScroll(0)
-    self.frame:SetScript("OnUpdate", function() self:Track() end)
+    if not self.pinned then
+        self.frame:SetScript("OnUpdate", function() self:Track() end)
+    end
     self.ctx.Motion:Alpha(self.frame, 1, .12, 0)
     return true
 end

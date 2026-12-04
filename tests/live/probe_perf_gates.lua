@@ -242,6 +242,49 @@ local function FixedList()
         "set items", setItemsCalls, "sort comparisons", comparisons)
 end
 
+local function Dense200Churn()
+    local group = A:EnsureModule("group")
+    assert(group and group.FilterSort and group.Preferences and group.ApplyProtocol, "Group module unavailable")
+    local F, P, Proto = group.FilterSort, group.Preferences, group.ApplyProtocol
+    local rows = {}
+    local act = { id = 816, groupKey = 816, name = "斯坦索姆（主门）", shortName = "斯坦索姆", mapID = 329, categoryID = 2 }
+    local acts = { act }
+    for i = 1, 200 do
+        rows[i] = {
+            id = i, rev = i, categoryID = 2, activityID = 816, activity = act, activities = acts,
+            activityName = act.name, mapID = 329, maxNumPlayers = 5,
+            leaderName = "玩家" .. i .. " 姓氏", leaderKey = "玩家" .. i .. " 姓氏",
+            leaderClass = i % 2 == 0 and "MAGE" or "WARRIOR", leaderLevel = 60,
+            partyGUID = "Party-Bench-" .. i, numMembers = (i % 5) + 1,
+            comment = "60级全通来TN " .. i, age = i * 3, isDelisted = false, hasSelf = false,
+            isLychee = i % 3 ~= 0, voiceMode = 2, newPlayerFriendly = true, generalPlaystyle = 4,
+        }
+    end
+    local filters = P.Normalize({ category = "2", sort = "default" })
+    local prev = {}
+    local start = GetTimePreciseSec()
+    for cycle = 1, 25 do
+        local dirty = ((cycle - 1) % 200) + 1
+        rows[dirty].rev = rows[dirty].rev + 1
+        rows[dirty].age = rows[dirty].age + 1
+        local selected = F.Select(rows, filters, {})
+        local diff = F.ChangedKeys(prev, selected)
+        assert(#selected == 200 and diff[dirty] == true, "200-row churn diff mismatch")
+        prev = selected
+    end
+    local elapsedMs = (GetTimePreciseSec() - start) * 1000
+    local protoState = Proto.NewState()
+    Proto.SetListingState(protoState, true, true, "Party-Bench-1")
+    local raw = Proto.EncodeApply("Party-Bench-1", "MAGE", 63, { dps = true }, 60, 62, "熟练法师求组")
+    for i = 1, 100 do
+        local msg = Proto.Decode(raw)
+        Proto.ReceiveApply(protoState, "申请" .. i .. " 玩家", "申请" .. i .. " 玩家", msg, i)
+    end
+    assert(#protoState.applicantOrder == Proto.MAX_APPLICANTS, "Applicant cap not enforced")
+    evidence.dense200 = { rows = 200, cycles = 25, elapsedMs = elapsedMs, cappedApplicants = #protoState.applicantOrder }
+    probe:Log("dense_200_churn", "elapsed_ms", elapsedMs, "capped_applicants", #protoState.applicantOrder)
+end
+
 local phases = {
     function()
         FirstCreate()
@@ -260,6 +303,7 @@ local phases = {
     end,
     function()
         FixedList()
+        Dense200Churn()
         Sample("after_scroll")
         AssertClosed()
         probe:Log("max_frame_interval_ms", evidence.maxFrameIntervalMs)

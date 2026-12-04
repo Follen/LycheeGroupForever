@@ -12,9 +12,9 @@ local definition={
  layout={
   window={width=1252,height=844},floating={position=false},find={railCollapsed=true},
   tables={
-   findResults={order={"activity","level","kind","members","leader","age"},widths={
-    activity=.29,level=.10,kind=.13,members=.15,leader=.23,age=.10,
-   },sortKey="members",descending=false},
+   findResults={order={"activity","leader","members","level","comment","age"},widths={
+    activity=.22,leader=.16,members=.15,level=.07,comment=.30,age=.10,
+   },sortKey="age",descending=false},
    notesRecords={widths={player=.67164179104477617,timestamp=.32835820895522388},sortKey="timestamp",descending=true},
    blockedLeaders={widths={},sortKey=false,descending=false},
   },
@@ -370,8 +370,8 @@ local definition={
   findResultAgeMin=76,
   findResultActivityMin=144,
   findResultActivityWidth=268,
-  findResultLevelMin=72,findResultLevelWidth=92,
-  findResultKindMin=88,findResultKindWidth=112,
+  findResultLevelMin=60,findResultLevelWidth=74,
+  findResultCommentMin=140,findResultCommentWidth=280,
   findResultBottomInset=4,
   findResultCountLeftX=12,
   findResultCountWidth=132,

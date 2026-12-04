@@ -11,7 +11,9 @@ end
 local function MatchesText(row, keyword, mode)
     if keyword == "" then return true end
     if mode == "leader" then return Contains(row.leaderName, keyword) end
-    if Contains(row.activityName, keyword) or Contains(row.comment, keyword) then return true end
+    if Contains(row.activityName, keyword) or (not row.commentSecret and Contains(row.comment, keyword)) then
+        return true
+    end
     for _, activity in ipairs(row.activities or {}) do
         if Contains(activity.name, keyword) or Contains(activity.shortName, keyword) then return true end
     end
@@ -51,8 +53,7 @@ local function MatchesRoles(row, filters)
     for key, role in pairs(roles) do
         if filters[key] then
             requested = requested + 1
-            local field = row.listingKind == "solo" and "LEADER_ROLE_" .. role or role .. "_REMAINING"
-            if IsAvailable(counts[field]) then matched = matched + 1 end
+            if IsAvailable(counts[role .. "_REMAINING"]) then matched = matched + 1 end
         end
     end
     return requested == 0 or (filters.rolesMode == "all" and matched == requested)
@@ -79,10 +80,10 @@ end
 
 local function Matches(row, filters, player, keyword)
     if row.isDelisted or row.hasSelf or not MatchesActivities(row, filters) then return false end
+    if filters.lycheeOnly and not row.isLychee then return false end
     local level = row.leaderLevel
     if filters.minLevel and (not level or level < filters.minLevel) then return false end
     if filters.maxLevel and (not level or level > filters.maxLevel) then return false end
-    if filters.listingKind ~= "all" and filters.listingKind ~= row.listingKind then return false end
     if filters.recommendedOnly and not row.recommended then return false end
     if filters.friendsOnly and not HasFriend(row) or filters.guildOnly and not HasGuild(row) then return false end
     local note = row.noteType
@@ -116,6 +117,7 @@ function F.Select(rows, filters, player)
         if order == "default" then
             local cautionLeft, cautionRight = left.noteType == "caution", right.noteType == "caution"
             if cautionLeft ~= cautionRight then return cautionRight end
+            if left.isLychee ~= right.isLychee then return left.isLychee == true end
             local socialLeft, socialRight = HasFriend(left) or HasGuild(left), HasFriend(right) or HasGuild(right)
             if socialLeft ~= socialRight then return socialLeft end
         end
@@ -129,6 +131,21 @@ function F.Select(rows, filters, player)
         return left.id < right.id
     end)
     return selected
+end
+
+local compareFields = {
+    "rev", "activityID", "activityName", "leaderName", "leaderClass", "leaderLevel",
+    "numMembers", "age", "comment", "commentSecret", "isLychee", "isFriend", "isGuildMate",
+    "numBNetFriends", "numCharFriends", "numGuildMates", "noteType", "noteReason", "blocked",
+}
+
+function F.RowEqual(left, right)
+    if left == right then return true end
+    if type(left) ~= "table" or type(right) ~= "table" then return false end
+    for _, field in ipairs(compareFields) do
+        if left[field] ~= right[field] then return false end
+    end
+    return true
 end
 
 function F.Equal(left, right)
@@ -148,7 +165,7 @@ function F.ChangedKeys(previous, current)
     for index, row in ipairs(previous) do positions[row.id] = index end
     for index, row in ipairs(current) do
         local before = positions[row.id]
-        if before ~= index or not F.Equal(previous[before], row) then changed[row.id] = true end
+        if before ~= index or not F.RowEqual(previous[before], row) then changed[row.id] = true end
         positions[row.id] = nil
     end
     for id in pairs(positions) do changed[id] = true end

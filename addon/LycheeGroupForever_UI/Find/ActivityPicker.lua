@@ -11,7 +11,6 @@ local text = {
     done = { "Done", "完成", "完成" },
     filterCount = { "%d filters · %d results", "%d 项条件 · %d 条结果", "%d 項條件 · %d 筆結果" },
     resultCount = { "%d of %d results", "%d / %d 条结果", "%d / %d 筆結果" },
-    whisperHint = { "Double-click to whisper the leader", "双击结果密语队长", "雙擊結果密語隊長" },
     whisperLeader = { "Whisper leader", "密语队长", "密語隊長" },
     copyLeader = { "Copy leader name", "复制队长名称", "複製隊長名稱" },
     block = { "Block player", "屏蔽玩家", "封鎖玩家" },
@@ -23,14 +22,11 @@ local text = {
     presetName = { "Preset name", "预设名称", "預設名稱" },
     savePreset = { "Save preset", "保存预设", "儲存預設" },
     noPresets = { "No presets yet", "暂无预设", "暫無預設" },
-    playstyle = { "Playstyle", "游玩风格", "遊玩風格" },
-    choosePlaystyle = { "Choose a playstyle", "选择游玩风格", "選擇遊玩風格" },
-    playstyleLearning = { "Learning", "学习", "學習" },
-    playstyleRelaxed = { "Fun and relaxed", "轻松娱乐", "輕鬆娛樂" },
-    playstyleSerious = { "Fun and serious", "认真游玩", "認真遊玩" },
-    playstyleExpert = { "Expert", "专家", "專家" },
     chooseRoles = { "Your listing roles", "招募职责", "招募職責" },
     currentRaid = { "Current raid", "当前团队", "目前團隊" },
+    applySubmit = { "Apply to group", "申请加入队伍", "申請加入隊伍" },
+    applySent = { "Application sent", "已提交申请", "已送出申請" },
+    applyHint = { "Optional note for the leader", "填写给队长的备注（可选）", "填寫給隊長的備註（可選）" },
 }
 
 function UI:PageText(key, ...)
@@ -63,8 +59,18 @@ local function SelectionState(option, activities, groups)
     return count == #option.variants, count > 0
 end
 
+local function LevelText(activity)
+    if not activity then return "" end
+    local minL, maxL = activity.minLevel, activity.maxLevelSuggestion or activity.maxLevel
+    if minL and minL > 0 and maxL and maxL >= minL then
+        return minL == maxL and tostring(minL) or (minL .. "-" .. maxL)
+    end
+    if minL and minL > 0 then return tostring(minL) .. "+" end
+    return ""
+end
+
 function UI:NewActivityPicker(host, ctx, onConfirm, creating)
-    local C = ctx.C
+    local C, theme = ctx.C, ctx.Theme
     local parent, overlays = host.frame, host.overlays
     local overlayKey = creating and "create.activityPicker" or "find.activityPicker"
     local picker = {}
@@ -96,35 +102,45 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     panel:SetPoint("TOPLEFT", listLeft, 0)
     panel:SetPoint("BOTTOMRIGHT", 0, creating and 0 or 50)
     C.Panel(panel, "surfaceLow", 12)
-    local list = C.List(panel, creating and 408 or 288, 340, 44, function(key, button)
+    local list = C.List(panel, creating and 408 or 316, 340, 44, function(key, button)
         if button == "LeftButton" then picker:Choose(key) end
     end)
     list:SetPoint("TOPLEFT", 4, -4)
     list:SetStyle({ singleLine = true, selectionFill = false, selectionMark = false, alternateRows = false, radius = 8 })
     local message = C.Text(body, "", "font14", "muted")
     message:SetPoint("TOPLEFT", listLeft + 12, -12)
-    local all = not creating and C.Button(body, UI:T("all"), 148, function() picker:Commit(true) end, { height = 40 })
+    local all = not creating and C.Button(body, UI:T("all"), 148, function() picker:Commit(true) end,
+        { variant = "tonal", height = 40 })
     if all then all:SetPoint("BOTTOMLEFT", 0, 0) end
     local confirm = C.Button(body, UI:T(creating and "save" or "search"), 136, function() picker:Commit() end,
-        { variant = "filled", height = 40 })
+        { variant = "primary", height = 40 })
     confirm:SetPoint("BOTTOMRIGHT")
     local categoryButtons = {}
 
     local function LayoutRow(row)
-        row.title:SetWidth(math.max(1, row:GetWidth() - (row.indent or 12) - 68))
+        local left = (row.indent or 12) + 32
+        local right = picker.multi and 94 or 58
+        row.title:SetPoint("LEFT", left, 0)
+        row.title:SetWidth(math.max(1, row:GetWidth() - left - right))
     end
 
     list:SetRowInitializer(function(row)
-        row.toggle = C.IconButton(row, "chevron", 28, function()
+        row.toggle = C.IconButton(row, "chevron", 24, function()
             local option = picker.options[row.key]
             if option and option.children then
                 picker.expanded[row.key] = not picker.expanded[row.key]
                 picker:Refresh()
             end
-        end, { variant = "icon" })
-        row.toggle:SetPoint("LEFT", 2, 0)
+        end, { variant = "text", selectionFill = false })
+        row.toggle:SetPoint("LEFT", 4, 0)
+        row.art = C.GameIcon(row, 24)
+        row.art:SetPoint("LEFT", 12, 0)
+        row.levelText = C.Text(row, "", "font12", "muted")
+        row.levelText:SetJustifyH("RIGHT")
+        row.levelText:SetWidth(48)
         row.check = C.Checkbox(row, function() picker:Choose(row.key) end, { size = 32, boxSize = 18, radius = 5 })
         row.check:SetPoint("RIGHT", -6, 0)
+        row.levelText:SetPoint("RIGHT", row.check, "LEFT", -4, 0)
         row.partial = C.Text(row, "−", "font14", "onPrimary")
         row.partial:SetPoint("CENTER", row.check, "CENTER")
         row.partial:SetDrawLayer("OVERLAY", 6)
@@ -137,14 +153,22 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         local indent = option.indent
         if row.indent ~= indent then
             row.indent = indent
-            row.title:SetPoint("LEFT", indent, 0)
+            row.art:SetPoint("LEFT", indent, 0)
             LayoutRow(row)
         end
+        UI:SetActivityIcon(row.art, option.sampleActivity)
         ctx:SetText(row.title, option.name)
+        ctx:SetText(row.levelText, option.levelText or "")
+        row.levelText:ClearAllPoints()
+        if picker.multi then
+            row.levelText:SetPoint("RIGHT", row.check, "LEFT", -6, 0)
+        else
+            row.levelText:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+        end
         row.check:SetShown(picker.multi)
         row.check:SetValue(checked or partial)
-        row.check.mark:SetShown(checked)
-        row.partial:SetShown(partial and not checked)
+        row.check.mark:SetShown(picker.multi and checked)
+        row.partial:SetShown(picker.multi and partial and not checked)
         row.toggle:SetShown(option.children ~= nil)
         if option.children then row.toggle.icon.texture:SetRotation(picker.expanded[key] and -math.pi / 2 or math.pi) end
     end
@@ -152,34 +176,36 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     function picker:Refresh()
         local ids, options = {}, {}
         local function Add(key, name, variants, children, groupKey, indent)
+            local sample = variants and variants[1]
             ids[#ids + 1] = key
             options[key] = {
                 name = name, variants = variants, children = children, groupKey = groupKey, indent = indent,
+                sampleActivity = sample, levelText = LevelText(sample),
             }
         end
         for _, group in ipairs(self.catalog) do
             local children = group.children
             if self.multi then
-                Add(group.key, group.name, group.variants, children, group.key, children and 34 or 12)
+                Add(group.key, group.name, group.variants, children, group.key, children and 32 or 10)
                 if children and self.expanded[group.key] then
                     for _, area in ipairs(children) do
-                        Add(-area.activity.id, area.name, area.variants, nil, area.key, 38)
+                        Add(-area.activity.id, area.name, area.variants, nil, area.key, 36)
                     end
                 end
             elseif children then
-                Add(group.key, group.name, group.variants, children, nil, 34)
+                Add(group.key, group.name, group.variants, children, nil, 32)
                 if self.expanded[group.key] then
                     for _, area in ipairs(children) do
-                        Add(-area.activity.id, area.name, { area.activity }, nil, nil, 38)
+                        Add(-area.activity.id, area.name, { area.activity }, nil, nil, 36)
                     end
                 end
             else
                 if #group.variants > 1 then
-                    Add(-group.key, group.name, group.variants, group.variants, nil, 34)
+                    Add(-group.key, group.name, group.variants, group.variants, nil, 32)
                 end
                 if #group.variants == 1 or self.expanded[-group.key] then
                     for _, activity in ipairs(group.variants) do
-                        Add(activity.id, activity.name or group.name, { activity }, nil, nil, #group.variants == 1 and 12 or 38)
+                        Add(activity.id, activity.name or group.name, { activity }, nil, nil, #group.variants == 1 and 10 or 36)
                     end
                 end
             end
@@ -269,9 +295,9 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         list:SetPixelOffset(0, false)
     end
 
-    function picker:Reflow()
+    function picker:Reflow(animate)
         if not self:IsOpen() then return end
-        local width = math.min(creating and 640 or 336, math.max(220, parent:GetWidth() - 24))
+        local width = math.min(creating and 640 or 364, math.max(220, parent:GetWidth() - 24))
         local height = math.min(creating and 464 or 544, math.max(220, parent:GetHeight() - 16))
         if self.width ~= width or self.height ~= height then
             self.width, self.height = width, height
@@ -280,16 +306,28 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
             list:SetWidth(width - 40 - listLeft - 8)
             list:SetViewport(math.max(48, height - 84 - (creating and 8 or 58)))
         end
-        if not creating and self.anchor then
-            if not parent:GetTop() or not parent:GetLeft() or not self.anchor:GetTop() or not self.anchor:GetRight() then return end
-            local y = math.min(math.max(parent:GetTop() - self.anchor:GetTop(), 0), parent:GetHeight() - height)
-            local x = math.min(math.max(self.anchor:GetRight() - parent:GetLeft() + 8, 0), parent:GetWidth() - width)
-            x, y = math.max(0, x), math.max(0, y)
-            if x ~= self.x or y ~= self.y then
-                self.x, self.y = x, y
-                frame:ClearAllPoints()
-                frame:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
+        local x, y
+        if self.anchor and parent:GetTop() and parent:GetLeft() and self.anchor:GetTop() and self.anchor:GetLeft() then
+            if creating then
+                x = math.min(math.max(self.anchor:GetLeft() - parent:GetLeft(), 12), math.max(12, parent:GetWidth() - width - 12))
+                y = math.min(math.max(parent:GetTop() - self.anchor:GetBottom() + 8, 12), math.max(12, parent:GetHeight() - height - 12))
+            else
+                y = math.min(math.max(parent:GetTop() - self.anchor:GetTop(), 12), math.max(12, parent:GetHeight() - height - 12))
+                x = math.min(math.max(self.anchor:GetRight() - parent:GetLeft() + 8, 12), math.max(12, parent:GetWidth() - width - 12))
             end
+        else
+            x = math.floor((parent:GetWidth() - width) * 0.5)
+            y = math.floor((parent:GetHeight() - height) * 0.5)
+        end
+        if animate then
+            self.x, self.y = x, y
+            local offset = creating and (theme.createPickerMotionOffset or 8) or (theme.findPickerMotionOffset or 8)
+            local duration = creating and (theme.createPickerMotionDuration or 0.16) or (theme.findPickerMotionDuration or 0.16)
+            ctx.Motion:Reveal(frame, "TOPLEFT", parent, "TOPLEFT", x, -y, creating and 0 or -offset, creating and offset or 0, duration)
+        elseif x ~= self.x or y ~= self.y then
+            self.x, self.y = x, y
+            frame:ClearAllPoints()
+            frame:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
         end
     end
 
@@ -313,6 +351,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
             for index = #categories + 1, #categoryButtons do categoryButtons[index]:Hide() end
         end
         overlays:Show(overlayKey)
+        self:Reflow(true)
     end
 
     function picker:Close()
@@ -324,8 +363,9 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     overlays:Register(overlayKey, scrim, {
         modal = true,
         escape = true,
-        reflow = function() picker:Reflow() end,
+        reflow = function() picker:Reflow(false) end,
         onClose = function()
+            ctx.Motion:FinishPlacement(frame)
             list:Clear()
             picker.anchor, picker.catalog, picker.options = nil, nil, nil
             picker.activities, picker.groups = nil, nil

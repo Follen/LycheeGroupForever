@@ -15,6 +15,7 @@ local work = {
         end
         if not G.Listing:IsPending() then
             G.Listing:Restore()
+            if G.Apply then G.Apply:SyncListing() end
             G:Notify("listing")
         end
     end,
@@ -41,6 +42,9 @@ local dispatch = {
     PLAYER_LEVEL_UP = function() G.Results:InvalidateView() end,
     ACTIVE_PLAYER_SPECIALIZATION_CHANGED = function() G.Results:InvalidateView() end,
     ADDON_RESTRICTION_STATE_CHANGED = function() Game:Schedule("groupRestriction", 0) end,
+    CHAT_MSG_ADDON = function(...) if G.Apply then G.Apply:OnAddonMessage(...) end end,
+    PARTY_INVITE_REQUEST = function(...) if G.Apply then G.Apply:OnPartyInviteRequest(...) end end,
+    CHAT_MSG_SYSTEM = function(...) if G.Apply then G.Apply:OnSystemMessage(...) end end,
 }
 
 local function StopIfClean()
@@ -108,25 +112,34 @@ function Game:RefreshSubscriptions()
     local watchSearch = G.Search:WatchesNativeSearch()
     local watchResults = G.Search.state == "done"
     local watchListing = creating or G.Listing:IsPending()
+    local watchApply = G.Apply and G.Apply:NeedsEvents() or false
+    local watchApps = G.Apply and G.Apply:HasActiveApplications() or false
+    local watchActiveListing = G.Apply and G.Apply:HasActiveListing() or false
+
     SetEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED", watchSearch)
     SetEvent("LFG_LIST_SEARCH_FAILED", watchSearch)
     SetEvent("LFG_LIST_UPDATE_SEARCH_RESULTS", watchResults)
-    SetEvent("LFG_LIST_SEARCH_RESULT_UPDATED", watchResults)
+    SetEvent("LFG_LIST_SEARCH_RESULT_UPDATED", watchResults or watchApps)
     SetEvent("LFG_LIST_ENTRY_CREATION_FAILED", watchListing)
     SetEvent("LFG_LIST_ROLE_UPDATE", watchListing)
     SetEvent("PLAYER_LEVEL_UP", searching)
     SetEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", searching)
     SetEvent("ADDON_RESTRICTION_STATE_CHANGED", searching or creating or watchResults)
+    SetEvent("CHAT_MSG_ADDON", watchApply)
+    SetEvent("PARTY_INVITE_REQUEST", watchApps)
+    SetEvent("CHAT_MSG_SYSTEM", watchApps)
     if not searching and not creating and not watchResults then self:Cancel("groupRestriction") end
     for event in pairs(G.Relations.events) do SetEvent(event, G.Relations.count > 0) end
 
-    if creating and not rosterToken then
+    local needRoster = creating or watchActiveListing
+    if needRoster and not rosterToken then
         rosterToken = E:On(E.ROSTER_CHANGED, function()
+            if G.Apply then G.Apply:OnRosterChanged() end
             G:Notify("roster")
             G:Notify("permissions")
         end, self)
         roster:Acquire(self)
-    elseif not creating and rosterToken then
+    elseif not needRoster and rosterToken then
         E:Off(rosterToken)
         rosterToken = nil
         roster:Release(self)

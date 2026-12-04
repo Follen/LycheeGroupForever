@@ -8,7 +8,9 @@ G.CHANGED = "GROUP_CHANGED"
 G.Roster = A.Platform.Roster
 
 function G:Notify(kind, ...)
-    if kind == "listing" and A.Floating and A.Floating.initialized then A.Floating:Update() end
+    if (kind == "listing" or kind == "applications" or kind == "applicants") and A.Floating and A.Floating.initialized then
+        A.Floating:Update()
+    end
     E:Emit(self.CHANGED, kind, ...)
 end
 
@@ -120,14 +122,22 @@ function G:GetActivityGroups(key) return F.Copy(self.Catalog:GetGroups(key)) end
 function G:GetSearchState() return self.Search:GetState() end
 function G:GetSearchError() return self.Search:GetSearchError() end
 function G:SubmitPendingSearchFromClick() return self.Search:SubmitPendingFromClick() end
-function G:GetResults() return self.Results:GetResults() end
+function G:GetResultsView() return self.Results:GetView() end
 function G:GetResult(id) return self.Results:GetResult(id) end
 function G:GetResultDetails(id) return self.Results:GetDetails(id) end
-function G:GetResultCount() return self.Results:GetCount() end
 function G:GetSnapshot() return self.Results:GetSnapshot() end
 function G:GetChangedResults() return self.Results:GetChangedResults() end
 function G:GetIDsForNote(key) return self.Results:GetIDsForNote(key) end
 function G:WhisperResult(id, guid, leader) return self.Whisper:Send(id, guid, leader) end
+function G:ApplyToResult(id, guid, leader, roles, note) return self.Apply:ApplyToResult(id, guid, leader, roles, note) end
+function G:CancelApplication(partyGUID) return self.Apply:CancelApplication(partyGUID) end
+function G:GetApplications(categoryID) return self.Apply:GetApplications(categoryID) end
+function G:GetApplicationForGUID(partyGUID) return self.Apply:GetApplicationForGUID(partyGUID) end
+function G:GetActiveApplicationCount() return self.Apply:GetActiveApplicationCount() end
+function G:GetApplicants() return self.Apply:GetApplicants() end
+function G:GetApplicantCount() return self.Apply:GetApplicantCount() end
+function G:InviteApplicant(key) return self.Apply:InviteApplicant(key) end
+function G:DeclineApplicant(key) return self.Apply:DeclineApplicant(key) end
 function G:GetListing() return self.Listing:GetListing() end
 function G:CanManageListing() return self.Listing:CanManage() end
 function G:Publish(data) return self.Listing:Publish(data) end
@@ -144,17 +154,12 @@ function G:GetCreationPresets() return self.CreationPresets:Get() end
 function G:SaveCreationPreset(data, id) return self.CreationPresets:Save(data, id) end
 function G:RemoveCreationPreset(id) return self.CreationPresets:Remove(id) end
 
-function G:GetRoster()
-    local members = F.Copy(self.Roster:Get())
-    for _, member in ipairs(members) do self.Relations:Decorate(member, member.nameKey, member.guid) end
-    return members
-end
-
 function G:Initialize()
     if initialized then return true end
     initialized = true
     self.Listing:Restore()
     self.Game:Initialize()
+    self.Apply:Initialize()
     self.playerDecorators = registry:GetPlayerDecorators()
     E:On(E.CONTRIBUTION_REGISTERED, function(kind)
         if kind == "playerDecorator" then
@@ -184,5 +189,9 @@ assert(registry:RegisterService("group", G))
 assert(registry:RegisterFloatingProvider("group.listing", {
     order = 10, page = "create",
     getSummary = function() return G.Listing:GetFloatingSummary() end,
+}))
+assert(registry:RegisterFloatingProvider("group.applications", {
+    order = 20, page = "find",
+    getSummary = function() return G.Apply:GetFloatingSummary() end,
 }))
 assert(A.Loader:MarkReady("group", G))

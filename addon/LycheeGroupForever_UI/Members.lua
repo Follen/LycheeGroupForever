@@ -24,7 +24,38 @@ function UI:MemberCounts(members)
     return counts
 end
 
-local function SetSlot(slot, member, role, size, badgeSize, leaderKey)
+local function UpdateDecoration(slot, member, occupied, leaderKey, theme)
+    local border = slot.border
+    local class = occupied and (clean(member.class) or clean(member.classFile))
+    local colors = _G.CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS
+    local color = class and colors and colors[class]
+    local showBorder = occupied and A:GetSetting("memberClassBorder") and color ~= nil
+    if showBorder and not border then
+        border = UI:GetContext().C.Icon(slot.icon:GetParent(), 1)
+        slot.border = border
+    end
+    if border then
+        local shape = A:GetSetting("memberIconShape")
+        border:SetTexture(shape == "circle" and UI.uiMedia("member-circle-border.tga")
+            or UI:GetContext().Theme.media .. "icon-mask.tga")
+        local inset = shape == "circle" and 0 or (theme.memberSquareBorderWidth or 0.5)
+        border:SetDrawLayer(shape == "circle" and "OVERLAY" or "ARTWORK", shape == "circle" and 0 or -1)
+        border:ClearAllPoints()
+        if inset == 0 then
+            border:SetAllPoints(slot.icon)
+        else
+            border:SetPoint("TOPLEFT", slot.icon, "TOPLEFT", -inset, inset)
+            border:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", inset, -inset)
+        end
+        if showBorder then border:SetVertexColor(color.r, color.g, color.b, 1) end
+        border:SetShown(showBorder == true)
+    end
+    local leader = occupied and A:GetSetting("memberLeaderMark")
+        and (member.isLeader == true or (leaderKey ~= nil and leaderKey == member.nameKey))
+    slot.leader:SetShown(leader == true)
+end
+
+local function SetSlot(slot, member, role, size, badgeSize, leaderKey, theme)
     local occupied = member ~= nil
     if slot.occupied ~= occupied then
         slot.occupied = occupied
@@ -43,9 +74,7 @@ local function SetSlot(slot, member, role, size, badgeSize, leaderKey)
     slot.icon:SetShown(occupied)
     local showRole = role and UI:SetRoleIcon(slot.role, role)
     slot.role:SetShown(showRole == true)
-    local leader = occupied and A:GetSetting("memberLeaderMark")
-        and (member.isLeader == true or leaderKey and leaderKey == member.nameKey)
-    slot.leader:SetShown(leader == true)
+    UpdateDecoration(slot, member, occupied, leaderKey, theme)
 end
 
 function Members:CreateRoster(parent, size, gap)
@@ -53,9 +82,13 @@ function Members:CreateRoster(parent, size, gap)
     local C, theme = context.C, context.Theme
     size = context:ResolveValue(size or "rosterSize")
     gap = context:ResolveValue(gap or "rosterGap")
-    local badgeSize = math.max(theme.rosterRoleSize, size * 5 / 9)
+    local badgeSize = math.max(theme.rosterRoleSize, math.floor(size * 0.46 + 0.5))
+    local crownSize = theme.memberCrownSize or 14
+    local crownGap = theme.memberCrownGap or 1
     local frame = CreateFrame("Frame", nil, parent)
-    frame:SetSize(size * 5 + gap * 4, size + 1)
+    local baseWidth = size * 5 + gap * 4
+    frame:SetSize(baseWidth, size + 1)
+    frame.baseWidth = baseWidth
     frame.slots, frame.counts, frame.elementSlots = {}, {}, { root = frame }
     local slots, counts = frame.slots, frame.counts
     for index = 1, 5 do
@@ -63,10 +96,11 @@ function Members:CreateRoster(parent, size, gap)
         icon:SetPoint("TOPLEFT", (index - 1) * (size + gap), 0)
         local role = C.Icon(frame, badgeSize)
         role:SetDrawLayer("OVERLAY", 2)
-        local leader = C.Icon(frame, 10)
-        leader:SetPoint("TOPLEFT", icon, "TOPLEFT", -1, 1)
+        local leader = C.Icon(frame, crownSize)
+        leader:SetPoint("BOTTOM", icon, "TOP", 0, crownGap)
         leader:SetDrawLayer("OVERLAY", 1)
         leader:SetTexture(UI.productMedia("leader.tga"))
+        leader:Hide()
         slots[index] = { icon = icon, role = role, leader = leader }
         frame.elementSlots["member:" .. index], frame.elementSlots["memberRole:" .. index] = icon, role
     end
@@ -78,6 +112,18 @@ function Members:CreateRoster(parent, size, gap)
         label:SetPoint("LEFT", icon, "RIGHT", theme.rosterCountGap, 0)
         counts[index] = { icon = icon, text = label, role = role }
         frame.elementSlots["countIcon:" .. role], frame.elementSlots["countText:" .. role] = icon, label
+    end
+
+    function frame:SetAvailableWidth(width)
+        local prefScale = (A:GetSetting("memberIconScale") or 100) / 100
+        local scale = prefScale
+        if width and width > 0 and self.baseWidth * scale > width then
+            scale = math.max(0.6, width / self.baseWidth)
+        end
+        if math.abs((self._scale or 1) - scale) > 0.005 then
+            self._scale = scale
+            self:SetScale(scale)
+        end
     end
 
     function frame:Update(members, roleCounts, maximum, _, leaderKey)
@@ -97,6 +143,7 @@ function Members:CreateRoster(parent, size, gap)
                 slot.icon:Hide()
                 slot.role:Hide()
                 slot.leader:Hide()
+                if slot.border then slot.border:Hide() end
             end
             return
         end
@@ -107,7 +154,7 @@ function Members:CreateRoster(parent, size, gap)
             for _, member in ipairs(members) do
                 if (rank[Cmp.GetRole(member)] or 4) == bucket then
                     count, used = count + 1, used + 1
-                    SetSlot(slots[used], member, role, size, badgeSize, leaderKey)
+                    SetSlot(slots[used], member, role, size, badgeSize, leaderKey, theme)
                 end
             end
             present[bucket] = count
@@ -117,7 +164,7 @@ function Members:CreateRoster(parent, size, gap)
                 local count = math.min(5 - used, tonumber(clean(roleCounts[role])) or 0)
                 for _ = 1, count do
                     used = used + 1
-                    SetSlot(slots[used], anonymous[role], role, size, badgeSize, leaderKey)
+                    SetSlot(slots[used], anonymous[role], role, size, badgeSize, leaderKey, theme)
                 end
                 present[index] = count
             end
@@ -125,7 +172,7 @@ function Members:CreateRoster(parent, size, gap)
         for index, role in ipairs(roles) do
             for _ = 1, math.min(5 - used, math.max(0, capacity[index] - present[index])) do
                 used = used + 1
-                SetSlot(slots[used], nil, role, size, badgeSize)
+                SetSlot(slots[used], nil, role, size, badgeSize, nil, theme)
             end
         end
     end

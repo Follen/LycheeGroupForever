@@ -64,6 +64,9 @@ function Page:Edit(player, clearStatus)
     self.ctx:SetText(self.delete.label, S("Delete", "删除"))
     self.deletePending = nil
     self.list:Select(key, true)
+    if self.active and self.ctx and self.ctx.Motion then
+        self.ctx.Motion:Reveal(self.editor, "TOPLEFT", self.sidebar, "TOPRIGHT", 12, 0, 12, 0, 0.14)
+    end
     if clearStatus then self:SetStatus() end
 end
 
@@ -144,6 +147,7 @@ function Page:Leave()
     self.name.box:ClearFocus()
     self.note.box:ClearFocus()
     self.list:Clear()
+    if self.ctx and self.ctx.Motion then self.ctx.Motion:FinishPlacement(self.editor) end
     self.records, self.player, self.guid, self.deletePending = nil, nil, nil, nil
     UI:HideTooltip()
 end
@@ -209,12 +213,13 @@ UI.Pages.notes = function(host, container, ctx)
     local editor = CreateFrame("Frame", nil, container)
     self.sidebar, self.editor = sidebar, editor
     sidebar:SetPoint("TOPLEFT", 12, -12)
+    C.Panel(sidebar, "surfaceLow", 24)
     editor:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 12, 0)
-    C.Panel(editor, "surfaceContainer", 20)
+    C.Panel(editor, "surfaceLow", 24)
 
     self.filter = C.Segmented(sidebar, 276, RatingChoices(notes, true), function() self:RefreshList() end,
-        { selectionMotion = false, fontSize = "font12" })
-    self.filter:SetPoint("TOPLEFT", 10, -4)
+        { selectionMotion = true, fontSize = "font12" })
+    self.filter:SetPoint("TOPLEFT", 10, -10)
     self.filter:SetValue("all")
     self.search = C.Edit(sidebar, 276, 34, false, true)
     self.search:SetPoint("TOPLEFT", self.filter, "BOTTOMLEFT", 0, -8)
@@ -239,14 +244,15 @@ UI.Pages.notes = function(host, container, ctx)
     self.renderRow = function(row, key)
         local record = self.records[key]
         local classFile = record.classFile
-        local color = classFile and classColors[classFile]
-        if not color and classFile then
+        local validClass = classFile and A.Platform.WorldData.ClassIDs[classFile] ~= nil
+        local color = validClass and classColors[classFile]
+        if not color and validClass then
             local class = RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
             color = class and { class.r, class.g, class.b, 1 } or ctx.Theme.text
             classColors[classFile] = color
         end
-        if classFile then UI:SetMemberIcon(row.playerIcon, record) end
-        row.playerIcon:SetShown(classFile ~= nil)
+        if validClass then UI:SetMemberIcon(row.playerIcon, record) end
+        row.playerIcon:SetShown(validClass == true)
         ctx:SetText(row.title, record.key)
         ctx:Color(row.title, color or ctx.Theme.text)
         local preview = record.note:match("[^\r\n]+")
@@ -265,7 +271,7 @@ UI.Pages.notes = function(host, container, ctx)
     self.name:SetPoint("TOPLEFT", 18, -64)
     self.name:SetPlaceholder(S("First name and surname", "名字 姓氏"))
     self.name.box:SetScript("OnEnterPressed", function() self.note.box:SetFocus() end)
-    self.rating = C.Segmented(editor, 294, RatingChoices(notes), nil, { selectionMotion = false, fontSize = "font12" })
+    self.rating = C.Segmented(editor, 294, RatingChoices(notes), nil, { selectionMotion = true, fontSize = "font12" })
     self.rating:SetPoint("TOPLEFT", self.name, "BOTTOMLEFT", 0, -8)
     self.note = C.Edit(editor, 294, 80, true)
     self.note:SetPoint("TOPLEFT", self.rating, "BOTTOMLEFT", 0, -8)

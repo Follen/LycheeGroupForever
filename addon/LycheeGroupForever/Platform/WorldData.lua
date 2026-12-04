@@ -34,13 +34,34 @@ function W.GetDungeonEntrance(activityID)
     return W.DungeonEntrance[C.CleanValue(activityID)]
 end
 
-local specs = {}
+local specs, byClassLoaded, byClassName = {}, {}, {}
 
-local function Remember(id, name, _, icon, role)
-    if type(id) == "number" and id > 0 and type(name) == "string" and icon then
-        specs[id] = { name = name, icon = icon, role = role }
-        return id, name, icon, role
+local function Remember(id, name, _, icon, role, classID)
+    if type(id) ~= "number" or id <= 0 or type(name) ~= "string" or not icon then return end
+    local entry = specs[id]
+    if not entry then
+        entry = { id = id, name = name, icon = icon, role = role }
+        specs[id] = entry
+    else
+        entry.name, entry.icon, entry.role = name, icon, role
     end
+    if classID then
+        local map = byClassName[classID]
+        if not map then map = {}; byClassName[classID] = map end
+        map[name] = entry
+    end
+    return id, name, icon, role
+end
+
+local function LoadClassSpecs(classID)
+    if byClassLoaded[classID] then return byClassName[classID] end
+    local count = C.GetNumSpecializationsForClassID(classID) or 0
+    for index = 1, count do
+        local id, name, desc, icon, role = C.GetSpecializationInfoForClassID(classID, index)
+        Remember(id, name, desc, icon, role, classID)
+    end
+    if count > 0 then byClassLoaded[classID] = true end
+    return byClassName[classID]
 end
 
 function W.GetSpec(id)
@@ -59,11 +80,39 @@ function W.GetPlayerSpec()
 end
 
 function W.FindSpec(class, nameOrID)
-    local classID = W.ClassIDs[C.CleanValue(class)]
     nameOrID = C.CleanValue(nameOrID)
-    if not classID or nameOrID == nil then return end
-    for index = 1, C.GetNumSpecializationsForClassID(classID) or 0 do
-        local id, name, icon, role = Remember(C.GetSpecializationInfoForClassID(classID, index))
-        if id and (id == nameOrID or name == nameOrID) then return id, name, icon, role end
+    if nameOrID == nil then return end
+    if type(nameOrID) == "number" then return W.GetSpec(nameOrID) end
+    local classID = W.ClassIDs[C.CleanValue(class)]
+    if not classID then return end
+    local map = LoadClassSpecs(classID)
+    local entry = map and map[nameOrID]
+    if entry then return entry.id, entry.name, entry.icon, entry.role end
+end
+
+function W.GetPlayerItemLevel()
+    if type(_G.GetAverageItemLevel) == "function" then
+        local ok, overall, equipped = pcall(_G.GetAverageItemLevel)
+        local value = ok and (C.CleanValue(equipped) or C.CleanValue(overall))
+        if type(value) == "number" and value > 0 and value < math.huge then
+            return math.floor(value + 0.5)
+        end
     end
+    if C_Item and C_Item.GetCurrentItemLevel and ItemLocation then
+        local sum, count = 0, 0
+        for slot = 1, 17 do
+            if slot ~= 4 then
+                local loc = ItemLocation:CreateFromEquipmentSlot(slot)
+                if loc and loc:IsValid() then
+                    local ok, ilvl = pcall(C_Item.GetCurrentItemLevel, loc)
+                    ilvl = ok and C.CleanValue(ilvl)
+                    if type(ilvl) == "number" and ilvl > 0 and ilvl < math.huge then
+                        sum, count = sum + ilvl, count + 1
+                    end
+                end
+            end
+        end
+        if count > 0 then return math.floor(sum / count + 0.5) end
+    end
+    return 0
 end

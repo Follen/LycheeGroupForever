@@ -14,7 +14,7 @@ return function(eq, fixture)
     local base = F:Category("2")
     eq(base.minLevel, false)
     eq(base.maxLevel, false)
-    eq(base.listingKind, "all")
+    eq(base.lycheeOnly, false)
     eq(base.sort, "default")
     eq(base.searchMode, "activity")
     eq(base.rolesMode, "any")
@@ -24,7 +24,7 @@ return function(eq, fixture)
     eq(env.LycheeGroupForeverPrefsDB, nil)
 
     local filters = F:NormalizeFilters({
-        minLevel = "50.75", maxLevel = "12", listingKind = "solo", tank = true, healer = "yes",
+        minLevel = "50.75", maxLevel = "12", lycheeOnly = true, tank = true, healer = "yes",
         dps = true, rolesMode = "all", sort = "leader", searchMode = "leader", friendsOnly = true,
         guildOnly = true, hideBlocked = true, recommendedOnly = true, bloodlust = true, sameClass = true,
         sameSpec = true, onlySelectedDungeons = true, rating = 123,
@@ -33,12 +33,12 @@ return function(eq, fixture)
     })
     eq(filters.minLevel, 12)
     eq(filters.maxLevel, 50)
-    eq(filters.listingKind, "solo")
+    eq(filters.lycheeOnly, true)
     eq(filters.rolesMode, "all")
     eq(filters.sort, "leader")
     eq(filters.searchMode, "leader")
     eq(filters.healer, false)
-    for _, key in ipairs({ "tank", "dps", "friendsOnly", "guildOnly", "hideBlocked", "recommendedOnly",
+    for _, key in ipairs({ "lycheeOnly", "tank", "dps", "friendsOnly", "guildOnly", "hideBlocked", "recommendedOnly",
         "bloodlust", "sameClass", "sameSpec", "onlySelectedDungeons" }) do
         eq(filters[key], true, key)
     end
@@ -52,7 +52,7 @@ return function(eq, fixture)
     eq(filters.selectedGroups.malformed, nil)
     eq(filters.selectedGroups[817], nil)
     eq(F:ValidateFilters(filters), true)
-    eq(F:ValidateFilters({ listingKind = "other" }), false)
+    eq(F:ValidateFilters({ lycheeOnly = "yes" }), false)
     eq(F:ValidateFilters({ rolesMode = "some" }), false)
     eq(F:ValidateFilters({ minLevel = 60, maxLevel = 5 }), false)
     eq(F:ValidateFilters({ minLevel = "50" }), false)
@@ -63,7 +63,7 @@ return function(eq, fixture)
     eq(F:NormalizeFilters({ minLevel = 0, maxLevel = 1200 }).minLevel, 1)
     eq(F:NormalizeFilters({ minLevel = 0, maxLevel = 1200 }).maxLevel, 999)
     eq(F:NormalizeFilters({ minLevel = math.huge, maxLevel = 0 / 0 }).minLevel, false)
-    eq(F:NormalizeFilters({ listingKind = "other", sort = "other" }).listingKind, "all")
+    eq(F:NormalizeFilters({ lycheeOnly = "other", sort = "other" }).lycheeOnly, false)
 
     local events, last = 0
     E:On(E.CONFIGURATION_CHANGED, function(changes) events, last = events + 1, changes end)
@@ -88,13 +88,13 @@ return function(eq, fixture)
     eq(F:Category("2").tank, false)
     eq(F:Category("2", true).tank, true)
     eq(F:SetCategory("116"), true)
-    eq(F:SetFilters("2", { listingKind = "group" }), true)
+    eq(F:SetFilters("2", { lycheeOnly = true }), true)
     eq(F:InitialCategory(), "116")
-    eq(F:Category("2").listingKind, "group")
+    eq(F:Category("2").lycheeOnly, true)
     eq(last["settings.find.categories.2"].storage, "session")
     eq(C:SetSetting("rememberFilters", true), true)
     eq(F:InitialCategory(), "114")
-    eq(F:Category("2").listingKind, "all")
+    eq(F:Category("2").lycheeOnly, false)
     eq(F:ResetCategory("2"), true)
     eq(F:Category("2").tank, false)
     eq(env.LycheeGroupForeverPrefsDB.settings["settings.find.categories.2"], nil)
@@ -109,14 +109,14 @@ return function(eq, fixture)
     otherEnv.LycheeGroupForeverPrefsDB = {
         schema = 1, settings = {
             ["settings.find.category"] = "invalid",
-            ["settings.find.categories.2"] = { listingKind = "invalid" },
+            ["settings.find.categories.2"] = { lycheeOnly = "invalid" },
         },
     }
     local other = otherLoad("Locale", "Core/Events", "Platform/Compat", "Platform/WorldData",
         "Configuration", "FindPreferences")
     other.Configuration:Bind()
     eq(other.FindPreferences:InitialCategory(), "2")
-    eq(other.FindPreferences:Category("2").listingKind, "all")
+    eq(other.FindPreferences:Category("2").lycheeOnly, false)
     eq(otherEnv.LycheeGroupForeverPrefsDB.settings["settings.find.category"], "invalid")
-    eq(otherEnv.LycheeGroupForeverPrefsDB.settings["settings.find.categories.2"].listingKind, "invalid")
+    eq(otherEnv.LycheeGroupForeverPrefsDB.settings["settings.find.categories.2"].lycheeOnly, "invalid")
 end

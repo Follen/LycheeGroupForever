@@ -30,6 +30,10 @@ function N:Find(player, surname)
     return Records.Find(Key(player, surname))
 end
 
+function N:FindSummary(player, surname)
+    return Records.FindSummary(Key(player, surname))
+end
+
 function N:FindByGUID(guid)
     return Records.FindByGUID(C.CleanValue(guid))
 end

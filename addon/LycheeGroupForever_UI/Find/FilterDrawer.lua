@@ -9,7 +9,6 @@ local sections = {
     { key = "requirements", options = { "bloodlust", "sameClass", "sameSpec" } },
 }
 local roles = { "tank", "healer", "dps" }
-local kinds = { "all", "group", "solo" }
 local sorts = { "default", "oldest", "newest", "level", "activity", "leader" }
 
 local function Choices(values, labels)
@@ -21,7 +20,7 @@ local function Choices(values, labels)
 end
 
 function UI:NewFilterDrawer(host, ctx, apply)
-    local C = ctx.C
+    local C, theme = ctx.C, ctx.Theme
     local parent, overlays = host.frame, host.overlays
     local drawer = {}
     local scrim = CreateFrame("Button", nil, parent)
@@ -63,16 +62,14 @@ function UI:NewFilterDrawer(host, ctx, apply)
         labels[key] = label
         return label
     end
-    local function Check(key, parent)
-        local check = C.Check(parent or body, UI:T(key), function(value) apply({ [key] = value }) end)
+    local function Check(key, parentFrame)
+        local check = C.Check(parentFrame or body, UI:T(key), function(value) apply({ [key] = value }) end)
         check:SetHeight(40)
         checks[key] = check
         return check
     end
 
-    Label("listingKind")
-    local kind = C.Segmented(body, 400, Choices(kinds), function(value) apply({ listingKind = value }) end,
-        { height = 44, selectionMotion = false })
+    local lycheeOnly = Check("lycheeOnly")
     Label("level")
     for _, key in ipairs({ "minLevel", "maxLevel" }) do
         local field = C.Number(body, 120, 44)
@@ -107,16 +104,16 @@ function UI:NewFilterDrawer(host, ctx, apply)
     local status = C.Text(frame, "", "font14", "muted")
     status:SetPoint("BOTTOMLEFT", 20, 32)
     local done = C.Button(frame, UI:PageText("done"), 88, function() drawer:Close() end,
-        { variant = "filled", height = 40 })
+        { variant = "primary", height = 40 })
     done:SetPoint("BOTTOMRIGHT", -20, 20)
     local reset = C.Button(frame, UI:T("reset"), 88, function()
         local changes = {
-            minLevel = false, maxLevel = false, listingKind = "all", rolesMode = "any", sort = "default", notes = false,
+            minLevel = false, maxLevel = false, rolesMode = "any", sort = "default", notes = false,
         }
         for key in pairs(checks) do changes[key] = false end
         for _, key in ipairs(roles) do changes[key] = false end
         apply(changes)
-    end, { height = 40 })
+    end, { variant = "tonal", height = 40 })
     reset:SetPoint("RIGHT", done, "LEFT", -8, 0)
     status:SetPoint("RIGHT", reset, "LEFT", -8, 0)
     status:SetWordWrap(false)
@@ -124,7 +121,8 @@ function UI:NewFilterDrawer(host, ctx, apply)
     function drawer:Reflow()
         if not self:IsOpen() then return end
         local wide = self.category == 2 and parent:GetWidth() >= 680
-        local width = math.min(wide and 640 or 460, math.max(340, parent:GetWidth() - 40))
+        local maxWidth = math.max(260, parent:GetWidth() - 40)
+        local width = math.min(wide and 600 or 460, maxWidth)
         local height = math.min(746, math.max(180, parent:GetHeight() - 96))
         if self.width == width and self.height == height and self.wide == wide and self.layoutCategory == self.category then return end
         self.width, self.height, self.wide, self.layoutCategory = width, height, wide, self.category
@@ -137,9 +135,8 @@ function UI:NewFilterDrawer(host, ctx, apply)
             control:SetPoint("TOPLEFT", body, "TOPLEFT", x, -top)
             if w then control:SetWidth(w) end
         end
-        Put(labels.listingKind, 0, y)
-        Put(kind, 0, y + 26, span)
-        y = y + 84
+        Put(lycheeOnly, 0, y, span)
+        y = y + 48
         Put(labels.level, 0, y)
         local half = (span - 8) / 2
         Put(fields.minLevel, 0, y + 26, half)
@@ -148,7 +145,7 @@ function UI:NewFilterDrawer(host, ctx, apply)
         dungeonOnly:SetShown(self.category == 2)
         if self.category == 2 then
             Put(dungeonOnly, 0, y, wide and half or span)
-            if not wide then y = y + 40 end
+            if not wide then y = y + 42 end
         end
         Put(recommended, wide and half + 8 or 0, y, wide and half or span)
         y = y + 52
@@ -157,15 +154,15 @@ function UI:NewFilterDrawer(host, ctx, apply)
         local third = (span - 16) / 3
         for index, button in ipairs(roleButtons) do Put(button, (index - 1) * (third + 8), y + 46, third) end
         y = y + 104
-        local function Section(section, x, top, columns, width)
+        local function Section(section, x, top, columns, sectionWidth)
             Put(labels[section.key], x, top)
             local gap = columns == 2 and 8 or 0
-            local cell = (width - gap) / columns
+            local cell = (sectionWidth - gap) / columns
             for index, key in ipairs(section.options) do
                 local column, row = (index - 1) % columns, math.floor((index - 1) / columns)
-                Put(checks[key], x + column * (cell + gap), top + 24 + row * 36, cell)
+                Put(checks[key], x + column * (cell + gap), top + 26 + row * 42, cell)
             end
-            return top + 34 + math.ceil(#section.options / columns) * 36
+            return top + 36 + math.ceil(#section.options / columns) * 42
         end
         if wide then
             Section(sections[2], half + 8, y, 1, half)
@@ -176,7 +173,7 @@ function UI:NewFilterDrawer(host, ctx, apply)
         end
         Put(labels.sort, 0, y)
         Put(sort, 0, y + 26, span)
-        local contentHeight = y + 70
+        local contentHeight = y + 72
         body:SetHeight(contentHeight)
         local maximum = math.max(0, contentHeight - height + 144)
         slider:SetMinMaxValues(0, maximum)
@@ -199,10 +196,8 @@ function UI:NewFilterDrawer(host, ctx, apply)
             if not field.box:HasFocus() then field.box:SetText(filters[key] and tostring(filters[key]) or "") end
             if filters[key] then enabled = enabled + 1 end
         end
-        kind:SetValue(filters.listingKind)
         roleMode:SetValue(filters.rolesMode, UI:T(filters.rolesMode == "all" and "roleMatchAll" or "roleMatchAny"))
         sort:SetValue(filters.sort, UI:T(filters.sort))
-        if filters.listingKind ~= "all" then enabled = enabled + 1 end
         if filters.sort ~= "default" then enabled = enabled + 1 end
         ctx:SetText(status, UI:PageText("filterCount", enabled, count or 0))
         self.syncing = nil
@@ -215,6 +210,8 @@ function UI:NewFilterDrawer(host, ctx, apply)
         slider:SetValue(0)
         self:Sync(category, filters, count)
         overlays:Show("find.filters")
+        ctx.Motion:Reveal(frame, "TOPRIGHT", parent, "TOPRIGHT", -20, -76, theme.findFilterMotionOffset or 8, 0,
+            theme.findFilterMotionDuration or 0.18)
     end
 
     function drawer:Close()
@@ -225,7 +222,10 @@ function UI:NewFilterDrawer(host, ctx, apply)
 
     overlays:Register("find.filters", scrim, {
         modal = true, escape = true, reflow = function() drawer:Reflow() end,
-        onClose = function() ctx:CloseMenu() end,
+        onClose = function()
+            ctx.Motion:FinishPlacement(frame)
+            ctx:CloseMenu()
+        end,
     })
 
     return drawer

@@ -73,26 +73,56 @@ end
 
 local function CreateNav(host, parent, entry, primary)
     local C, theme = host.C, host.Theme
+    local page = entry.id
+    local icon = entry.icon or navIcons[page]
+    if primary then
+        local button = CreateFrame("Button", nil, parent)
+        button:SetHeight(theme.headerHeight)
+        local label = C.Text(button, "", "font14", "muted")
+        C.SetLineHeight(label, "line21", true)
+        label:SetPoint("LEFT", button, "LEFT", icon and (theme.hostLabelLeftX or 34) or 4, 0)
+        button.label = label
+        if icon then
+            button.icon = C.Glyph(button, icon, theme.hostIconWidth or 22)
+            button.icon:SetPoint("LEFT", button, "LEFT", theme.hostIconLeftX or 4, 0)
+        end
+        button.navigationStyle = C.Style(button, {
+            recipe = "navigationText", variant = "icons", slots = { root = button, label = label },
+        })
+        button.navigationStyle:Bind(button, { hover = true })
+        button:SetScript("OnEnter", function(self)
+            if self.icon then self.icon:SetSelected(self.active == true, true) end
+        end)
+        button:SetScript("OnLeave", function(self)
+            if self.icon then self.icon:SetSelected(self.active == true, false) end
+        end)
+        button:SetScript("OnClick", function()
+            local ok, err = host:Open(page)
+            if not ok and err then host:ShowNotice(err) end
+        end)
+        function button:SetActive(active)
+            self.active = active == true
+            if self.navigationStyle then self.navigationStyle:SetSelected(self.active) end
+            if self.icon then self.icon:SetSelected(self.active, self:IsMouseOver()) end
+        end
+        host:Element(button, "host.navigation.item", "host", {
+            root = button, label = label, icon = button.icon,
+        }, "host.navigation.item", page)
+        return button
+    end
     local button = C.Button(parent, "", 40, function()
-        local page = entry.id
-        if page == "settings" and host.pageID == page then page = host.settingsReturnPage or A:GetDefaultPage() end
-        local ok, err = host:Open(page)
+        local target = page
+        if target == "settings" and host.pageID == target then target = host.settingsReturnPage or A:GetDefaultPage() end
+        local ok, err = host:Open(target)
         if not ok and err then host:ShowNotice(err) end
-    end, { variant = "text", selectionFill = false })
-    button:SetTextColors("muted", "text", "text")
-    button:SetHeight(primary and theme.headerHeight or 40)
-    local icon = entry.icon or navIcons[entry.id]
+    end, { variant = "text", selectionFill = false, height = 40 })
+    button:SetTextColors("muted", "text", "onSecondaryContainer")
     if icon then
-        button.icon = C.Glyph(button, icon, primary and 22 or 20)
-        button.icon:SetPoint("LEFT", 4, 0)
+        button.icon = C.Glyph(button, icon, theme.hostSettingsIconWidth or 20)
+        button.icon:SetPoint("LEFT", theme.hostSettingsIconLeftX or 12, 0)
     end
     button.label:ClearAllPoints()
-    button.label:SetPoint("LEFT", icon and 34 or 4, 0)
-    if primary then
-        host:Element(button, "host.navigation.item", "host", {
-            root = button, label = button.label, icon = button.icon,
-        }, "host.navigation.item", entry.id)
-    end
+    button.label:SetPoint("LEFT", icon and (theme.hostSettingsLabelLeftX or 40) or 12, 0)
     return button
 end
 
@@ -166,7 +196,8 @@ function UI:RefreshNavigation()
                 end
                 ctx:SetText(button.label, self:T(entry.labelKey or entry.id))
                 button.labelWidth = math.ceil(button.label:GetStringWidth())
-                button:SetWidth(button.labelWidth + (button.icon and 38 or 8))
+                local reserve = primary and (theme.hostNavTextReserve or 38) or (theme.hostSettingsTextReserve or 52)
+                button:SetWidth(button.labelWidth + (button.icon and reserve or 12))
                 button.primary = primary
                 entries[#entries + 1] = button
                 if primary then self.primaryWidth = self.primaryWidth + button:GetWidth() end
@@ -318,10 +349,6 @@ function UI:Build()
     table.insert(UISpecialFrames, "LycheeGroupForeverEscapeHandler")
 end
 
-function UI:GetHost()
-    return self
-end
-
 function UI:IsOpen()
     return self.frame ~= nil and self.frame:IsShown() and not self.hiding
 end
@@ -399,14 +426,6 @@ end
 function UI:Toggle(pageId, params)
     if self:IsOpen() then return self:Hide() end
     return self:Open(pageId, params)
-end
-
-function UI:RefreshCurrentPage()
-    local page = self.current
-    if not page or not self:IsOpen() then return false end
-    if page.controller.Refresh then page.controller:Refresh() else page.controller:Enter() end
-    self:LayoutPage(true)
-    return true
 end
 
 function UI:ShowTooltip(anchor, data, opts)

@@ -48,6 +48,43 @@ function C.SendTell(target)
     return true
 end
 
+function C.RegisterAddonPrefix(prefix)
+    if type(prefix) ~= "string" or prefix == "" then return false end
+    local fn = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix
+    if type(fn) ~= "function" then return false end
+    local ok, result = pcall(fn, prefix)
+    return ok and (result == true or result == 0 or result == 1)
+end
+
+function C.SendAddonWhisper(prefix, message, target)
+    prefix, message, target = C.CleanValue(prefix), C.CleanValue(message), C.CleanValue(target)
+    if type(prefix) ~= "string" or prefix == "" or type(message) ~= "string" or message == ""
+        or type(target) ~= "string" or target == "" then return false, 2 end
+    if C.InChatLockdown() then return false, 11 end
+    local fn = C_ChatInfo and C_ChatInfo.SendAddonMessage
+    if type(fn) ~= "function" then return false, 9 end
+    local ok, result = pcall(fn, prefix, message, "WHISPER", target)
+    if not ok then return false, 9 end
+    result = C.CleanValue(result)
+    return result == 0 or result == true, result
+end
+
+function C.InviteUnit(target)
+    target = C.CleanValue(target)
+    if type(target) ~= "string" or target == "" then return false end
+    local fn = (C_PartyInfo and C_PartyInfo.InviteUnit) or _G.InviteUnit
+    if type(fn) ~= "function" then return false end
+    local ok = pcall(fn, target)
+    return ok
+end
+
+function C.AcceptGroupInvite()
+    if type(_G.AcceptGroup) ~= "function" then return false end
+    local ok = pcall(_G.AcceptGroup)
+    if ok and type(_G.StaticPopup_Hide) == "function" then pcall(_G.StaticPopup_Hide, "PARTY_INVITE") end
+    return ok
+end
+
 function C.GetSpecialization(...)
     return Call(C_SpecializationInfo and C_SpecializationInfo.GetSpecialization, ...)
 end

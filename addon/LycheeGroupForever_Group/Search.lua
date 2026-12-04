@@ -98,10 +98,6 @@ function S:StartFromClick(category, activities)
     return true
 end
 
-function S:Search(category, activities)
-    return self:StartFromClick(category, activities)
-end
-
 function S:SubmitPendingFromClick()
     local request = self.pending
     if not request then return false, G:T("searchRestricted") end

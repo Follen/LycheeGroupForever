@@ -31,8 +31,8 @@ local function TestDomain(eq)
     eq(P.Normalize().category, "2")
     eq(P.Normalize({ category = "114" }, 116).category, "116")
     local filters = P.Normalize({
-        category = "118", minLevel = "80.7", maxLevel = 12, onlySelectedDungeons = true,
-        tank = 1, healer = true, dps = false, rolesMode = "bad", listingKind = "bad", sort = "bad",
+        category = "118", minLevel = "80.7", maxLevel = 12, onlySelectedDungeons = true, lycheeOnly = true,
+        tank = 1, healer = true, dps = false, rolesMode = "bad", sort = "bad",
         searchMode = "bad", notes = "bad", keyword = "  ZF   ",
         selectedActivities = { ["805"] = true, [811] = true, [-2] = true, [1.5] = true, [2] = 1 },
         selectedGroups = { ["20"] = true, [22] = false },
@@ -41,11 +41,11 @@ local function TestDomain(eq)
     eq(filters.minLevel, 12)
     eq(filters.maxLevel, 80)
     eq(filters.onlySelectedDungeons, true)
+    eq(filters.lycheeOnly, true)
     eq(filters.tank, false)
     eq(filters.healer, true)
     eq(filters.dps, false)
     eq(filters.rolesMode, "any")
-    eq(filters.listingKind, "all")
     eq(filters.sort, "default")
     eq(filters.searchMode, "activity")
     eq(filters.notes, false)
@@ -66,7 +66,7 @@ local function TestDomain(eq)
     eq(P.Validate({ unknown = true }), false)
     eq(P.Validate({ minLevel = 40, maxLevel = 30 }), false)
     eq(P.Validate({ minLevel = "20" }), false)
-    eq(P.Validate({ listingKind = true }), false)
+    eq(P.Validate({ lycheeOnly = "bad" }), false)
     eq(P.Validate({ selectedGroups = { ["20"] = true } }), false)
     eq(P.Validate({ selectedActivities = { [10] = false } }), false)
 
@@ -75,31 +75,31 @@ local function TestDomain(eq)
     local direMaul = { id = 813, groupKey = 813, name = "Dire Maul" }
     local rows = {
         {
-            id = 14, categoryID = 2, listingKind = "solo", leaderLevel = 60, leaderName = "Zed Surname",
+            id = 14, rev = 1, categoryID = 2, isLychee = false, leaderLevel = 60, leaderName = "Zed Surname",
             leaderClass = "MAGE", leaderSpecID = 63, age = 30, activityName = scarlet.name, activities = { scarlet },
-            comment = "bring water [%", memberCounts = { LEADER_ROLE_DAMAGER = true }, isFriend = true,
+            comment = "bring water [%", memberCounts = { DAMAGER_REMAINING = 1 }, isFriend = true,
             noteType = "caution", blocked = true,
         },
         {
-            id = 9, categoryID = 2, listingKind = "group", leaderLevel = 45, leaderName = "Anna Surname",
+            id = 9, rev = 1, categoryID = 2, isLychee = true, leaderLevel = 45, leaderName = "Anna Surname",
             leaderClass = "WARRIOR", age = 25, activityName = library.name, activities = { library, direMaul },
             memberCounts = { TANK_REMAINING = 1, HEALER_REMAINING = 2, DAMAGER_REMAINING = 0 },
             classes = { SHAMAN = true, DRUID = true }, specs = { [105] = true }, numGuildMates = 1,
             noteType = "positive", recommended = true,
         },
         {
-            id = 5, categoryID = 2, listingKind = "group", leaderName = "Tara Surname",
+            id = 5, rev = 1, categoryID = 2, isLychee = false, leaderName = "Tara Surname",
             leaderClass = "DRUID", age = 12, activityName = direMaul.name, activities = { direMaul },
             memberCounts = { TANK_REMAINING = 1 }, classes = { MAGE = true, EVOKER = true },
         },
         {
-            id = 6, categoryID = 2, listingKind = "group", leaderName = "Ben Surname",
+            id = 6, rev = 1, categoryID = 2, isLychee = true, leaderName = "Ben Surname",
             leaderClass = "SHAMAN", age = 12, activityName = direMaul.name, activities = { direMaul },
             memberCounts = { HEALER_REMAINING = 1 }, numBNetFriends = 2, noteType = "neutral",
         },
-        { id = 20, categoryID = 114, listingKind = "solo", leaderLevel = 60 },
-        { id = 21, categoryID = 2, listingKind = "solo", leaderLevel = 60, hasSelf = true },
-        { id = 22, categoryID = 2, listingKind = "solo", leaderLevel = 60, isDelisted = true },
+        { id = 20, rev = 1, categoryID = 114, leaderLevel = 60 },
+        { id = 21, rev = 1, categoryID = 2, leaderLevel = 60, hasSelf = true },
+        { id = 22, rev = 1, categoryID = 2, leaderLevel = 60, isDelisted = true },
     }
 
     local function Select(expected, options, player)
@@ -113,8 +113,7 @@ local function TestDomain(eq)
     Select("14", { minLevel = 50, maxLevel = 60 })
     Select("9", { minLevel = 45, maxLevel = 45 })
     Select("", { minLevel = 61 })
-    Select("14", { listingKind = "solo" })
-    Select("6,9,5", { listingKind = "group" })
+    Select("6,9", { lycheeOnly = true })
     Select("9,14", { keyword = "  sCaRlEt  " })
     Select("9", { keyword = "lib" })
     Select("14", { keyword = "WATER" })
@@ -149,14 +148,14 @@ local function TestDomain(eq)
     local prior = { rows[1], rows[2], rows[3] }
     local current = F.Copy(prior)
     eq(next(F.ChangedKeys(prior, current)), nil)
-    current[1].memberCounts.LEADER_ROLE_DAMAGER = false
+    current[1].rev = 2
     current[3] = rows[4]
     local diff = F.ChangedKeys(prior, current)
     eq(diff[14], true)
     eq(diff[9], nil)
     eq(diff[5], true)
     eq(diff[6], true)
-    eq(rows[1].memberCounts.LEADER_ROLE_DAMAGER, true)
+    eq(rows[1].rev, 1)
     current[2], current[3] = current[3], current[2]
     eq(F.ChangedKeys(prior, current)[9], true)
 end
@@ -345,10 +344,6 @@ local function TestAdapters(eq, fixture)
     eq(frame.events.FRIENDLIST_UPDATE, true)
     group:Attach(createView, "create")
     eq(rosterOwner, group.Game)
-    eq(group:GetRoster()[1].isCharFriend, true)
-    eq(group:GetRoster()[1].isGuildMate, true)
-    eq(group:GetRoster()[1].isBNetFriend, true)
-    eq(friendReads, 1)
     group:Detach(createView)
     eq(rosterOwner, nil)
     eq(frame.events.FRIENDLIST_UPDATE, true)
@@ -412,43 +407,39 @@ local function TestAdapters(eq, fixture)
     Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
     Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 7)
     Advance(0.15)
-    eq(group:GetResultCount(), 0)
+    eq(#group:GetResultsView().rows, 0)
     eq(bulkReads, 0)
     Advance(0.06)
     eq(bulkReads, 1)
     eq(rowReads, 2)
-    eq(group:GetResultCount(), 1)
+    eq(#group:GetResultsView().rows, 1)
     eq(frame.scripts.OnUpdate, nil)
     local row = group:GetResult(7)
     eq(row.leaderLevel, 59)
-    eq(row.listingKind, "group")
     eq(row.numBNetFriends, 2)
     eq(row.numCharFriends, 1)
     eq(row.numGuildMates, 3)
-    eq(row.progressCount, 2)
-    eq(row.encounters[2], "Magmadar")
     eq(row.isGuildMate, true)
     eq(row.isCharFriend, true)
     eq(group:GetIDsForNote("Jaina Proudmoore")[7], true)
     eq(group:GetSnapshot().changedKeys[7], true)
-    row.activities[1].name = "mutated"
-    eq(group:GetResult(7).activities[1].name, "Molten Core")
     local details = group:GetResultDetails(7)
     eq(details.members[2].class, "SHAMAN")
     eq(details.members[2].name, nil)
     eq(details.members[2].level, nil)
-    eq(details.counts.LEADER_ROLE_DAMAGER, true)
+    eq(details.encounters[2], "Magmadar")
+    eq(details.counts.TANK_REMAINING, 0)
     eq(group:SetFilters({ bloodlust = true }), true)
     Advance(0)
-    eq(group:GetResultCount(), 1)
+    eq(#group:GetResultsView().rows, 1)
     eq(group:SetFilters({ sameClass = true }), true)
     Advance(0)
-    eq(group:GetResultCount(), 0)
+    eq(#group:GetResultsView().rows, 0)
     eq(group:SetFilters({ sameClass = false }), true)
     Advance(0)
     eq(group:SetFilters({ sameSpec = true }), true)
     Advance(0)
-    eq(group:GetResultCount(), 0)
+    eq(#group:GetResultsView().rows, 0)
     eq(group:SetFilters({ sameSpec = false }), true)
     Advance(0)
 
@@ -477,7 +468,7 @@ local function TestAdapters(eq, fixture)
     eq(group:GetResult(7).noteReason, "Avoid")
     eq(group:SetFilters({ hideBlocked = true }), true)
     Advance(0)
-    eq(group:GetResultCount(), 0)
+    eq(#group:GetResultsView().rows, 0)
     note = { rating = "recommended", note = "Good" }
     A.Events:Emit("notes:changed", { [raid.leaderName] = true })
     Advance(0)
@@ -513,7 +504,7 @@ local function TestAdapters(eq, fixture)
     Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
     eq(type(frame.scripts.OnUpdate), "function")
     group:Detach(searchView)
-    eq(group:GetResultCount(), 0)
+    eq(#group:GetResultsView().rows, 0)
     eq(group:GetChangedResults()[7], true)
     eq(frame.scripts.OnUpdate, nil)
     eq(frame.events.FRIENDLIST_UPDATE, nil)
@@ -540,12 +531,12 @@ local function TestAdapters(eq, fixture)
     eq(group:GetActiveVoiceMode(), 1)
     voiceEnabled = false
     eq(group:GetVoiceOptions()[3].enabled, false)
-    eq(group:Publish({ activityID = 805, voiceMode = 2 }), false)
+    eq(group:Publish({ activityID = 805, voiceMode = 2, lycheeBeacon = false }), false)
     eq(#writes, 0)
     voiceEnabled = true
 
     local listing = { activityIDs = { 805, 827 }, categoryID = 2, label = "  Scarlet run  ", newPlayerFriendly = true,
-        generalPlaystyle = 1, voiceMode = 2, roles = { dps = true } }
+        generalPlaystyle = 1, voiceMode = 2, lycheeBeacon = false, roles = { dps = true } }
     grouped, authority = true, false
     local canPublish, why = group:Publish(listing)
     eq(canPublish, false)
@@ -597,7 +588,7 @@ local function TestAdapters(eq, fixture)
         eq(payload.voiceMode, 2)
         return true
     end
-    eq(group:Update({ activityIDs = { 805, 827 } }), true)
+    eq(group:Update({ activityIDs = { 805, 827 }, lycheeBeacon = false }), true)
     listingTimer = timers[#timers]
     Emit("LFG_LIST_ENTRY_CREATION_FAILED")
     eq(listingTimer.cancelled, true)

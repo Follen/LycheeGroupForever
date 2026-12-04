@@ -30,7 +30,7 @@ for index=1,3 do
  members["roster/counts/"..index.."/icon"]="texture"
  members["roster/counts/"..index.."/text"]="text"
 end
-kinds.result=Map(Map(kinds.row,members),{activity="text",level="text",kind="text",members="text",age="text",marks="box"})
+kinds.result=Map(Map(kinds.row,members),{activity="text",level="text",comment="text",members="text",age="text",marks="box"})
 local function Header(columns)
  local slots={root="box"}
  for key in columns:gmatch("%S+") do
@@ -38,7 +38,7 @@ local function Header(columns)
  end
  return slots
 end
-kinds.resultsHeader=Header("activity level kind members leader age")
+kinds.resultsHeader=Header("activity leader members level comment age")
 local function Add(kind,names,template)
  for name in names:gmatch("%S+") do main["find."..name]={scope="find",slotKinds=kinds[kind],template=template or nil} end
 end

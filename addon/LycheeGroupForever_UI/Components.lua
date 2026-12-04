@@ -2,12 +2,13 @@ local A = _G.LycheeGroupForever
 local UI = A.UI
 local clean = A.Platform.Compat.CleanValue
 local World = A.Platform.WorldData
+local Labels = A.ActivityLabels
 local Components = {}
 UI.Components = Components
 
 local roleFiles = { TANK = "role-tank", HEALER = "role-healer", DAMAGER = "role-dps" }
 local factionFiles = { Alliance = "faction-alliance", Horde = "faction-horde" }
-local categories = { [2] = "tower", [114] = "flag", [116] = "mountain", [118] = "pvp-battleground", [120] = "flag" }
+local categories = { [2] = "mountain", [114] = "tower", [116] = "flag", [118] = "pvp-battleground", [120] = "plus" }
 local classAtlases = {}
 
 function UI:SetRoleIcon(icon, role)
@@ -28,15 +29,38 @@ end
 
 function UI:SetCategoryIcon(icon, categoryID)
     local kind = categories[tonumber(clean(categoryID))] or "flag"
-    local media = kind == "pvp-battleground" and self.uiMedia or self.productMedia
-    icon:SetTexture(media(kind .. ".tga"))
+    local path
+    if kind == "plus" then
+        path = self:GetContext().Theme.media .. "plus.tga"
+    elseif kind == "pvp-battleground" then
+        path = self.uiMedia(kind .. ".tga")
+    else
+        path = self.productMedia(kind .. ".tga")
+    end
+    icon:SetTexture(path)
     icon:SetTexCoord(0, 1, 0, 1)
 end
 
 function UI:SetActivityIcon(icon, activity)
-    local iconFile = activity and clean(activity.icon or activity.iconFileID)
-    if iconFile then self:GetContext():SetGameTexture(icon, iconFile)
-    else self:SetCategoryIcon(icon, activity and activity.categoryID) end
+    local context = self:GetContext()
+    local art, isWide = Labels.ActivityArt(activity)
+    if art then
+        if isWide then
+            context:SetGameTexture(icon, art, 0.22, 0.78, 0.06, 0.94)
+        else
+            context:SetGameTexture(icon, art)
+        end
+        context:RoundIcon(icon, context.Theme.media .. "icon-mask.tga")
+        return true
+    end
+    local iconFile = type(activity) == "table" and clean(activity.icon or activity.iconFileID)
+    if iconFile then
+        context:SetGameTexture(icon, iconFile)
+        context:RoundIcon(icon, context.Theme.media .. "icon-mask.tga")
+        return true
+    end
+    self:SetCategoryIcon(icon, type(activity) == "table" and activity.categoryID or nil)
+    return false
 end
 
 function UI:ClassColor(class)
@@ -44,6 +68,16 @@ function UI:ClassColor(class)
     local color = colors and colors[clean(class)]
     if color then return color.r, color.g, color.b end
     return unpack(self:GetTheme().text)
+end
+
+function UI:StatusColor(status)
+    local T = self:GetTheme()
+    if status == "invited" or status == "inviteaccepted" then return T.good end
+    if status == "applied" or status == "pending" then return T.warning end
+    if status == "declined" or status == "offline" or status == "declined_delisted" or status == "failed" then
+        return T.accent
+    end
+    return T.muted
 end
 
 function Components.GetRole(member)
@@ -78,31 +112,16 @@ function UI:SetMemberIcon(icon, member)
             classAtlases[class] = atlas
         end
     end
-    if texture then context:SetGameTexture(icon, texture)
-    elseif atlas then context:SetGameAtlas(icon, atlas)
+    if texture then
+        context:SetGameTexture(icon, texture)
+    elseif atlas then
+        context:SetGameAtlas(icon, atlas)
     elseif not self:SetRoleIcon(icon, Components.GetRole(member)) then
         context:SetGameTexture(icon, "Interface\\Icons\\INV_Misc_QuestionMark")
     end
     local mask = A:GetSetting("memberIconShape") == "circle" and self.uiMedia("member-circle-mask.tga")
         or context.Theme.media .. "icon-mask.tga"
     context:RoundIcon(icon, mask)
-end
-
-function UI:CreateRoleButton(parent, role, width, text, action)
-    local C, theme = self:GetContext().C, self:GetTheme()
-    local button = C.Button(parent, text, width, action)
-    local icon = C.Icon(button, theme.roleButtonIconSize)
-    icon:SetPoint("LEFT", theme.roleButtonInset, 0)
-    self:SetRoleIcon(icon, role)
-    button.label:ClearAllPoints()
-    button.label:SetPoint("LEFT", icon, "RIGHT", theme.roleButtonGap, 0)
-    if not width then button:SetWidth(button.label:GetStringWidth() + theme.roleButtonReserve) end
-    button.roleIcon = icon
-    return button
-end
-
-function Components.Header(parent, text, x, y, width, alignment)
-    return UI:GetContext().C.Header(parent, text, x, y, width, alignment)
 end
 
 function Components.CreateChip(parent, text, color)
@@ -132,25 +151,4 @@ end
 
 function Components.CreateBadge(parent, id, label)
     return Components.CreateChip(parent, label, Components.BadgeColor(id))
-end
-
-function UI:BindTooltipArea(row, fraction, eligible, show)
-    local area = CreateFrame("Frame", nil, row)
-    area:SetPoint("TOPLEFT")
-    area:SetPoint("BOTTOMLEFT")
-    area:SetWidth(row:GetWidth() * fraction)
-    row:HookScript("OnSizeChanged", function(_, width) area:SetWidth(width * fraction) end)
-    area:SetScript("OnEnter", function()
-        if eligible(row) then show(row, area) end
-    end)
-    area:SetScript("OnLeave", function()
-        if self.Tooltip:IsOwned(area) then self:HideTooltip() end
-    end)
-    area:SetScript("OnHide", function()
-        if self.Tooltip:IsOwned(area) then self:HideTooltip(true) end
-    end)
-    area:EnableMouse(false)
-    area:EnableMouseMotion(true)
-    row.tooltipArea = area
-    return area
 end

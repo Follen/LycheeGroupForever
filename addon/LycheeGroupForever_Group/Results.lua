@@ -1,15 +1,16 @@
 local _, G = ...
 local A = _G.LycheeGroupForever
 local C, I, W = A.Platform.Compat, A.Platform.Identity, A.Platform.WorldData
-local P, F = G.Preferences, G.FilterSort
+local P, F, Proto = G.Preferences, G.FilterSort, G.ApplyProtocol
 local R = {}
 G.Results = R
 
-local records, visible, visibleByID, changed, leaderIDs, partyFacts = {}, {}, {}, {}, {}, {}
+local records, visible, visibleByID, prevPos, prevRev, changed, leaderIDs, partyFacts = {}, {}, {}, {}, {}, {}, {}, {}
 local total, category, filters = 0, nil, P.Normalize()
 local full, viewDirty, dirtyIDs = nil, nil, {}
 local roles = { "TANK", "HEALER", "DAMAGER" }
 local bulkInterval = 0.2
+local revisionCounter = 0
 
 local function PublicTable(value)
     value = C.CleanValue(value)
@@ -49,8 +50,6 @@ local function ReadCounts(id)
     for _, role in ipairs(roles) do
         result[role] = PublicNumber(counts[role])
         result[role .. "_REMAINING"] = PublicNumber(counts[role .. "_REMAINING"])
-        local key = "LEADER_ROLE_" .. role
-        result[key] = C.CleanValue(counts[key])
     end
     return result
 end
@@ -66,16 +65,40 @@ local function ReadEncounters(id)
     return names
 end
 
-local function ClassifyListing(members)
-    if members == 1 then return "solo" end
-    if members and members > 1 then return "group" end
+local function CaptureCompactRoster(id, numMembers, maxNumPlayers, leaderKey)
+    if (maxNumPlayers or 5) > 5 or (numMembers or 0) > 5 then
+        return nil, ReadCounts(id)
+    end
+    local members = {}
+    local limit = math.min(numMembers or 0, 5)
+    for index = 1, limit do
+        local info = PublicTable(C_LFGList.GetSearchResultPlayerInfo(id, index))
+        if info then
+            local name = PublicString(info.name)
+            local class = PublicString(info.classFilename)
+            local specName = PublicString(info.specName)
+            local key = I.CanonicalKey(name)
+            members[#members + 1] = {
+                nameKey = key,
+                class = class,
+                specName = specName,
+                specID = specName and W.FindSpec(class, specName) or nil,
+                assignedRole = PublicString(info.assignedRole),
+                isLeader = C.CleanValue(info.isLeader) == true or (leaderKey ~= nil and key == leaderKey),
+            }
+        end
+    end
+    return members, nil
 end
 
 local function Capture(id)
     local info = PublicTable(C_LFGList.GetSearchResultInfo(id))
-    if not info or C.CleanValue(info.isDelisted) ~= false then return end
+    if not info then return nil, nil end
+    if C.CleanValue(info.isDelisted) ~= false then
+        return nil, PublicString(info.partyGUID)
+    end
     local nativeIDs = PublicTable(info.activityIDs)
-    if not nativeIDs then return end
+    if not nativeIDs then return nil, nil end
     local activityIDs, activities, names, seen = {}, {}, {}, {}
     local catalog = G.Catalog
     local complete = true
@@ -91,30 +114,44 @@ local function Capture(id)
         end
     end
     local activity = activities[1]
-    if not activity then return end
+    if not activity then return nil, nil end
 
     local members = PublicNumber(info.numMembers)
     local leader = PublicTable(C_LFGList.GetSearchResultLeaderInfo(id))
     if not leader and members == 1 then leader = PublicTable(C_LFGList.GetSearchResultPlayerInfo(id, 1)) end
     local leaderName = PublicString(info.leaderName) or (leader and PublicString(leader.name))
+    local leaderKey = I.CanonicalKey(leaderName)
+    local leaderClass = leader and PublicString(leader.classFilename)
+    local leaderSpecName = leader and PublicString(leader.specName)
+    local leaderSpecID = leaderSpecName and W.FindSpec(leaderClass, leaderSpecName) or nil
     local leaderLevel = leader and PublicNumber(leader.level)
-    local encounters = category == 114 and ReadEncounters(id) or nil
+    local voiceMode = PublicNumber(info.voiceMode)
+    local generalPlaystyle = PublicNumber(info.generalPlaystyle)
+    local newPlayerFriendly = C.CleanValue(info.newPlayerFriendly) == true
+    local commentSecret = C.IsSecret(info.comment)
+    local comment = not commentSecret and PublicString(info.comment) or nil
+    local rosterMembers, rosterCounts = CaptureCompactRoster(id, members, activity.maxNumPlayers, leaderKey)
+
+    revisionCounter = revisionCounter + 1
     return {
-        id = id, activityID = activity.id, activityIDs = activityIDs, activities = activities, activity = activity,
+        id = id, rev = revisionCounter,
+        activityID = activity.id, activityIDs = activityIDs, activities = activities, activity = activity,
         activitiesComplete = complete, activityName = table.concat(names, " / "), categoryID = activity.categoryID,
-        maxNumPlayers = activity.maxNumPlayers, leaderName = leaderName, leaderKey = I.CanonicalKey(leaderName),
-        leaderClass = leader and PublicString(leader.classFilename),
+        mapID = activity.mapID, maxNumPlayers = activity.maxNumPlayers,
+        leaderName = leaderName, leaderKey = leaderKey, leaderClass = leaderClass,
         leaderLevel = leaderLevel and leaderLevel > 0 and leaderLevel or nil,
-        leaderSpecName = leader and PublicString(leader.specName), leaderFactionGroup = PublicNumber(info.leaderFactionGroup),
-        partyGUID = PublicString(info.partyGUID), numMembers = members, listingKind = ClassifyListing(members),
-        name = PublicString(info.name), comment = PublicString(info.comment), age = PublicNumber(info.age),
+        leaderSpecName = leaderSpecName, leaderSpecID = leaderSpecID,
+        leaderFactionGroup = PublicNumber(info.leaderFactionGroup),
+        partyGUID = PublicString(info.partyGUID), numMembers = members,
+        rosterMembers = rosterMembers, rosterCounts = rosterCounts,
+        name = PublicString(info.name), comment = comment, rawComment = info.comment, commentSecret = commentSecret,
+        age = PublicNumber(info.age),
         numBNetFriends = PublicNumber(info.numBNetFriends) or 0, numCharFriends = PublicNumber(info.numCharFriends) or 0,
         numGuildMates = PublicNumber(info.numGuildMates) or 0,
         isDelisted = false, hasSelf = C.CleanValue(info.hasSelf) == true,
-        newPlayerFriendly = C.CleanValue(info.newPlayerFriendly) == true,
-        voiceMode = PublicNumber(info.voiceMode), generalPlaystyle = PublicNumber(info.generalPlaystyle),
-        encounters = encounters, progressCount = encounters and #encounters,
-    }
+        newPlayerFriendly = newPlayerFriendly, voiceMode = voiceMode, generalPlaystyle = generalPlaystyle,
+        isLychee = Proto.IsLycheeBeacon(voiceMode, newPlayerFriendly, generalPlaystyle),
+    }, nil
 end
 
 local function TrackLeader(id, key, add)
@@ -141,9 +178,13 @@ local function CollectParty(row, readSpecs)
     if facts and (not readSpecs or facts.specs) then return facts end
     local classes, specs = {}, readSpecs and {} or nil
     if row.leaderClass then classes[row.leaderClass] = true end
-    local leaderSpecID = specs and row.leaderSpecName and W.FindSpec(row.leaderClass, row.leaderSpecName)
-    if leaderSpecID then specs[leaderSpecID] = true end
-    if row.listingKind ~= "solo" or not row.leaderClass or (readSpecs and not leaderSpecID) then
+    if specs and row.leaderSpecID then specs[row.leaderSpecID] = true end
+    if row.rosterMembers then
+        for _, member in ipairs(row.rosterMembers) do
+            if member.class then classes[member.class] = true end
+            if specs and member.specID then specs[member.specID] = true end
+        end
+    else
         for index = 1, row.numMembers or 0 do
             local info = PublicTable(C_LFGList.GetSearchResultPlayerInfo(row.id, index))
             if info then
@@ -163,12 +204,24 @@ end
 local ratings = { recommended = "positive", none = "neutral", blocked = "caution" }
 
 local function DecorateNote(row, key, notes)
-    local note = key and notes and notes.Find and PublicTable(notes:Find(key))
-    if note then
-        local rating, summary = PublicString(note.rating), PublicString(note.note)
-        row.noteType = ratings[rating]
-        row.noteReason = summary and summary:match("[^\r\n]+")
-        row.blocked = rating == "blocked"
+    row.noteType, row.noteReason, row.blocked = nil, nil, false
+    if key and notes then
+        if notes.FindSummary then
+            local rating, summary = notes:FindSummary(key)
+            if rating then
+                row.noteType = ratings[rating]
+                row.noteReason = summary
+                row.blocked = rating == "blocked"
+            end
+        elseif notes.Find then
+            local note = PublicTable(notes:Find(key))
+            if note then
+                local rating, summary = PublicString(note.rating), PublicString(note.note)
+                row.noteType = ratings[rating]
+                row.noteReason = summary and summary:match("[^\r\n]+")
+                row.blocked = rating == "blocked"
+            end
+        end
     end
     local decorators = G.playerDecorators
     if not key or not decorators then return end
@@ -189,8 +242,33 @@ local function NotesService()
     return A.Registry:GetService("notes")
 end
 
-local function Rebuild(forcedChanged)
-    local decorated = {}
+local function DecorateRow(row, needRoles, needParty, level, notes)
+    local bFriend, bGuild, bNote, bReason, bBlocked = row.isFriend, row.isGuildMate, row.noteType, row.noteReason, row.blocked
+    G.Relations:Decorate(row, row.leaderKey)
+    DecorateNote(row, row.leaderKey, notes)
+    if row.isFriend ~= bFriend or row.isGuildMate ~= bGuild or row.noteType ~= bNote
+        or row.noteReason ~= bReason or row.blocked ~= bBlocked then
+        revisionCounter = revisionCounter + 1
+        row.rev = revisionCounter
+    end
+    if needRoles then
+        if row.memberCounts == nil then row.memberCounts = row.rosterCounts or ReadCounts(row.id) or false end
+    end
+    if needParty then
+        local facts = CollectParty(row, filters.sameSpec)
+        row.classes, row.specs = facts.classes, facts.specs
+    else
+        row.classes, row.specs = nil, nil
+    end
+    row.recommended = false
+    if filters.recommendedOnly then
+        for _, activity in ipairs(row.activities) do
+            if G.Catalog:IsRecommended(activity, level) then row.recommended = true; break end
+        end
+    end
+end
+
+local function Rebuild(forcedChanged, onlyIDs)
     local needParty = filters.bloodlust or filters.sameClass or filters.sameSpec
     local needRoles = filters.tank or filters.healer or filters.dps
     local level = filters.recommendedOnly and C.CleanValue(UnitLevel("player")) or nil
@@ -199,37 +277,37 @@ local function Rebuild(forcedChanged)
     if filters.sameClass then player.class = C.CleanValue(select(2, UnitClass("player"))) end
     if filters.sameSpec then player.specID = W.GetPlayerSpec() end
 
-    for id, raw in pairs(records) do
-        local row = {}
-        for key, value in pairs(raw) do row[key] = value end
-        G.Relations:Decorate(row, row.leaderKey)
-        DecorateNote(row, row.leaderKey, notes)
-        if needRoles then
-            if raw.memberCounts == nil then raw.memberCounts = ReadCounts(id) or false end
-            row.memberCounts = raw.memberCounts or nil
+    if onlyIDs then
+        for id in pairs(onlyIDs) do
+            local row = records[id]
+            if row then DecorateRow(row, needRoles, needParty, level, notes) end
         end
-        if needParty then
-            local facts = CollectParty(raw, filters.sameSpec)
-            row.classes, row.specs = facts.classes, facts.specs
+    else
+        for _, row in pairs(records) do
+            DecorateRow(row, needRoles, needParty, level, notes)
         end
-        if filters.recommendedOnly then
-            for _, activity in ipairs(row.activities) do
-                if G.Catalog:IsRecommended(activity, level) then row.recommended = true; break end
-            end
-        end
-        decorated[id] = row
     end
-    local before = visible
-    visible = F.Select(decorated, filters, player)
+
+    visible = F.Select(records, filters, player)
     visibleByID = {}
-    for _, row in ipairs(visible) do visibleByID[row.id] = row end
-    changed = F.ChangedKeys(before, visible)
+    local nextPos, nextRev, nextChanged = {}, {}, {}
+    for index, row in ipairs(visible) do
+        local id = row.id
+        visibleByID[id] = row
+        nextPos[id] = index
+        nextRev[id] = row.rev
+        if prevPos[id] ~= index or prevRev[id] ~= row.rev then nextChanged[id] = true end
+    end
+    for id in pairs(prevPos) do
+        if not nextPos[id] then nextChanged[id] = true end
+    end
     if forcedChanged then
         for id in pairs(forcedChanged) do
-            if visibleByID[id] then changed[id] = true end
+            if visibleByID[id] then nextChanged[id] = true end
         end
     end
-    G:Notify("results", F.Copy(changed))
+    prevPos, prevRev, changed = nextPos, nextRev, nextChanged
+    G:Notify("results", changed)
 end
 
 function R:Reset(nextCategory)
@@ -238,10 +316,10 @@ function R:Reset(nextCategory)
     records, partyFacts, leaderIDs, dirtyIDs = {}, {}, {}, {}
     full, viewDirty = nil, nil
     G.Game:Cancel("groupResults")
-    local before = visible
-    visible, visibleByID = {}, {}
-    changed = F.ChangedKeys(before, visible)
-    if next(changed) then G:Notify("results", F.Copy(changed)) end
+    local nextChanged = {}
+    for id in pairs(prevPos) do nextChanged[id] = true end
+    visible, visibleByID, prevPos, prevRev, changed = {}, {}, {}, {}, nextChanged
+    if next(changed) then G:Notify("results", changed) end
 end
 
 function R:SetFilters(source)
@@ -273,7 +351,9 @@ function R:NoteChanged(key)
 end
 
 function R:GetIDsForNote(key)
-    return F.Copy(leaderIDs[key] or {})
+    local out = {}
+    for id in pairs(leaderIDs[key] or {}) do out[id] = true end
+    return out
 end
 
 function R:Flush()
@@ -291,17 +371,49 @@ function R:Flush()
         G.Catalog:GetGroups(category)
         for _, id in ipairs(PublicTable(ids) or {}) do
             id = C.CleanValue(id)
-            if P.PositiveID(id) and not records[id] then Store(id, Capture(id)) end
+            if P.PositiveID(id) and not records[id] then
+                local row, delistedGUID = Capture(id)
+                Store(id, row)
+                if delistedGUID and G.Apply then G.Apply:OnListingDelisted(delistedGUID) end
+            end
         end
-    else
-        for id in pairs(pending) do Store(id, Capture(id)) end
+        Rebuild(nil, nil)
+    elseif next(pending) or redraw then
+        for id in pairs(pending) do
+            local prev = records[id]
+            local row, delistedGUID = Capture(id)
+            Store(id, row)
+            local guid = delistedGUID or (not row and prev and prev.partyGUID)
+            if guid and G.Apply then G.Apply:OnListingDelisted(guid) end
+        end
+        Rebuild(pending, not redraw and pending or nil)
     end
-    if refresh or redraw or next(pending) then Rebuild(pending) end
 end
 
-function R:GetResults() return F.Copy(visible) end
+local function ShallowRow(row)
+    if not row then return end
+    local copy = {}
+    for key, value in pairs(row) do copy[key] = value end
+    return copy
+end
+
+function R:GetView()
+    return { rows = visible, byID = visibleByID, changedKeys = changed, total = total }
+end
+
+function R:GetResults()
+    local out = {}
+    for index, row in ipairs(visible) do out[index] = ShallowRow(row) end
+    return out
+end
+
 function R:GetCount() return #visible end
-function R:GetChangedResults() return F.Copy(changed) end
+
+function R:GetChangedResults()
+    local out = {}
+    for key, value in pairs(changed) do out[key] = value end
+    return out
+end
 
 function R:GetSnapshot()
     return { rows = self:GetResults(), changedKeys = self:GetChangedResults(), total = total }
@@ -309,7 +421,12 @@ end
 
 function R:GetResult(id)
     id = C.CleanValue(id)
-    if P.PositiveID(id) then return F.Copy(visibleByID[id]) end
+    if P.PositiveID(id) then return ShallowRow(visibleByID[id]) end
+end
+
+function R:GetRawResult(id)
+    id = C.CleanValue(id)
+    if P.PositiveID(id) then return visibleByID[id] end
 end
 
 function R:GetDetails(id)
@@ -319,7 +436,8 @@ function R:GetDetails(id)
     local info = PublicTable(C_LFGList.GetSearchResultInfo(id))
     if not info or C.CleanValue(info.isDelisted) ~= false or not row.partyGUID
         or PublicString(info.partyGUID) ~= row.partyGUID then return end
-    local details, notes = { members = {}, counts = ReadCounts(id), encounters = F.Copy(row.encounters) }, NotesService()
+    local encounters = row.categoryID == 114 and ReadEncounters(id) or nil
+    local details, notes = { members = {}, counts = ReadCounts(id), encounters = encounters }, NotesService()
     for index = 1, PublicNumber(info.numMembers) or 0 do
         local member = CaptureMember(C_LFGList.GetSearchResultPlayerInfo(id, index))
         if member then

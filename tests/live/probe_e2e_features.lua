@@ -172,6 +172,27 @@ Step(0.5, function()
     if #missing > 0 then failures[#failures + 1] = "Find is missing available categories " .. table.concat(missing, ", ") end
     evidence.categoryIds = observed
     evidence.unavailableCategoryIds = unavailable
+    assert(ui.navItems.find and ui.navItems.find.fill == nil, "Primary nav button still creates a filled box")
+    assert(ui.underline and ui.underline:IsShown(), "Active nav underline is not visible")
+    local mapArtClassic = A.ActivityLabels.ActivityArt(389)
+    local mapArtCamelot, isWide = A.ActivityLabels.ActivityArt(3001)
+    assert(mapArtClassic == 136350 and mapArtCamelot == 7963783 and isWide == true, "DB2 dungeon art lookup mismatch")
+    local group = ui:GetGroup()
+    local proto = group.ApplyProtocol
+    assert(proto.IsLycheeBeacon(2, true, 4) and not proto.IsLycheeBeacon(0, true, 4), "Three-way beacon mismatch")
+    local benchState = proto.NewState()
+    proto.SetListingState(benchState, true, true, "Party-Live-1")
+    local sampleMsg = proto.Decode(proto.EncodeApply("Party-Live-1", "MAGE", 63, { dps = true }, 60, 62, "60法求组"))
+    assert(sampleMsg and sampleMsg.kind == "APPLY", "P2P apply codec failed live")
+    for idx = 1, 50 do
+        proto.ReceiveApply(benchState, "Applicant" .. idx .. " Test", "Applicant" .. idx .. " Test", sampleMsg, idx)
+    end
+    assert(#benchState.applicantOrder == 50, "Applicant intake failed under 50-applicant burst")
+    evidence.visualAndProtocol = {
+        navTextOnly = true, underlineShown = true, classicArt = mapArtClassic, camelotArt = mapArtCamelot,
+        burstApplicants = #benchState.applicantOrder,
+    }
+    Sample("find_visual_and_protocol")
 end)
 
 Step(0.06, function()

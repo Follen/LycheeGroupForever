@@ -1,7 +1,7 @@
 local _, G = ...
 local A = _G.LycheeGroupForever
 local C = A.Platform.Compat
-local P, F = G.Preferences, G.FilterSort
+local P, F, Proto = G.Preferences, G.FilterSort, G.ApplyProtocol
 local L = {}
 G.Listing = L
 
@@ -80,11 +80,12 @@ end
 function L:GetFloatingSummary()
     if not snapshot then return end
     local count = C.CleanValue(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), 0)
-    local active = G:T("recruiting")
+    local applicants = G.Apply and G.Apply:GetApplicantCount() or 0
+    local active = applicants > 0 and A:T("applicantCount", applicants) or G:T("recruiting")
     return {
         active = true, recruiting = true, page = "create", pillText = active,
-        title = snapshot.activityName or active,
-        detail = count > 0 and A:T("rosterCount", count) or A:T("solo"),
+        title = snapshot.activityName or G:T("recruiting"),
+        detail = applicants > 0 and A:T("applicantCount", applicants) or (count > 0 and A:T("rosterCount", count) or A:T("group")),
     }
 end
 
@@ -134,19 +135,31 @@ local function BuildPayload(data, current)
         if maximum and maximum > 0 and party >= maximum then return nil, G:T("listingPartyFull", maximum) end
     end
 
+    local useBeacon = C.CleanValue(data.lycheeBeacon) ~= false
     local friendly = C.CleanValue(data.newPlayerFriendly)
-    if friendly == nil and current then friendly = current.newPlayerFriendly end
+    if useBeacon then
+        friendly = Proto.BEACON_NEW_PLAYER_FRIENDLY
+    elseif friendly == nil and current then
+        friendly = current.newPlayerFriendly
+    end
     local voice = C.CleanValue(data.voiceMode)
-    if voice == nil and current then voice = current.voiceMode end
-    if voice ~= nil and G.Voice:Normalize(voice) == nil then return nil, G:T("voiceUnavailable") end
+    if useBeacon then
+        voice = Proto.BEACON_VOICE_MODE
+    elseif voice == nil and current then
+        voice = current.voiceMode
+    elseif voice ~= nil and G.Voice:Normalize(voice) == nil then
+        return nil, G:T("voiceUnavailable")
+    end
     local playstyle = C.CleanValue(data.generalPlaystyle)
-    if playstyle ~= nil and (type(playstyle) ~= "number" or playstyle < 0 or playstyle > 4 or playstyle % 1 ~= 0) then
+    if useBeacon then
+        playstyle = Proto.BEACON_GENERAL_PLAYSTYLE
+    elseif playstyle ~= nil and (type(playstyle) ~= "number" or playstyle < 0 or playstyle > 4 or playstyle % 1 ~= 0) then
         return nil, G:T("invalidActivity")
     end
     return {
         activityIDs = selected, newPlayerFriendly = friendly == true,
         generalPlaystyle = not current and playstyle or nil, voiceMode = voice,
-    }
+    }, nil, useBeacon
 end
 
 local function Finish(request, status)
@@ -154,6 +167,7 @@ local function Finish(request, status)
     pending = nil
     if request.timer then request.timer:Cancel() end
     L:Restore()
+    if G.Apply then G.Apply:SyncListing() end
     local errorKey = request.roleError and "rolesFailed" or nil
     if status == "failed" or (request.kind == "remove" and snapshot) or (request.kind ~= "remove" and not snapshot) then
         errorKey = failures[request.kind]
@@ -166,13 +180,16 @@ local function Finish(request, status)
 end
 
 local function Submit(kind, operation, data, current)
-    local payload, message
+    local payload, message, useBeacon
     if kind ~= "remove" then
-        payload, message = BuildPayload(data, current)
+        payload, message, useBeacon = BuildPayload(data, current)
         if not payload then return false, message end
     end
-    local ready, previous = G.Voice:Prepare(payload and payload.voiceMode)
-    if not ready then return false, previous end
+    local ready, previous = true, nil
+    if not useBeacon then
+        ready, previous = G.Voice:Prepare(payload and payload.voiceMode)
+        if not ready then return false, previous end
+    end
 
     local request = { kind = kind }
     result, pending = nil, request
@@ -235,6 +252,7 @@ end
 function L:OnEntryUpdate(created)
     if not pending then
         self:Restore()
+        if G.Apply then G.Apply:SyncListing() end
         G.Game:RefreshSubscriptions()
         G:Notify("listing")
         return

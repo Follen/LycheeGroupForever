@@ -6,13 +6,14 @@ UI.Pages = UI.Pages or {}
 
 local P = A.Presentation
 local E = A.Events
+local Compat = A.Platform.Compat
 local columns = {
-    { key = "activity", width = 268, min = 144 },
-    { key = "level", width = 92, min = 72, align = "CENTER" },
-    { key = "kind", labelKey = "listingKind", width = 112, min = 88, align = "CENTER" },
-    { key = "members", width = 146, min = 146 },
-    { key = "leader", width = 176, min = 112 },
-    { key = "age", width = 96, min = 76, align = "RIGHT" },
+    { key = "activity", width = 236, min = 140 },
+    { key = "leader", width = 168, min = 110 },
+    { key = "members", width = 152, min = 136 },
+    { key = "level", width = 68, min = 54, align = "CENTER" },
+    { key = "comment", width = 280, min = 120 },
+    { key = "age", width = 88, min = 72, align = "RIGHT" },
 }
 local relationColors = {
     blocked = { 1, 105 / 255, 112 / 255, 1 },
@@ -23,12 +24,26 @@ local relationColors = {
 local noteColors = {
     recommended = "good", positive = "good", blocked = "warning", caution = "warning", neutral = "muted",
 }
+local classColorCache = {}
+local roleSpecs = { { "tank", "TANK" }, { "healer", "HEALER" }, { "dps", "DAMAGER" } }
 
 local function Text(ctx, parent, text, size, color)
     local label = ctx.C.Text(parent, text, size, color)
     label:SetWordWrap(false)
     label:SetMaxLines(1)
     return label
+end
+
+local function ClassColorTable(classFile, fallback)
+    if not classFile then return fallback end
+    local cached = classColorCache[classFile]
+    if cached then return cached end
+    local colors = _G.CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS
+    local color = colors and colors[classFile]
+    if not color then return fallback end
+    cached = { color.r, color.g, color.b, 1 }
+    classColorCache[classFile] = cached
+    return cached
 end
 
 local function LeaderIdentity(result)
@@ -45,37 +60,157 @@ local function EqualKeys(left, right)
     return true
 end
 
+local function SetSafeComment(ctx, label, result)
+    if result.commentSecret then
+        label._text = nil
+        label:SetText(result.rawComment)
+        ctx:Color(label, ctx.Theme.text)
+        return
+    end
+    local comment = result.comment
+    if type(comment) == "string" and comment ~= "" then
+        ctx:SetText(label, comment)
+        ctx:Color(label, ctx.Theme.text)
+    else
+        ctx:SetText(label, "—")
+        ctx:Color(label, ctx.Theme.dim or ctx.Theme.muted)
+    end
+end
+
+local function CreateApplyDialog(host, ctx, onSubmit)
+    local C, theme = ctx.C, ctx.Theme
+    local parent, overlays = host.frame, host.overlays
+    local dialog = { roles = { tank = false, healer = false, dps = true } }
+    local scrim = CreateFrame("Button", nil, parent)
+    scrim:SetAllPoints(parent)
+    scrim:SetFrameStrata("DIALOG")
+    C.Fill(scrim, "modalScrim")
+    scrim:SetScript("OnClick", function() dialog:Close() end)
+    scrim:Hide()
+
+    local frame = CreateFrame("Frame", nil, scrim)
+    frame:SetSize(420, 256)
+    frame:SetPoint("CENTER", parent, "CENTER")
+    frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
+    frame:EnableMouse(true)
+    C.Shadow(frame, 24)
+    C.Panel(frame, "surface", 24)
+
+    local title = Text(ctx, frame, UI:PageText("applySubmit"), "font20", "text")
+    title:SetPoint("TOPLEFT", 24, -20)
+    title:SetPoint("RIGHT", -56, 0)
+    local close = C.IconButton(frame, "close", 32, function() dialog:Close() end)
+    close:SetPoint("TOPRIGHT", -14, -14)
+    local subtitle = Text(ctx, frame, "", "font14", "muted")
+    subtitle:SetPoint("TOPLEFT", 24, -50)
+    subtitle:SetPoint("RIGHT", -24, 0)
+
+    local roleChecks = {}
+    for index, entry in ipairs(roleSpecs) do
+        local key, role = entry[1], entry[2]
+        local check = C.Checkbox(frame, function(value)
+            dialog.roles[key] = value
+        end, { size = 32, boxSize = 18, radius = 5 })
+        check:SetPoint("TOPLEFT", 24 + (index - 1) * 116, -80)
+        local icon = C.Icon(check, 16)
+        icon:SetPoint("LEFT", check, "RIGHT", 2, 0)
+        UI:SetRoleIcon(icon, role)
+        local label = Text(ctx, frame, UI:T(key), "font14", "text")
+        label:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+        check:SetHitRectInsets(0, -80, 0, 0)
+        roleChecks[key] = check
+    end
+
+    local noteEdit = C.Edit(frame, 372, 42, false, false)
+    noteEdit:SetPoint("TOPLEFT", 24, -128)
+    noteEdit:SetPoint("TOPRIGHT", -24, -128)
+    noteEdit:SetPlaceholder(UI:PageText("applyHint"))
+    noteEdit.box:SetMaxLetters(90)
+    noteEdit.box:SetScript("OnEnterPressed", function() dialog:Confirm() end)
+
+    local submit = C.Button(frame, UI:T("apply"), 116, function() dialog:Confirm() end,
+        { variant = "primary", height = 40 })
+    submit:SetPoint("BOTTOMRIGHT", -24, 20)
+    local cancel = C.Button(frame, UI:T("cancel"), 92, function() dialog:Close() end,
+        { variant = "tonal", height = 40 })
+    cancel:SetPoint("RIGHT", submit, "LEFT", -8, 0)
+
+    function dialog:Confirm()
+        local target = self.target
+        if not target then return end
+        local chosen = {
+            tank = self.roles.tank == true,
+            healer = self.roles.healer == true,
+            dps = self.roles.dps == true,
+        }
+        if not (chosen.tank or chosen.healer or chosen.dps) then chosen.dps = true end
+        local note = noteEdit.box:GetText() or ""
+        self:Close()
+        onSubmit(target, chosen, note)
+    end
+
+    function dialog:Open(result, defaultRoles)
+        self.target = result
+        local base = defaultRoles or { dps = true }
+        self.roles = { tank = base.tank == true, healer = base.healer == true, dps = base.dps == true }
+        if not (self.roles.tank or self.roles.healer or self.roles.dps) then self.roles.dps = true end
+        for key, check in pairs(roleChecks) do check:SetValue(self.roles[key]) end
+        ctx:SetText(subtitle, (result.activityName or UI:T("unknown")) .. " · " .. (result.leaderName or ""))
+        noteEdit.box:SetText("")
+        overlays:Show("find.apply")
+        ctx.Motion:Reveal(frame, "CENTER", parent, "CENTER", 0, 0, 0, 12, theme.windowPageMotionDuration or 0.16)
+        noteEdit.box:SetFocus()
+    end
+
+    function dialog:Close()
+        noteEdit.box:ClearFocus()
+        overlays:Close("find.apply", "dismissed")
+    end
+
+    overlays:Register("find.apply", scrim, {
+        modal = true, escape = true,
+        onClose = function()
+            ctx.Motion:FinishPlacement(frame)
+            noteEdit.box:ClearFocus()
+            dialog.target = nil
+        end,
+    })
+    return dialog
+end
+
 UI.Pages.find = function(host, container, ctx)
-    local C = ctx.C
-    local page = { rows = {}, categoryButtons = {} }
+    local C, theme = ctx.C, ctx.Theme
+    local page = { rows = {}, ids = {}, categoryButtons = {} }
     local rail = CreateFrame("Frame", nil, container)
-    C.Panel(rail, "surface", 24)
     local main = CreateFrame("Frame", nil, container)
     main:SetPoint("TOPRIGHT")
     main:SetPoint("BOTTOMRIGHT")
-    C.Panel(main, "surface", 24)
-    local picker, drawer
+    local mainSurface = C.Panel(main, "surfaceLow", 24)
+    host:Element(main, "find.surface", "find", { root = main, surface = mainSurface })
+
+    local picker, drawer, applyDialog
     local toggle = C.IconButton(rail, nil, 40, function()
         page:SetRailCollapsed(not page.collapsed, true)
         A.Appearance:SaveRailCollapsed(page.collapsed)
-    end, { radius = 8 })
+    end, { variant = "text", selectionFill = false, radius = 8 })
     toggle.icon:SetTexture(A.UIMedia("sidebar-toggle.tga"))
     toggle:SetPoint("BOTTOMLEFT", 4, 8)
     toggle.label:ClearAllPoints()
     toggle.label:SetPoint("LEFT", 44, 0)
 
+    local refresh = C.IconButton(main, "refresh", 48, function() page:Search() end,
+        { variant = "tonal", radius = 24 })
+    refresh:SetPoint("TOPRIGHT", -24, -24)
     local filters = C.Button(main, UI:T("filters"), 96, function()
         if not drawer then drawer = UI:NewFilterDrawer(host, ctx, function(changes) page:Apply(changes) end) end
         drawer:Open(page.category, page.group:GetFilters(), page.visible)
-    end, { height = 48, radius = 16 })
-    local refresh = C.IconButton(main, "refresh", 48, function() page:Search() end, { radius = 16 })
-    refresh:SetPoint("TOPRIGHT", -24, -24)
+    end, { variant = "tonal", height = 48, radius = 16 })
     filters:SetPoint("RIGHT", refresh, "LEFT", -8, 0)
     local modeItems = {
         { value = "activity", label = UI:T("activity") },
         { value = "leader", label = UI:T("leader") },
     }
-    local mode = C.Choice(main, 130, modeItems, function(value)
+    local mode = C.Choice(main, 120, modeItems, function(value)
         page:Apply({ searchMode = value })
     end)
     mode:SetHeight(48)
@@ -91,35 +226,37 @@ UI.Pages.find = function(host, container, ctx)
     local clear = C.IconButton(input, "close", 28, function()
         input.box:SetText("")
         page:Apply({ keyword = "" })
-    end)
+    end, { variant = "text", selectionFill = false })
     clear:SetPoint("RIGHT", -6, 0)
 
-    local scope = CreateFrame("Frame", nil, main)
-    scope:SetHeight(44)
-    scope:SetPoint("TOPLEFT", 24, -84)
-    scope:SetPoint("TOPRIGHT", -24, -84)
-    C.Panel(scope, "surfaceLow", 12)
-    local kindOptions = {
-        { value = "all", label = UI:T("all") },
-        { value = "group", label = UI:T("group") },
-        { value = "solo", label = UI:T("solo") },
-    }
-    local kind = C.Segmented(scope, 248, kindOptions, function(value) page:Apply({ listingKind = value }) end,
-        { height = 34, radius = 8, selectionMotion = false })
-    kind:SetPoint("LEFT", 8, 0)
-    local choose = C.Button(scope, UI:PageText("chooseActivity"), 144, function(button)
-        page:OpenPicker(button, page.category)
-    end, { height = 34, radius = 8 })
-    choose:SetPoint("LEFT", kind, "RIGHT", 8, 0)
-    local whisperHint = Text(ctx, scope, UI:PageText("whisperHint"), "font14", "muted")
-    whisperHint:SetPoint("LEFT", choose, "RIGHT", 12, 0)
-    whisperHint:SetPoint("RIGHT", scope, "RIGHT", -12, 0)
-    whisperHint:SetJustifyH("RIGHT")
+    local appBar = CreateFrame("Frame", nil, main)
+    appBar:SetHeight(40)
+    appBar:SetPoint("TOPLEFT", 24, -84)
+    appBar:SetPoint("TOPRIGHT", -24, -84)
+    C.Panel(appBar, "surfaceContainer", 12)
+    local appButton = C.Button(appBar, UI:T("applications") .. " 0 / 5", 136, function(button)
+        page:OpenApplicationsMenu(button)
+    end, { variant = "text", selectionFill = false, height = 32 })
+    appButton:SetPoint("LEFT", 8, 0)
+    local appSummary = Text(ctx, appBar, UI:T("noActiveApplications"), "font13", "muted")
+    appSummary:SetPoint("LEFT", appButton, "RIGHT", 6, 0)
+    local autoAccept = C.Switch(appBar, function(value)
+        A:SetSetting("autoAcceptInvite", value == true)
+    end)
+    autoAccept:SetPoint("RIGHT", -12, 0)
+    local autoAcceptLabel = Text(ctx, appBar, UI:T("autoAcceptInvite"), "font13", "muted")
+    autoAcceptLabel:SetPoint("RIGHT", autoAccept, "LEFT", -8, 0)
+    local lycheeToggle = C.Button(appBar, UI:T("lycheeOnly"), 116, function()
+        local current = page.group:GetFilters()
+        page:Apply({ lycheeOnly = not current.lycheeOnly })
+    end, { variant = "compact", height = 28, radius = 8 })
+    lycheeToggle:SetPoint("RIGHT", autoAcceptLabel, "LEFT", -14, 0)
+    appSummary:SetPoint("RIGHT", lycheeToggle, "LEFT", -10, 0)
 
     local activity = Text(ctx, main, "", "font24", "text")
-    activity:SetPoint("TOPLEFT", 24, -148)
+    activity:SetPoint("TOPLEFT", 24, -140)
     local count = Text(ctx, main, "", "font16", "muted")
-    count:SetPoint("TOPRIGHT", -24, -151)
+    count:SetPoint("TOPRIGHT", -24, -143)
     activity:SetPoint("RIGHT", count, "LEFT", -16, 0)
 
     local definitions = {}
@@ -137,7 +274,7 @@ UI.Pages.find = function(host, container, ctx)
             end
         end,
     })
-    header:SetPoint("TOPLEFT", 24, -192)
+    header:SetPoint("TOPLEFT", 24, -184)
     header:SetState(A.Appearance:GetTableState("findResults"))
     list = C.List(main, 640, 1, 53, function(id, button, row) page:Select(id, button, row) end,
         function(row, id) page:Tooltip(row, id) end)
@@ -147,7 +284,7 @@ UI.Pages.find = function(host, container, ctx)
     local empty = Text(ctx, main, "", "font24", "muted")
     empty:SetPoint("CENTER", list, "CENTER", 0, 32)
     local search = C.Button(main, UI:T("search"), 144, function() page:Search() end,
-        { variant = "filled", height = 40 })
+        { variant = "primary", height = 40 })
     search:SetPoint("TOP", empty, "BOTTOM", 0, -24)
 
     function page:LayoutRow(row)
@@ -155,12 +292,15 @@ UI.Pages.find = function(host, container, ctx)
             local cell, label = header.columns[entry.key], row.cells[entry.key]
             local inset, reserved = 6, 6
             if entry.key == "activity" then inset = 36 end
-            if entry.key == "leader" then reserved = 20 end
+            if entry.key == "leader" then reserved = 22 end
+            label:ClearAllPoints()
             label:SetPoint("LEFT", row, "LEFT", cell.x + inset, 0)
             label:SetWidth(math.max(1, cell.width - inset - reserved))
         end
-        local cell = header.columns.members
-        row.squad:SetPoint("LEFT", row, "LEFT", cell.x + 6, 0)
+        local memberCell = header.columns.members
+        row.squad:ClearAllPoints()
+        row.squad:SetPoint("LEFT", row, "LEFT", memberCell.x + 6, -3)
+        row.squad:SetAvailableWidth(math.max(40, memberCell.width - 10))
     end
 
     function page:InitRow(row)
@@ -168,32 +308,35 @@ UI.Pages.find = function(host, container, ctx)
         row.meta:Hide()
         row.cells = {}
         for _, entry in ipairs(columns) do
-            local color = (entry.key == "age" or entry.key == "kind") and "muted" or "text"
+            local color = entry.key == "age" and "muted" or "text"
             local label = Text(ctx, row, "", "font16", color)
             C.SetLineHeight(label, "line22", true)
             label:SetJustifyH(entry.align or "LEFT")
             row.cells[entry.key] = label
         end
-        row.icon = C.Icon(row, 24)
+        row.icon = C.GameIcon(row, 24)
         row.icon:SetPoint("LEFT", 6, 0)
         row.badge = C.Icon(row, 8)
         row.badge:SetPoint("LEFT", row.cells.leader, "RIGHT", 5, 0)
-        row.squad = UI.Members:CreateRoster(row, 23, 3)
+        row.squad = UI.Members:CreateRoster(row, 23, 4)
         self:LayoutRow(row)
         row:HookScript("OnLeave", function()
-            if self.tooltipRow == row then UI:HideTooltip() end
+            if self.tooltipRow == row then UI:HideTooltip(false) end
             if self.clickRow == row then self.clickRow = nil end
         end)
         row:HookScript("OnHide", function()
             if self.tooltipRow == row then self:HideTooltip() end
             if self.clickRow == row then self.clickRow = nil end
-            row.resultDetails = nil
         end)
         row:SetScript("OnDoubleClick", function(control, button)
             if button ~= "LeftButton" or self.clickRow ~= control or not control._hitVisible then return end
             local result = self.rows[control.key]
             if result and result.id == self.clickID and result.partyGUID == self.clickGUID and result.leaderName == self.clickName then
-                self:Whisper(result)
+                if result.isLychee then
+                    self:OpenApply(result)
+                else
+                    self:Whisper(result)
+                end
             end
             self.clickRow = nil
         end)
@@ -202,37 +345,104 @@ UI.Pages.find = function(host, container, ctx)
 
     local function Render(row, id)
         local result = page.rows[id]
-        local details = page.group:GetResultDetails(id)
-        row.resultDetails = details
-        row.squad:Update(details and details.members, details and details.counts, result.maxNumPlayers, nil, result.leaderKey)
-        row.icon:SetTexture(A.ActivityLabels.CategoryIcon(result.categoryID))
+        if not result then return end
+        row.squad:Update(result.rosterMembers, result.rosterCounts, result.maxNumPlayers, nil, result.leaderKey)
+        UI:SetActivityIcon(row.icon, result)
         ctx:SetText(row.cells.activity, result.activityName ~= "" and result.activityName or UI:T("unknown"))
         ctx:SetText(row.cells.level, result.leaderLevel and tostring(result.leaderLevel) or "—")
-        ctx:SetText(row.cells.kind, result.listingKind and UI:T(result.listingKind) or "—")
         ctx:SetText(row.cells.leader, result.leaderName or UI:T("unknown"))
-        ctx:SetText(row.cells.age, P.FormatAge(result.age))
-        local color = result.blocked and relationColors.blocked
-            or (result.numBNetFriends or 0) > 0 and relationColors.bnet
-            or (result.isFriend or (result.numCharFriends or 0) > 0) and relationColors.friend
-            or (result.isGuildMate or (result.numGuildMates or 0) > 0) and relationColors.guild
-            or "text"
-        local badge
-        if result.leaderKey then
-            local identity = LeaderIdentity(result)
-            for _, decorator in ipairs(page.decorators) do
-                local ok, data = pcall(decorator.decorate, identity)
-                if ok and type(data) == "table" then
-                    if type(data.color) == "table" or type(data.color) == "string" then color = data.color end
-                    if type(data.badge) == "table" then badge = data.badge end
-                end
-            end
+        SetSafeComment(ctx, row.cells.comment, result)
+
+        local app = page.group:GetApplicationForGUID(result.partyGUID)
+        if app and app.status ~= "cancelled" then
+            ctx:SetText(row.cells.age, UI:T(app.status))
+            ctx:Color(row.cells.age, UI:StatusColor(app.status))
+        else
+            ctx:SetText(row.cells.age, P.FormatAge(result.age))
+            ctx:Color(row.cells.age, theme.muted)
         end
-        ctx:Color(row.cells.leader, type(color) == "table" and color or ctx.Theme[color] or ctx.Theme.text)
-        row.badge:SetShown(badge ~= nil)
-        if badge then
-            row.badge:SetTexture(ctx.Theme.media .. "circle.tga")
-            local badgeColor = badge.color or noteColors[badge.id]
-            row.badge:SetVertexColor(unpack(type(badgeColor) == "table" and badgeColor or ctx.Theme[badgeColor] or ctx.Theme.accent))
+
+        local leaderColor = result.blocked and relationColors.blocked
+            or ClassColorTable(result.leaderClass, theme.text)
+        ctx:Color(row.cells.leader, leaderColor)
+
+        local dotColor
+        if result.blocked then
+            dotColor = relationColors.blocked
+        elseif result.noteType and noteColors[result.noteType] then
+            dotColor = theme[noteColors[result.noteType]]
+        elseif (result.numBNetFriends or 0) > 0 then
+            dotColor = relationColors.bnet
+        elseif result.isFriend or (result.numCharFriends or 0) > 0 then
+            dotColor = relationColors.friend
+        elseif result.isGuildMate or (result.numGuildMates or 0) > 0 then
+            dotColor = relationColors.guild
+        elseif result.isLychee then
+            dotColor = theme.brand or theme.accent
+        end
+        row.badge:SetShown(dotColor ~= nil)
+        if dotColor then
+            row.badge:SetTexture(theme.media .. "circle.tga")
+            row.badge:SetVertexColor(unpack(dotColor))
+        end
+    end
+
+    function page:OpenApply(result)
+        if not result or not result.isLychee then return end
+        if not applyDialog then
+            applyDialog = CreateApplyDialog(host, ctx, function(target, chosen, note)
+                local ok, err = self.group:ApplyToResult(target.id, target.partyGUID, target.leaderName, chosen, note)
+                if ok then
+                    UI:ShowNotice(UI:PageText("applySent"))
+                    self:SyncApplications()
+                    self:UpdateResults({ [target.id] = true })
+                elseif err then
+                    UI:ShowNotice(err)
+                end
+            end)
+        end
+        applyDialog:Open(result, self.group:GetRoles())
+    end
+
+    function page:OpenApplicationsMenu(anchor)
+        local apps = self.group:GetApplications(self.category)
+        if #apps == 0 then
+            UI:ShowNotice(UI:T("noActiveApplications"))
+            return
+        end
+        local items = {}
+        for _, app in ipairs(apps) do
+            local active = app.status == "applied" or app.status == "invited"
+            items[#items + 1] = {
+                value = app.partyGUID,
+                label = (app.activityName ~= "" and app.activityName or UI:T("unknown"))
+                    .. " · " .. (app.leaderName or "") .. " (" .. UI:T(app.status) .. ")",
+                disabled = not active,
+            }
+        end
+        ctx:OpenMenu(anchor, items, function(guid)
+            local ok, err = self.group:CancelApplication(guid)
+            if not ok and err then UI:ShowNotice(err) end
+            self:SyncApplications()
+        end)
+    end
+
+    function page:SyncApplications()
+        local active = self.group:GetActiveApplicationCount()
+        ctx:SetText(appButton.label, UI:T("applications") .. "  " .. active .. " / 5")
+        appButton:SetWidth(math.ceil(appButton.label:GetStringWidth()) + 20)
+        autoAccept:SetValue(A:GetSetting("autoAcceptInvite") == true)
+        local apps = self.group:GetApplications(self.category)
+        if #apps == 0 then
+            ctx:SetText(appSummary, UI:T("noActiveApplications"))
+        else
+            local parts = {}
+            for index = 1, math.min(#apps, 3) do
+                local app = apps[index]
+                parts[index] = (app.activityName ~= "" and app.activityName or app.leaderName or "")
+                    .. " (" .. UI:T(app.status) .. ")"
+            end
+            ctx:SetText(appSummary, table.concat(parts, " · "))
         end
     end
 
@@ -308,7 +518,8 @@ UI.Pages.find = function(host, container, ctx)
         local names = {}
         if next(current.selectedActivities) or next(current.selectedGroups) then
             for _, entry in ipairs(self.group:GetActivityGroups(self.category)) do
-                if current.selectedGroups[entry.key] then names[#names + 1] = entry.name
+                if current.selectedGroups[entry.key] then
+                    names[#names + 1] = entry.name
                 else
                     for _, area in ipairs(entry.children or {}) do
                         if current.selectedGroups[area.key] then names[#names + 1] = area.name end
@@ -326,11 +537,11 @@ UI.Pages.find = function(host, container, ctx)
 
     function page:SyncPreferences()
         local current = self.group:GetFilters()
-        kind:SetValue(current.listingKind)
         mode:SetValue(current.searchMode, UI:T(current.searchMode))
         input:SetPlaceholder(UI:T(current.searchMode == "leader" and "searchByLeader" or "searchByActivity"))
         if not input.box:HasFocus() then input.box:SetText(current.keyword) end
         clear:SetShown(current.keyword ~= "" or input.box:GetText() ~= "")
+        lycheeToggle:SetActive(current.lycheeOnly == true)
         self:SyncScope(current)
         if drawer and drawer:IsOpen() then drawer:Sync(self.category, current, self.visible) end
     end
@@ -347,6 +558,7 @@ UI.Pages.find = function(host, container, ctx)
             self.category = category
             self.group:SetCategory(category)
             self:RefreshCategories()
+            self:SyncApplications()
         end
     end
 
@@ -362,8 +574,13 @@ UI.Pages.find = function(host, container, ctx)
 
     function page:UpdateStatus()
         local state, pending = self.group:GetSearchState()
+        local busy = state == "searching"
+        if ctx.Motion and ctx.Motion.Spin then
+            if busy then ctx.Motion:Spin(refresh.icon.texture or refresh.icon, 0.9)
+            else ctx.Motion:StopSpin(refresh.icon.texture or refresh.icon) end
+        end
         local message
-        if state == "searching" then message = UI:T("searching")
+        if busy then message = UI:T("searching")
         elseif state == "failed" or state == "throttled" then message = self.group:GetSearchError()
         elseif state == "idle" then message = UI:PageText("startSearch")
         elseif (self.visible or 0) == 0 then
@@ -377,32 +594,25 @@ UI.Pages.find = function(host, container, ctx)
     end
 
     function page:UpdateResults(changedKeys, full)
-        local snapshot = self.group:GetSnapshot()
-        local ids, rows = {}, {}
-        for index, result in ipairs(snapshot.rows) do ids[index], rows[result.id] = result.id, result end
-        changedKeys = changedKeys or snapshot.changedKeys
-        self.rows, self.visible, self.total = rows, #ids, snapshot.total
+        local view = self.group:GetResultsView()
+        local ids = self.ids
+        local countRows = #view.rows
+        for index = 1, countRows do ids[index] = view.rows[index].id end
+        for index = countRows + 1, #ids do ids[index] = nil end
+        changedKeys = changedKeys or view.changedKeys
+        self.rows, self.visible, self.total = view.byID, countRows, view.total
         if full then list:SetItems(ids, Render) else list:SetItems(ids, Render, changedKeys) end
         ctx:SetText(count, UI:PageText("resultCount", self.visible, self.total or 0))
         if drawer and drawer:IsOpen() then drawer:Sync(self.category, self.group:GetFilters(), self.visible) end
         self:UpdateStatus()
         if self.tooltipRow then
             local row = self.tooltipRow
-            if self.tooltipID ~= row.key or not rows[row.key] then self:HideTooltip()
+            if self.tooltipID ~= row.key or not view.byID[row.key] then self:HideTooltip()
             elseif full or changedKeys[row.key] then self:Tooltip(row, row.key) end
         end
     end
 
     function page:Whisper(result)
-        if A:GetSetting("confirmWhisper") == true then
-            local pending = self.pendingWhisper
-            if not (pending and pending.id == result.id and pending.guid == result.partyGUID) then
-                self.pendingWhisper = { id = result.id, guid = result.partyGUID }
-                UI:ShowNotice(UI:T("whisperConfirmAgain", result.leaderName or ""))
-                return
-            end
-            self.pendingWhisper = nil
-        end
         local ok, reason = self.group:WhisperResult(result.id, result.partyGUID, result.leaderName)
         if not ok and reason then UI:ShowNotice(reason) end
     end
@@ -416,7 +626,7 @@ UI.Pages.find = function(host, container, ctx)
         if host.overlays:HasModal() or ctx:IsMenuOpen() then return end
         local result = self.rows[id]
         if not result then return end
-        local detail = row.resultDetails or self.group:GetResultDetails(id)
+        local detail = self.group:GetResultDetails(id)
         if UI:ShowTooltip(row, result, { source = "search", details = detail }) then
             self.tooltipRow, self.tooltipID = row, id
         end
@@ -433,23 +643,44 @@ UI.Pages.find = function(host, container, ctx)
         self:HideTooltip()
         local identity = LeaderIdentity(result)
         local canNote = result.leaderKey and A:GetSetting("notesEnabled")
-        ctx:OpenMenu(row, {
-            { value = "whisper", label = UI:PageText("whisperLeader"), disabled = not (result.leaderName and result.partyGUID) },
-            { value = "edit", label = UI:T("edit") .. " · " .. UI:T("notes"), disabled = not canNote },
-            { value = "blocked", label = UI:PageText("block"), disabled = not canNote },
-            { value = "recommended", label = UI:PageText("recommend"), disabled = not canNote },
-            { value = "copy", label = UI:PageText("copyLeader"), disabled = not result.leaderName },
-        }, function(action)
-            if action == "whisper" then self:Whisper(result)
-            elseif action == "copy" then UI:OpenTransferModal({ title = UI:PageText("copyLeader"), text = result.leaderName })
-            elseif action == "edit" then UI:OpenNoteEditor(identity)
+        local app = self.group:GetApplicationForGUID(result.partyGUID)
+        local isApplied = app and (app.status == "applied" or app.status == "invited")
+        local menu = {}
+        if result.isLychee then
+            if isApplied then
+                menu[#menu + 1] = { value = "cancelApp", label = UI:T("cancelApplication") }
+            else
+                menu[#menu + 1] = { value = "apply", label = UI:T("apply") }
+            end
+        end
+        menu[#menu + 1] = { value = "whisper", label = UI:PageText("whisperLeader"), disabled = not (result.leaderName and result.partyGUID) }
+        menu[#menu + 1] = { value = "edit", label = UI:T("edit") .. " · " .. UI:T("notes"), disabled = not canNote }
+        menu[#menu + 1] = { value = "blocked", label = UI:PageText("block"), disabled = not canNote }
+        menu[#menu + 1] = { value = "recommended", label = UI:PageText("recommend"), disabled = not canNote }
+        menu[#menu + 1] = { value = "copy", label = UI:PageText("copyLeader"), disabled = not result.leaderName }
+
+        ctx:OpenMenu(row, menu, function(action)
+            if action == "apply" then
+                self:OpenApply(result)
+            elseif action == "cancelApp" then
+                local ok, err = self.group:CancelApplication(result.partyGUID)
+                if not ok and err then UI:ShowNotice(err) end
+                self:SyncApplications()
+                self:UpdateResults({ [result.id] = true })
+            elseif action == "whisper" then
+                self:Whisper(result)
+            elseif action == "copy" then
+                UI:OpenTransferModal({ title = UI:PageText("copyLeader"), text = result.leaderName })
+            elseif action == "edit" then
+                UI:OpenNoteEditor(identity)
             else
                 local savedNotes, unavailable = UI:GetNotes()
                 if not savedNotes then savedNotes, unavailable = A:EnsureModule("notes") end
                 if savedNotes then
                     local note, err = savedNotes:Save(identity, { rating = action })
                     if not note and err then UI:ShowNotice(err) end
-                elseif unavailable then UI:ShowNotice(unavailable)
+                elseif unavailable then
+                    UI:ShowNotice(unavailable)
                 end
             end
         end, { cursor = true })
@@ -461,42 +692,25 @@ UI.Pages.find = function(host, container, ctx)
         self.group = UI:GetGroup()
         self.category = tonumber(A.FindPreferences:InitialCategory())
         self:SetRailCollapsed(A.Appearance:GetRailCollapsed(), false)
-        self.decorators = A.Registry:GetPlayerDecorators()
         self.group:Attach(self, "search")
         self.group:SetCategory(self.category)
         self.group:Subscribe(function(event, changedKeys)
-            if event == "results" then self:UpdateResults(changedKeys)
-            elseif event == "search" then self:UpdateStatus()
+            if event == "results" then
+                self:UpdateResults(changedKeys)
+            elseif event == "search" then
+                self:UpdateStatus()
+            elseif event == "applications" then
+                self:SyncApplications()
+                self:UpdateResults(nil, true)
             elseif event == "activities" then
                 self.scopeCategory = nil
                 self:RefreshCategories()
                 self:SyncPreferences()
             end
         end, self)
-        E:On("notes:changed", function(keys)
-            local changed = {}
-            for key in pairs(keys) do
-                for id in pairs(self.group:GetIDsForNote(key)) do changed[id] = true end
-            end
-            for _, row in ipairs(list.rows) do
-                if row.key and row.resultDetails then
-                    for _, member in ipairs(row.resultDetails.members) do
-                        if keys[member.nameKey] then changed[row.key] = true; break end
-                    end
-                end
-            end
-            if next(changed) then
-                self:UpdateResults(changed)
-            end
-        end, self)
-        E:On(E.CONTRIBUTION_REGISTERED, function(kindName)
-            if kindName == "playerDecorator" then
-                self.decorators = A.Registry:GetPlayerDecorators()
-                self:UpdateResults(nil, true)
-            end
-        end, self)
         self:RefreshCategories()
         self:SyncPreferences()
+        self:SyncApplications()
         self:UpdateResults(nil, true)
     end
 
@@ -506,23 +720,25 @@ UI.Pages.find = function(host, container, ctx)
         E:OffOwner(self)
         self.group:Detach(self)
         ctx.Motion:FinishRect(rail)
+        if ctx.Motion and ctx.Motion.StopSpin then ctx.Motion:StopSpin(refresh.icon.texture or refresh.icon) end
         input.box:ClearFocus()
         if picker then picker:Close() end
         if drawer then drawer:Close() end
+        if applyDialog then applyDialog:Close() end
         self:HideTooltip()
         self.clickRow = nil
-        self.pendingWhisper = nil
         self.rows = {}
+        self.ids = {}
         list:Clear()
     end
 
     function page:LayoutColumns(width)
-        local contentWidth = math.max(1, width - (self.railWidth or 48) - 64)
-        if self.tableWidth == contentWidth then return end
-        self.tableWidth = contentWidth
-        header:Layout(contentWidth)
-        list:SetWidth(contentWidth + 14)
-        whisperHint:SetShown(contentWidth >= 730)
+        local mainWidth = math.max(1, width - (self.railWidth or 48) - 16)
+        local tableWidth = math.max(1, mainWidth - 48 - 14)
+        if self.tableWidth == tableWidth then return end
+        self.tableWidth = tableWidth
+        header:Layout(tableWidth)
+        list:SetWidth(tableWidth + 14)
     end
 
     function page:Reflow(width, height)
@@ -532,7 +748,7 @@ UI.Pages.find = function(host, container, ctx)
         self.width, self.height = width, height
         if heightChanged then
             self:SetRailCollapsed(self.collapsed, false)
-            list:SetViewport(math.max(1, height - 244))
+            list:SetViewport(math.max(1, height - 236))
         end
         self:LayoutColumns(width)
         if picker then picker:Reflow() end
@@ -545,8 +761,15 @@ UI.Pages.find = function(host, container, ctx)
             self.tableWidth = nil
             if self.width then self:LayoutColumns(self.width) end
         end
+        if changes["settings.autoAcceptInvite"] then
+            self:SyncApplications()
+        end
         if changes["settings.notesEnabled"] or changes["settings.noteMarks"] or changes["settings.relations"]
-            or changes["settings.memberIconShape"] or changes["settings.memberLeaderMark"] then
+            or changes["settings.memberIconShape"] or changes["settings.memberClassBorder"]
+            or changes["settings.memberLeaderMark"] or changes["settings.memberIconScale"] then
+            if self.width then
+                for _, row in ipairs(list.rows) do self:LayoutRow(row) end
+            end
             self:UpdateResults(nil, true)
         end
         if changes["settings.rememberFilters"] or changes["settings.defaultSort"]

@@ -5,7 +5,7 @@ description: "Model-check LycheeGroupForever's load-on-demand lifecycle, native 
 
 # Verify LycheeGroupForever state machines
 
-The models in `formal/` describe the Forever 16001 addon at commit `3ee7ad1d8bb8efdb1342ab02707dd3e6bebb3f55`. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all four.
+The models in `formal/` describe the Forever 16001 addon. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all five.
 
 ## Run
 
@@ -19,7 +19,7 @@ The runner checks each baseline with one TLC worker and uses temporary configs t
 
 ### Verified status
 
-All four baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 11,664 distinct states) and all 25/25 negative mutation controls trigger their named safety invariant (`exit 0`).
+All five baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 11,664 distinct states, `P2PApplyFsm` 234,048 distinct states) and all 31/31 negative mutation controls trigger their named safety invariant (`exit 0`).
 
 The initial check against `79a03e0` surfaced a real bug where `Search.lua:EndBrowse` left `retryAt` and `failures` set after leaving Browse or switching categories; `3ee7ad1` fixed `EndBrowse` to reset both fields, added a Lua 5.1 regression test in `tests/test_group_domain.lua`, and set `ResetBrowseBackoff = TRUE` in `formal/SearchListingFsm.cfg`. The `keep-backoff-on-exit` mutation continues to catch any regression of that reset.
 
@@ -57,6 +57,11 @@ The initial check against `79a03e0` surfaced a real bug where `Search.lua:EndBro
 - `SearchQueueBound` checks at most one addon-owned active request and one pending request. `BrowseExitDropsPending` checks empty search slots and an idle phase at the browse boundary. Controls bypass the active-request guard, accumulate pending requests, or omit clearing at exit.
 - `BrowseExitClearsBackoff` checks the retry gate and escalation count at the same boundary. `VoiceRolledBackOnRejection` checks the old provider after synchronous rejection. `ListingTimeoutCleared` checks that only a listing waiting for completion owns a timer. Controls omit the reset, restore, or timer cancellation respectively.
 - The bound is two categories, three search request identities, two reusable listing request identities, two voice providers, and the five throttling levels. Drain, delay, and timeout are event boundaries. Listing confirmation, failure, and timeout share `Finish`. Synchronous state changes during the native listing call are recorded before `Submit` decides whether to finish or arm the timer. Voice rollback assumes the native API accepts the restore write.
+
+### P2PApplyFsm
+
+- `addon/LycheeGroupForever_Group/Domain/ApplyProtocol.lua` and `addon/LycheeGroupForever_Group/Apply.lua` implement the three-way native beacon (`voiceMode = 2`, `newPlayerFriendly = true`, `generalPlaystyle = 4`) and fire-and-forget three-message P2P protocol (`APPLY`, `CANCEL`, `DECLINED` over `C_ChatInfo.SendAddonMessage("WHISPER")`, with native `PARTY_INVITE_REQUEST` for invite delivery and `isDelisted` / `ERR_CHAT_PLAYER_NOT_FOUND_S` for cleanup).
+- `AppSlotBound` checks active applications never exceed `MaxApps`. `LeaderZeroAckOnApply` checks incoming `APPLY` storms produce zero automatic outbound replies from the leader. `LeaderQueueRequiresActiveManagedListing` checks ending a listing or losing leader authority clears pending applicants. `BeaconExactMatch` checks partial beacons cannot enter P2P apply. `DeclineOnlyMatchingLeader` rejects spoofed decline senders. `ApplicantCapBound` enforces bounded leader applicant storage. Controls violate each rule individually.
 
 ## Update the verification
 

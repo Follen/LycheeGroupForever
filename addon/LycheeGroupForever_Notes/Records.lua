@@ -31,6 +31,10 @@ function Records.Find(name, surname)
     return store:Find(name, surname)
 end
 
+function Records.FindSummary(name, surname)
+    return store:FindSummary(name, surname)
+end
+
 function Records.FindByGUID(guid)
     return store:FindByGUID(guid)
 end

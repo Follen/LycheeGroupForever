@@ -10,17 +10,16 @@ for index, categoryID in ipairs(A.Platform.WorldData.CategoryOrder) do
 end
 
 local booleans = {
-    "onlySelectedDungeons", "tank", "healer", "dps", "friendsOnly", "guildOnly",
+    "onlySelectedDungeons", "lycheeOnly", "tank", "healer", "dps", "friendsOnly", "guildOnly",
     "hideBlocked", "recommendedOnly", "bloodlust", "sameClass", "sameSpec",
 }
 local choices = {
-    listingKind = { all = true, group = true, solo = true },
     rolesMode = { any = true, all = true },
     sort = { default = true, oldest = true, newest = true, level = true, activity = true, leader = true },
     searchMode = { activity = true, leader = true },
 }
 local defaults = {
-    minLevel = false, maxLevel = false, listingKind = "all", rolesMode = "any", sort = "default",
+    minLevel = false, maxLevel = false, rolesMode = "any", sort = "default",
     searchMode = "activity", selectedActivities = {}, selectedGroups = {},
 }
 for _, key in ipairs(booleans) do defaults[key] = false end

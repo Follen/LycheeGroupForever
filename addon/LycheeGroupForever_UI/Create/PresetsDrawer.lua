@@ -5,22 +5,24 @@ A.UI = UI
 
 function UI:NewPresetsDrawer(parent, ctx, getDraft, applyPreset, onToggle)
     local C = ctx.C
-    local drawer = { presets = {}, open = true }
+    local drawer = { presets = {}, open = false }
     local frame = CreateFrame("Frame", nil, parent)
-    frame:SetWidth(288)
+    frame:SetWidth(48)
     frame:SetPoint("TOPRIGHT")
     frame:SetPoint("BOTTOMRIGHT")
-    C.Panel(frame, "surface", 24)
+    C.Panel(frame, "surfaceLow", 24)
 
     local title = C.Text(frame, UI:PageText("presets"), "font24", "text")
     title:SetPoint("TOPLEFT", 20, -20)
+    title:Hide()
     local toggle = C.IconButton(frame, "chevron", 36, function() drawer:SetOpen(not drawer.open) end)
     toggle:SetPoint("TOPRIGHT", -6, -12)
-    toggle.icon.texture:SetRotation(math.pi)
+    toggle.icon.texture:SetRotation(0)
 
     local body = CreateFrame("Frame", nil, frame)
     body:SetPoint("TOPLEFT", 16, -67)
     body:SetPoint("BOTTOMRIGHT", -16, 16)
+    body:Hide()
     local name = C.Edit(body, 256, 40)
     name:SetPoint("BOTTOMLEFT", 0, 52)
     name:SetPlaceholder(UI:PageText("presetName"))

@@ -49,6 +49,14 @@ $mutations = [ordered]@{
         'skip-voice-rollback' = 'VoiceRolledBackOnRejection'
         'omit-listing-timer-cancel' = 'ListingTimeoutCleared'
     }
+    P2PApplyFsm = [ordered]@{
+        'skip-app-limit' = 'AppSlotBound'
+        'send-ack-on-apply' = 'LeaderZeroAckOnApply'
+        'keep-applicants-on-delist' = 'LeaderQueueRequiresActiveManagedListing'
+        'accept-partial-beacon' = 'BeaconExactMatch'
+        'ignore-decline-sender' = 'DeclineOnlyMatchingLeader'
+        'skip-applicant-cap' = 'ApplicantCapBound'
+    }
 }
 $knownFinding = 'BrowseExitClearsBackoff'
 

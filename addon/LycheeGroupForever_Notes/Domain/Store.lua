@@ -112,6 +112,14 @@ function Store:Find(name, surname)
     return Copy(self.records[key]), key
 end
 
+function Store:FindSummary(name, surname)
+    local key = self.identity.CanonicalKey(name, surname)
+    key = key and self.byName[key:lower()]
+    local record = key and self.records[key]
+    if not record then return nil, nil, key end
+    return record.rating, record.note:match("[^\r\n]+"), key
+end
+
 function Store:FindByGUID(guid)
     local key = type(guid) == "string" and self.byGUID[guid] or nil
     return Copy(self.records[key]), key
