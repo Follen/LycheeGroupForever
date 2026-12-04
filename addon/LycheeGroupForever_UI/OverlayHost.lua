@@ -1,0 +1,77 @@
+local A = _G.LycheeGroupForever
+local UI = A.UI
+local OverlayHost = {}
+OverlayHost.__index = OverlayHost
+UI.OverlayHost = OverlayHost
+
+function OverlayHost:New(parent, context)
+    return setmetatable({
+        parent = parent, context = context, RuntimeTheme = A.RuntimeTheme, entries = {}, serial = 0,
+    }, self)
+end
+
+function OverlayHost:Register(key, frame, options)
+    assert(not self.entries[key], "Overlay already registered: " .. key)
+    local entry = { frame = frame, options = options or {} }
+    self.entries[key] = entry
+    frame:HookScript("OnHide", function()
+        if not entry.order then return end
+        local reason = entry.reason
+        entry.order, entry.reason = nil, nil
+        if frame:IsShown() then frame:Hide() end
+        if entry.options.onClose then entry.options.onClose(reason) end
+    end)
+    return frame
+end
+
+function OverlayHost:Show(key)
+    local entry = assert(self.entries[key], "Unknown overlay: " .. key)
+    if not self.parent:IsShown() or self.context:IsHiding() then return false end
+    if entry.options.modal then
+        for other, candidate in pairs(self.entries) do
+            if other ~= key and candidate.options.modal then self:Close(other, "replace") end
+        end
+    end
+    self.serial = self.serial + 1
+    entry.order = self.serial
+    entry.frame:Show()
+    if entry.options.reflow then entry.options.reflow() end
+    return true
+end
+
+function OverlayHost:Close(key, reason)
+    local entry = self.entries[key]
+    if not entry or not entry.order then return false end
+    entry.reason = reason
+    entry.frame:Hide()
+    return true
+end
+
+function OverlayHost:CloseAll(reason)
+    for key in pairs(self.entries) do self:Close(key, reason) end
+end
+
+function OverlayHost:HasModal()
+    for _, entry in pairs(self.entries) do
+        if entry.order and entry.options.modal then return true end
+    end
+    return false
+end
+
+function OverlayHost:CloseTop(reason)
+    local key, highest, modal
+    for id, entry in pairs(self.entries) do
+        if entry.order and entry.options.escape then
+            if not highest or entry.options.modal and not modal or (entry.options.modal == modal and entry.order > highest) then
+                key, highest, modal = id, entry.order, entry.options.modal
+            end
+        end
+    end
+    return key and self:Close(key, reason) or false
+end
+
+function OverlayHost:Reflow()
+    for _, entry in pairs(self.entries) do
+        if entry.order and entry.options.reflow then entry.options.reflow() end
+    end
+end

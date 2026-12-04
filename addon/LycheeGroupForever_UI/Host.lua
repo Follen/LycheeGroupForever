@@ -1,0 +1,496 @@
+local A = _G.LycheeGroupForever
+local UI = A.UI
+local Registry, Loader, Events = A.Registry, A.Loader, A.Events
+local Appearance = A.Appearance
+local Resize = UI.Resize
+
+local navIcons = { find = "search", create = "plus", notes = "book", settings = "settings" }
+
+function UI:LoadWindowSize()
+    self.desiredWidth, self.desiredHeight = Appearance:GetWindowSize()
+end
+
+function UI:LayoutPage(force)
+    local page = self.current
+    if not page or not self.frame:IsShown() or self.hiding then return end
+    local theme = self.Theme
+    local width = math.max(1, self.frame:GetWidth() - 2 * theme.pageInset)
+    local height = math.max(1, self.frame:GetHeight() - theme.headerHeight - theme.pageInset)
+    if not force and page.width == width and page.height == height then return end
+    page.width, page.height = width, height
+    page.container:SetSize(width, height)
+    page.controller:Reflow(width, height)
+end
+
+function UI:ClampPosition()
+    local frame = self.frame
+    local left, top = frame:GetLeft(), frame:GetTop()
+    if not left or not top then return end
+    local screenWidth, screenHeight, ratio = Resize:GetScreenBounds(frame)
+    local parentLeft, parentBottom = (UIParent:GetLeft() or 0) * ratio, (UIParent:GetBottom() or 0) * ratio
+    left, top = left - parentLeft, top - parentBottom
+    local x = math.max(0, math.min(screenWidth - frame:GetWidth(), left))
+    local y = math.max(frame:GetHeight(), math.min(screenHeight, top))
+    if math.abs(x - left) < .5 and math.abs(y - top) < .5 then return end
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+    self:GetMotion():CapturePosition()
+end
+
+function UI:SetWindowSize(width, height)
+    if self.frame:GetWidth() == width and self.frame:GetHeight() == height then return false end
+    self.frame:SetSize(width, height)
+    return true
+end
+
+function UI:RefreshWindowSize()
+    if not self.frame then return end
+    if Resize.handle and Resize.handle.drag then return end
+    local width, height = Resize:Fit(self, self.desiredWidth, self.desiredHeight)
+    local changed = self:SetWindowSize(width, height)
+    if self:IsOpen() and not self:IsPresenceMoving() then self:ClampPosition() end
+    if not changed and self.overlays then self.overlays:Reflow() end
+end
+
+function UI:CloseMenu()
+    return self:GetContext():CloseMenu()
+end
+
+function UI:OpenMenu(anchor, items, onPick, options)
+    self:HideTooltip(true)
+    return self:GetContext():OpenMenu(anchor, items, onPick, options)
+end
+
+function UI:GetGroup()
+    return Registry:GetService("group")
+end
+
+function UI:GetNotes()
+    local notes = Registry:GetService("notes")
+    if notes then return notes end
+    return Loader:EnsureModule("notes")
+end
+
+local function CreateNav(host, parent, entry, primary)
+    local C, theme = host.C, host.Theme
+    local button = C.Button(parent, "", 40, function()
+        local page = entry.id
+        if page == "settings" and host.pageID == page then page = host.settingsReturnPage or A:GetDefaultPage() end
+        local ok, err = host:Open(page)
+        if not ok and err then host:ShowNotice(err) end
+    end, { variant = "text", selectionFill = false })
+    button:SetTextColors("muted", "text", "text")
+    button:SetHeight(primary and theme.headerHeight or 40)
+    local icon = entry.icon or navIcons[entry.id]
+    if icon then
+        button.icon = C.Glyph(button, icon, primary and 22 or 20)
+        button.icon:SetPoint("LEFT", 4, 0)
+    end
+    button.label:ClearAllPoints()
+    button.label:SetPoint("LEFT", icon and 34 or 4, 0)
+    if primary then
+        host:Element(button, "host.navigation.item", "host", {
+            root = button, label = button.label, icon = button.icon,
+        }, "host.navigation.item", entry.id)
+    end
+    return button
+end
+
+function UI:UpdateNavigation(animate)
+    local nav = self.navigation
+    local target = self.navItems[self.pageID]
+    for id, button in pairs(self.navItems) do
+        local active = id == self.pageID
+        button:SetActive(active)
+        if button.icon then button.icon:SetSelected(active, button:IsMouseOver()) end
+    end
+    local underline, motion = self.underline, self:GetMotion()
+    if not target or not target.primary then
+        motion:FinishRect(underline)
+        underline:Hide()
+        return
+    end
+    local theme = self.Theme
+    local duration = animate and underline:IsShown() and theme.windowNavMotionDuration or 0
+    underline:Show()
+    motion:Rect(underline, target.navX + (target.icon and 34 or 4),
+        -(nav:GetHeight() + target.label:GetHeight()) / 2 - 5, target.labelWidth, theme.hostUnderlineHeight, duration)
+end
+
+function UI:LayoutHeader()
+    local frame, nav = self.frame, self.navigation
+    if not nav or not self.primaryPages then return end
+    local theme = self.Theme
+    local width, gap = frame:GetWidth(), theme.navGap
+    local baseX = theme.pageInset + theme.sidebarWidth + theme.contentGap + theme.mainInset
+    local right = width - theme.pageInset - 40 - 8
+    local previous = self.closeButton
+    for index = #self.utilityPages, 1, -1 do
+        local button = self.utilityPages[index]
+        button:ClearAllPoints()
+        button:SetPoint("RIGHT", previous, "LEFT", -8, 0)
+        right, previous = right - button:GetWidth() - 8, button
+    end
+    local brandRight = theme.pageInset + 8 + theme.logoSize + 6 + self.brandWidth
+    local first = math.min(baseX, right - self.primaryWidth - math.max(0, #self.primaryPages - 1) * gap)
+    if first < brandRight + 12 then
+        gap = 8
+        first = math.min(baseX, right - self.primaryWidth - math.max(0, #self.primaryPages - 1) * gap)
+    end
+    local brandVisible = first >= brandRight + 8
+    self.brandTitle:SetShown(brandVisible)
+    first = math.max(brandVisible and brandRight + 8 or (theme.pageInset + theme.logoSize + 12), first)
+    nav:SetPoint("TOPLEFT", frame, "TOPLEFT", first, 0)
+    local x = 0
+    for _, button in ipairs(self.primaryPages) do
+        button.navX = x
+        button:SetPoint("TOPLEFT", nav, "TOPLEFT", x, 0)
+        x = x + button:GetWidth() + gap
+    end
+    nav:SetWidth(math.max(1, x - gap))
+    self:UpdateNavigation(false)
+end
+
+function UI:RefreshNavigation()
+    local ctx, theme = self:GetContext(), self.Theme
+    self.primaryPages, self.utilityPages, self.primaryWidth = {}, {}, 0
+    for _, kind in ipairs({ "primary", "utility" }) do
+        local primary = kind == "primary"
+        local entries = primary and self.primaryPages or self.utilityPages
+        for _, entry in ipairs(Registry:GetPages(kind)) do
+            if entry.kind == kind then
+                local button = self.navItems[entry.id]
+                if not button then
+                    button = CreateNav(self, primary and self.navigation or self.frame, entry, primary)
+                    self.navItems[entry.id] = button
+                end
+                ctx:SetText(button.label, self:T(entry.labelKey or entry.id))
+                button.labelWidth = math.ceil(button.label:GetStringWidth())
+                button:SetWidth(button.labelWidth + (button.icon and 38 or 8))
+                button.primary = primary
+                entries[#entries + 1] = button
+                if primary then self.primaryWidth = self.primaryWidth + button:GetWidth() end
+            end
+        end
+    end
+    local brand = ctx:Hex(theme.brand) .. self:T("brandName") .. "|r" .. self:T("brandSuffix")
+    ctx:SetText(self.brandTitle, brand)
+    self.brandWidth = math.ceil(self.brandTitle:GetStringWidth())
+    self:LayoutHeader()
+end
+
+local function ClosePage(host)
+    local page = host.current
+    if not page then return end
+    host.current = nil
+    page.controller:Leave()
+    host:GetMotion():FinishPlacement(page.container)
+    page.container:Hide()
+end
+
+function UI:FinishHide()
+    if not self.hiding and not self.current then return end
+    self.hiding = true
+    self.overlays:CloseAll("hide")
+    ClosePage(self)
+    self.Native:ReleaseComment("hide")
+    self.drag:Stop()
+    Resize:Stop(self, false)
+    self.brandMotion:Stop()
+    self:GetContext():Hide()
+    self:GetMotion():SetPresence(0)
+    self.blocker:Hide()
+    self.frame:UnregisterEvent("DISPLAY_SIZE_CHANGED")
+    if self.frame:IsShown() then self.frame:Hide() end
+    self.hiding = nil
+end
+
+function UI:HandleEscape()
+    if self.hiding then return end
+    if self.overlays:HasModal() and self.overlays:CloseTop("escape") then return end
+    local controller = self.current and self.current.controller
+    if controller and controller.CancelBindingCapture and controller:CancelBindingCapture() then return end
+    if self:GetContext():IsMenuOpen() then self:CloseMenu(); return end
+    if self.overlays:CloseTop("escape") then return end
+    if controller and controller.OnEscape and controller:OnEscape() then return end
+    self:Hide()
+end
+
+function UI:Build()
+    if self.frame then return end
+    self:LoadWindowSize()
+    local ctx = self:GetContext()
+    local C, theme = ctx.C, ctx.Theme
+    local frame = CreateFrame("Frame", nil, UIParent)
+    self.frame, self.navItems, self.controllers = frame, {}, {}
+    frame:Hide()
+    frame:SetFrameStrata("HIGH")
+    frame:SetScale(Appearance:GetUIScale())
+    frame:SetSize(Resize:Fit(self, self.desiredWidth, self.desiredHeight))
+    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    ctx:SetWindow(frame)
+    ctx.Motion:SetPresence(0)
+    local shadow = C.Shadow(frame, "windowRadius")
+    local panel = C.Panel(frame, "surface", "windowRadius")
+    self:Element(frame, "host.window", "host", { root = frame, surface = panel })
+    self.shadow = shadow
+    self.overlays = self.OverlayHost:New(frame, ctx)
+
+    local logo = CreateFrame("Button", nil, frame)
+    logo:SetSize(theme.logoSize, theme.logoSize)
+    logo:SetPoint("TOPLEFT", theme.pageInset + 8, -(theme.headerHeight - theme.logoSize) / 2)
+    local texture = C.Icon(logo, theme.logoSize)
+    texture:SetTexture(self.productMedia("lychee-logo.tga"))
+    texture:SetPoint("CENTER")
+    self.brandMotion = A:CreateBrandMotion(ctx, texture, logo, theme.logoSize)
+    logo:SetScript("OnEnter", function() self.brandMotion:Play() end)
+    self:Element(logo, "host.logoButton", "host")
+    self:Element(texture, "host.logo", "host")
+    local title = C.Text(frame, "", "font20", "text")
+    title:SetPoint("LEFT", logo, "RIGHT", 6, 0)
+    self.brandTitle = title
+    self:Element(title, "host.brandTitle", "host")
+
+    local close = C.IconButton(frame, "close", 40, function() self:Hide() end,
+        { hoverColor = "primaryContainer", pressedColor = "primaryContainer" })
+    close:SetPoint("TOPRIGHT", -theme.pageInset, -(theme.headerHeight - 40) / 2)
+    self.closeButton = close
+    self:Element(close, "host.closeButton", "host")
+
+    local nav = CreateFrame("Frame", nil, frame)
+    nav:SetHeight(theme.headerHeight)
+    local underline = nav:CreateTexture(nil, "OVERLAY")
+    underline:SetColorTexture(unpack(theme.accent))
+    underline:SetHeight(3)
+    underline:Hide()
+    self.navigation, self.underline = nav, underline
+    self:Element(nav, "host.navigation", "host")
+    self:Element(underline, "host.underline", "host")
+
+    local content = CreateFrame("Frame", nil, frame)
+    content:SetPoint("TOPLEFT", theme.pageInset, -theme.headerHeight)
+    content:SetPoint("BOTTOMRIGHT", -theme.pageInset, theme.pageInset)
+    self.content = content
+    self:Element(content, "host.content", "host")
+    self.drag = C.Draggable(frame, {
+        onStart = function()
+            if self.hiding or self.overlays:HasModal() or self:IsPresenceMoving() then return false end
+            Resize:Stop(self, true)
+            self:CloseMenu()
+            self:HideTooltip(true)
+        end,
+        onStop = function() self:ClampPosition() end,
+    })
+    self.drag:AddHandle(logo)
+    self.drag:AddHandle(content)
+    Resize:Create(self)
+    local blocker = CreateFrame("Button", nil, frame)
+    blocker:SetAllPoints(frame)
+    blocker:SetFrameStrata("DIALOG")
+    blocker:SetFrameLevel(frame:GetFrameLevel() + 100)
+    blocker:EnableMouse(true)
+    blocker:EnableMouseWheel(true)
+    blocker:SetScript("OnMouseWheel", function() end)
+    blocker:Hide()
+    self.blocker = blocker
+    self:Element(blocker, "host.blocker", "host")
+
+    frame:SetScript("OnSizeChanged", function()
+        if frame:IsShown() then
+            self:LayoutHeader()
+            self:LayoutPage()
+            self.overlays:Reflow()
+        else
+            self.headerDirty = true
+        end
+    end)
+    frame:SetScript("OnEvent", function()
+        Resize:Stop(self, false)
+        self:RefreshWindowSize()
+        self:LayoutPage()
+    end)
+    frame:SetScript("OnHide", function() self:FinishHide() end)
+    self:RefreshNavigation()
+    _G.LycheeGroupForeverEscapeHandler = {
+        IsShown = function() return frame:IsShown() end,
+        Hide = function() self:HandleEscape() end,
+    }
+    table.insert(UISpecialFrames, "LycheeGroupForeverEscapeHandler")
+end
+
+function UI:GetHost()
+    return self
+end
+
+function UI:IsOpen()
+    return self.frame ~= nil and self.frame:IsShown() and not self.hiding
+end
+
+function UI:Open(pageId, params)
+    pageId = pageId or A:GetDefaultPage()
+    local descriptor = Registry:GetPage(pageId)
+    if not descriptor then return false, A:T("unknownPage", pageId) end
+    local factory = self.Pages[pageId]
+    if type(factory) ~= "function" then return false, self:T("pageUnavailable", self:T(descriptor.labelKey or pageId)) end
+    if descriptor.module then
+        local modules, err = Loader:EnsureModules({ descriptor.module })
+        if not modules then return false, A:T("openFailed", err) end
+    end
+    self:Build()
+    local frame, ctx = self.frame, self:GetContext()
+    local shown, reopening = frame:IsShown(), self.hiding ~= nil
+    if not shown or reopening then
+        self.hiding = nil
+        self.blocker:Hide()
+        ctx:Resume()
+        frame:Show()
+        frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    end
+    if self.headerDirty then
+        self.headerDirty = nil
+        self:LayoutHeader()
+    end
+    local previous = self.current
+    local page = self.controllers[pageId]
+    if previous ~= page or not page then
+        Resize:Stop(self, true)
+        self:CloseMenu()
+        self.overlays:CloseAll("navigate")
+        ClosePage(self)
+        if pageId == "settings" and previous then self.settingsReturnPage = self.pageID end
+        if not page then
+            local container = CreateFrame("Frame", nil, self.content)
+            container:SetPoint("TOPLEFT")
+            container:SetSize(self.content:GetWidth(), self.content:GetHeight())
+            page = { container = container, controller = factory(self, container, ctx), order = descriptor.order or 0 }
+            self.controllers[pageId] = page
+        end
+        page.container:Show()
+        self.current, self.pageID = page, pageId
+        self:UpdateNavigation(previous ~= nil)
+    end
+    page.controller:Enter(params)
+    self:RefreshWindowSize()
+    self:LayoutPage(previous ~= page)
+    if previous ~= page then self:RevealPage(page.container, self.content, previous and previous.order, page.order) end
+    if not shown or reopening then
+        ctx.Motion:Presence(true, function() self:ClampPosition() end)
+        self.brandMotion:Play()
+    end
+    if A.Floating and A.Floating.Dismiss then A.Floating:Dismiss() end
+    return true
+end
+
+function UI:Hide()
+    local frame = self.frame
+    if not self:IsOpen() then return false end
+    self.drag:Stop()
+    Resize:Stop(self, true)
+    self.overlays:CloseAll("hide")
+    self:CloseMenu()
+    self:GetContext():ClearFocus()
+    self.Native:ClearFocus()
+    self.hiding = true
+    self.blocker:Show()
+    self:GetMotion():Presence(false, function() frame:Hide() end)
+    return true
+end
+
+function UI:Toggle(pageId, params)
+    if self:IsOpen() then return self:Hide() end
+    return self:Open(pageId, params)
+end
+
+function UI:RefreshCurrentPage()
+    local page = self.current
+    if not page or not self:IsOpen() then return false end
+    if page.controller.Refresh then page.controller:Refresh() else page.controller:Enter() end
+    self:LayoutPage(true)
+    return true
+end
+
+function UI:ShowTooltip(anchor, data, opts)
+    return self.Tooltip:Show(self, anchor, data, opts)
+end
+
+function UI:HideTooltip(immediate)
+    return self.Tooltip:Hide(immediate)
+end
+
+function UI:OpenTransferModal(opts)
+    return self.Transfer:Open(self, opts)
+end
+
+function UI:OpenNoteEditor(identity)
+    local clean = A.Platform.Compat.CleanValue
+    local data = type(clean(identity)) == "table" and identity
+    local key = A.Platform.Identity.CanonicalKey(data
+        and (clean(data.identity) or clean(data.nameKey) or clean(data.key) or clean(data.name) or data)
+        or identity)
+    if not key then return false, self:T("badIdentity") end
+    return self:Open("notes", {
+        playerKey = key, mode = "edit",
+        guid = data and clean(data.guid), classFile = data and (clean(data.classFile) or clean(data.class)),
+        specID = data and clean(data.specID), unit = data and clean(data.unit),
+    })
+end
+
+function UI:ShowNotice(message, duration)
+    if not self:IsOpen() or type(message) ~= "string" or message == "" then return false end
+    if not self.notice then
+        local notice = self.C.Notice(self.frame, 440, function() self.overlays:Close("notice", "dismissed") end)
+        notice:SetPoint("BOTTOM", self.frame, "BOTTOM", 0, 24)
+        notice:SetFrameStrata("DIALOG")
+        self.overlays:Register("notice", notice, {
+            reflow = function()
+                notice:SetWidth(math.min(440, self.frame:GetWidth() - 48))
+                notice:SetMessage(self.noticeMessage)
+            end,
+            onClose = function()
+                if self.noticeTimer then self.noticeTimer:Cancel(); self.noticeTimer = nil end
+                self.noticeMessage = nil
+            end,
+        })
+        self.notice = notice
+    end
+    if self.noticeTimer then self.noticeTimer:Cancel() end
+    self.noticeMessage = message
+    self.overlays:Show("notice")
+    self.noticeTimer = C_Timer.NewTimer(duration or 3, function() self.overlays:Close("notice", "timeout") end)
+    return true
+end
+
+function UI:ApplyFont(path, scale)
+    if not self.context or not self.context:SetFont(path, scale) then return end
+    self.Native:SyncFont()
+    if not self.frame then return end
+    Resize:Stop(self, false)
+    self:RefreshNavigation()
+    self:RefreshWindowSize()
+    self:LayoutPage(true)
+end
+
+local function OnConfigurationChanged(changes)
+    if not UI.frame then return end
+    if changes["settings.language"] then
+        UI:ApplyFont(A.Fonts:GetPath(), A.Fonts:GetScale())
+        UI:RefreshNavigation()
+    end
+    if changes["settings.reduceMotion"] and A:GetSetting("reduceMotion") then
+        local motion = UI:GetMotion()
+        motion:StopAll()
+        if UI.frame:IsShown() then motion:SetPresence(UI.hiding and 0 or 1) end
+        if UI.hiding then UI.frame:Hide() end
+    end
+    local page = UI.current
+    if page and UI:IsOpen() and page.controller.OnPreferencesChanged then
+        page.controller:OnPreferencesChanged(changes)
+    end
+end
+
+Events:On(Events.CONFIGURATION_CHANGED, OnConfigurationChanged, UI)
+Events:On(Events.CONTRIBUTION_REGISTERED, function(kind)
+    if kind == "page" and UI.frame then UI:RefreshNavigation() end
+end, UI)
+assert(Registry:RegisterService("ui", UI))
+assert(Loader:MarkReady("ui", UI))

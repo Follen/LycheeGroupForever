@@ -1,0 +1,138 @@
+local A = _G.LycheeGroupForever
+local UI = A.UI
+local clean = A.Platform.Compat.CleanValue
+local Cmp = UI.Components
+local Members = {}
+UI.Members = Members
+
+local roles = { "TANK", "HEALER", "DAMAGER" }
+local rank = { TANK = 1, HEALER = 2, DAMAGER = 3 }
+local capacity = { 1, 1, 3 }
+local anonymous = { TANK = { role = "TANK" }, HEALER = { role = "HEALER" }, DAMAGER = { role = "DAMAGER" } }
+local none = {}
+
+function Members:Identity(member)
+    return A.Platform.Identity.CanonicalKey(member.identity or member.nameKey or member.name)
+end
+
+function UI:MemberCounts(members)
+    local counts = { TANK = 0, HEALER = 0, DAMAGER = 0 }
+    for _, member in ipairs(members or none) do
+        local role = Cmp.GetRole(member)
+        if role then counts[role] = counts[role] + 1 end
+    end
+    return counts
+end
+
+local function SetSlot(slot, member, role, size, badgeSize, leaderKey)
+    local occupied = member ~= nil
+    if slot.occupied ~= occupied then
+        slot.occupied = occupied
+        slot.role:ClearAllPoints()
+        if occupied then
+            slot.role:SetSize(badgeSize, badgeSize)
+            slot.role:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", 1, -1)
+        else
+            slot.role:SetSize(size, size)
+            slot.role:SetPoint("CENTER", slot.icon, "CENTER", 0, 0)
+        end
+        slot.role:SetDesaturated(not occupied)
+        slot.role:SetAlpha(occupied and 1 or .34)
+    end
+    if occupied then UI:SetMemberIcon(slot.icon, member) end
+    slot.icon:SetShown(occupied)
+    local showRole = role and UI:SetRoleIcon(slot.role, role)
+    slot.role:SetShown(showRole == true)
+    local leader = occupied and A:GetSetting("memberLeaderMark")
+        and (member.isLeader == true or leaderKey and leaderKey == member.nameKey)
+    slot.leader:SetShown(leader == true)
+end
+
+function Members:CreateRoster(parent, size, gap)
+    local context = UI:GetContext()
+    local C, theme = context.C, context.Theme
+    size = context:ResolveValue(size or "rosterSize")
+    gap = context:ResolveValue(gap or "rosterGap")
+    local badgeSize = math.max(theme.rosterRoleSize, size * 5 / 9)
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetSize(size * 5 + gap * 4, size + 1)
+    frame.slots, frame.counts, frame.elementSlots = {}, {}, { root = frame }
+    local slots, counts = frame.slots, frame.counts
+    for index = 1, 5 do
+        local icon = C.GameIcon(frame, size)
+        icon:SetPoint("TOPLEFT", (index - 1) * (size + gap), 0)
+        local role = C.Icon(frame, badgeSize)
+        role:SetDrawLayer("OVERLAY", 2)
+        local leader = C.Icon(frame, 10)
+        leader:SetPoint("TOPLEFT", icon, "TOPLEFT", -1, 1)
+        leader:SetDrawLayer("OVERLAY", 1)
+        leader:SetTexture(UI.productMedia("leader.tga"))
+        slots[index] = { icon = icon, role = role, leader = leader }
+        frame.elementSlots["member:" .. index], frame.elementSlots["memberRole:" .. index] = icon, role
+    end
+    for index, role in ipairs(roles) do
+        local icon = C.Icon(frame, theme.rosterCountIconSize)
+        icon:SetPoint("LEFT", (index - 1) * theme.rosterCountStride, 0)
+        UI:SetRoleIcon(icon, role)
+        local label = C.Text(frame, "", "font14", "text")
+        label:SetPoint("LEFT", icon, "RIGHT", theme.rosterCountGap, 0)
+        counts[index] = { icon = icon, text = label, role = role }
+        frame.elementSlots["countIcon:" .. role], frame.elementSlots["countText:" .. role] = icon, label
+    end
+
+    function frame:Update(members, roleCounts, maximum, _, leaderKey)
+        members = members or none
+        maximum = clean(maximum) or 5
+        local party = maximum <= 5 and #members <= 5
+        for _, item in ipairs(counts) do
+            item.icon:SetShown(not party)
+            item.text:SetShown(not party)
+        end
+        if not party then
+            roleCounts = roleCounts or (#members > 0 and UI:MemberCounts(members))
+            for _, item in ipairs(counts) do
+                context:SetText(item.text, roleCounts and clean(roleCounts[item.role]) or "—")
+            end
+            for _, slot in ipairs(slots) do
+                slot.icon:Hide()
+                slot.role:Hide()
+                slot.leader:Hide()
+            end
+            return
+        end
+        local used, present = 0, self.present or {}
+        self.present = present
+        for bucket = 1, 4 do
+            local count, role = 0, roles[bucket]
+            for _, member in ipairs(members) do
+                if (rank[Cmp.GetRole(member)] or 4) == bucket then
+                    count, used = count + 1, used + 1
+                    SetSlot(slots[used], member, role, size, badgeSize, leaderKey)
+                end
+            end
+            present[bucket] = count
+        end
+        if #members == 0 and roleCounts then
+            for index, role in ipairs(roles) do
+                local count = math.min(5 - used, tonumber(clean(roleCounts[role])) or 0)
+                for _ = 1, count do
+                    used = used + 1
+                    SetSlot(slots[used], anonymous[role], role, size, badgeSize, leaderKey)
+                end
+                present[index] = count
+            end
+        end
+        for index, role in ipairs(roles) do
+            for _ = 1, math.min(5 - used, math.max(0, capacity[index] - present[index])) do
+                used = used + 1
+                SetSlot(slots[used], nil, role, size, badgeSize)
+            end
+        end
+    end
+    frame:Update()
+    return frame
+end
+
+function UI:CreateRoster(...)
+    return Members:CreateRoster(...)
+end
