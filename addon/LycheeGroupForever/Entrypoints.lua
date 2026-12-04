@@ -147,7 +147,7 @@ R:RegisterWakeEvent("notes-invite", {
     module = "notes",
     when = function()
         return A:GetSetting("notesEnabled") == true and A:GetSetting("notesHasRecords") == true
-            and A:GetSetting("notesRemindOnInvite") == true
+            and A:GetSetting("reminders") ~= "off" and A:GetSetting("notesRemindOnInvite") ~= false
     end,
     handler = function(module, ...)
         if module and module.OnPartyInviteRequest then module:OnPartyInviteRequest(...) end
@@ -158,7 +158,7 @@ R:RegisterWakeEvent("notes-party", {
     module = "notes",
     when = function()
         return A:GetSetting("notesEnabled") == true and A:GetSetting("notesHasRecords") == true
-            and A:GetSetting("notesRemindOnParty") == true
+            and A:GetSetting("reminders") ~= "off" and A:GetSetting("notesRemindOnParty") ~= false
     end,
 })
 R:RegisterWakeEvent("group-active-listing", {
@@ -175,6 +175,16 @@ R:RegisterSlashCommand("list", PageCommand("create"))
 R:RegisterSlashCommand("create", PageCommand("create"))
 R:RegisterSlashCommand("notes", PageCommand("notes"))
 R:RegisterSlashCommand("settings", PageCommand("settings"))
+R:RegisterSlashCommand("guide", {
+    run = function()
+        local guide, reason = Loader:EnsureModule("guide")
+        if guide and guide.Start then
+            guide:Start()
+        elseif not guide then
+            A:Print(A:T("loadFailed", reason))
+        end
+    end,
+})
 
 SLASH_LYCHEEGROUPFOREVER1 = "/lgf"
 SLASH_LYCHEEGROUPFOREVER2 = "/lg"

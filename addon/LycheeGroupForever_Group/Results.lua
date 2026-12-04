@@ -189,7 +189,7 @@ local function NotesService()
     return A.Registry:GetService("notes")
 end
 
-local function Rebuild()
+local function Rebuild(forcedChanged)
     local decorated = {}
     local needParty = filters.bloodlust or filters.sameClass or filters.sameSpec
     local needRoles = filters.tank or filters.healer or filters.dps
@@ -224,6 +224,11 @@ local function Rebuild()
     visibleByID = {}
     for _, row in ipairs(visible) do visibleByID[row.id] = row end
     changed = F.ChangedKeys(before, visible)
+    if forcedChanged then
+        for id in pairs(forcedChanged) do
+            if visibleByID[id] then changed[id] = true end
+        end
+    end
     G:Notify("results", F.Copy(changed))
 end
 
@@ -291,7 +296,7 @@ function R:Flush()
     else
         for id in pairs(pending) do Store(id, Capture(id)) end
     end
-    if refresh or redraw or next(pending) then Rebuild() end
+    if refresh or redraw or next(pending) then Rebuild(pending) end
 end
 
 function R:GetResults() return F.Copy(visible) end

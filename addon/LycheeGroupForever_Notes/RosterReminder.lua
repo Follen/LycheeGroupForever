@@ -20,7 +20,7 @@ end
 
 local function OnRosterChanged(members, authority)
     local current = {}
-    if authority.isGrouped then
+    if authority.isGrouped and A:GetSetting("notesRemindOnParty") ~= false then
         for _, member in ipairs(members) do
             if not member.isSelf then
                 local record = Records.FindByGUID(member.guid) or Records.Find(member.nameKey or member.identity)
@@ -46,7 +46,7 @@ local function FindInviter(displayName, guid)
 end
 
 function Reminder.OnPartyInviteRequest(displayName, _, _, _, _, _, _, inviterGUID)
-    if not subscription then return end
+    if not subscription or A:GetSetting("notesRemindOnInvite") == false then return end
     local record = FindInviter(displayName, inviterGUID)
     if record and not inviteNotified[record.key] and Show(record, "inviteReceived") then
         inviteNotified[record.key] = true
@@ -56,6 +56,7 @@ end
 function Reminder.Sync()
     local enabled = A:GetSetting("notesEnabled") and A:GetSetting("notesHasRecords")
         and A:GetSetting("reminders") ~= "off"
+        and (A:GetSetting("notesRemindOnInvite") ~= false or A:GetSetting("notesRemindOnParty") ~= false)
     if enabled then
         if not subscription then
             if not frame then
