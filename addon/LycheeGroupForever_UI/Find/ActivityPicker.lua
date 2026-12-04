@@ -119,7 +119,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
 
     local function LayoutRow(row)
         local left = (row.indent or 12) + 32
-        local right = picker.multi and 94 or 58
+        local right = picker.hasExpandable and (picker.multi and 118 or 84) or (picker.multi and 94 or 58)
         row.title:SetPoint("LEFT", left, 0)
         row.title:SetWidth(math.max(1, row:GetWidth() - left - right))
     end
@@ -131,8 +131,8 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
                 picker.expanded[row.key] = not picker.expanded[row.key]
                 picker:Refresh()
             end
-        end, { variant = "text", selectionFill = false })
-        row.toggle:SetPoint("LEFT", 4, 0)
+        end, { variant = "text", selectionFill = false, iconSize = 12 })
+        row.toggle:SetPoint("RIGHT", -4, 0)
         row.art = C.GameIcon(row, 24)
         row.art:SetPoint("LEFT", 12, 0)
         row.levelText = C.Text(row, "", "font12", "muted")
@@ -159,9 +159,14 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         UI:SetActivityIcon(row.art, option.sampleActivity)
         ctx:SetText(row.title, option.name)
         ctx:SetText(row.levelText, option.levelText or "")
+        local checkRight = picker.hasExpandable and -30 or -6
+        row.check:ClearAllPoints()
+        row.check:SetPoint("RIGHT", row, "RIGHT", checkRight, 0)
         row.levelText:ClearAllPoints()
         if picker.multi then
             row.levelText:SetPoint("RIGHT", row.check, "LEFT", -6, 0)
+        elseif picker.hasExpandable then
+            row.levelText:SetPoint("RIGHT", row.toggle, "LEFT", -6, 0)
         else
             row.levelText:SetPoint("RIGHT", row, "RIGHT", -10, 0)
         end
@@ -175,8 +180,11 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
 
     function picker:Refresh()
         local ids, options = {}, {}
+        local flattenSingle = #self.catalog == 1 and self.catalog[1].children ~= nil
+        self.hasExpandable = false
         local function Add(key, name, variants, children, groupKey, indent)
             local sample = variants and variants[1]
+            if children ~= nil then self.hasExpandable = true end
             ids[#ids + 1] = key
             options[key] = {
                 name = name, variants = variants, children = children, groupKey = groupKey, indent = indent,
@@ -185,27 +193,35 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         end
         for _, group in ipairs(self.catalog) do
             local children = group.children
-            if self.multi then
-                Add(group.key, group.name, group.variants, children, group.key, children and 32 or 10)
+            if flattenSingle then
+                for _, area in ipairs(children) do
+                    if self.multi then
+                        Add(-area.activity.id, area.name, area.variants, nil, area.key, 12)
+                    else
+                        Add(-area.activity.id, area.name, { area.activity }, nil, nil, 12)
+                    end
+                end
+            elseif self.multi then
+                Add(group.key, group.name, group.variants, children, group.key, 12)
                 if children and self.expanded[group.key] then
                     for _, area in ipairs(children) do
-                        Add(-area.activity.id, area.name, area.variants, nil, area.key, 36)
+                        Add(-area.activity.id, area.name, area.variants, nil, area.key, 28)
                     end
                 end
             elseif children then
-                Add(group.key, group.name, group.variants, children, nil, 32)
+                Add(group.key, group.name, group.variants, children, nil, 12)
                 if self.expanded[group.key] then
                     for _, area in ipairs(children) do
-                        Add(-area.activity.id, area.name, { area.activity }, nil, nil, 36)
+                        Add(-area.activity.id, area.name, { area.activity }, nil, nil, 28)
                     end
                 end
             else
                 if #group.variants > 1 then
-                    Add(-group.key, group.name, group.variants, group.variants, nil, 32)
+                    Add(-group.key, group.name, group.variants, group.variants, nil, 12)
                 end
                 if #group.variants == 1 or self.expanded[-group.key] then
                     for _, activity in ipairs(group.variants) do
-                        Add(activity.id, activity.name or group.name, { activity }, nil, nil, #group.variants == 1 and 10 or 36)
+                        Add(activity.id, activity.name or group.name, { activity }, nil, nil, #group.variants == 1 and 12 or 28)
                     end
                 end
             end
@@ -340,7 +356,21 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
             for index, entry in ipairs(categories) do
                 local button = categoryButtons[index]
                 if not button then
-                    button = C.Navigation(body, "", 176, function(control) self:SetCategory(control.category) end)
+                    button = C.Navigation(body, "", 176, function(control)
+                        local catID = control.category
+                        local group = UI:GetGroup()
+                        local catInfo = group:GetCategory(catID)
+                        local acts = group:GetActivities(catID)
+                        if catID == 120 or (catInfo and catInfo.autoChooseActivity) or #acts == 1 then
+                            self:SetCategory(catID)
+                            if acts[1] then
+                                self.activities, self.groups = { [acts[1].id] = true }, {}
+                                self:Commit()
+                            end
+                            return
+                        end
+                        self:SetCategory(catID)
+                    end)
                     button:SetPoint("TOPLEFT", 0, -(index - 1) * 48)
                     categoryButtons[index] = button
                 end

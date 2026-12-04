@@ -101,13 +101,14 @@ end
 local function SortValue(row, order)
     if order == "activity" then return row.activityName and row.activityName:lower() end
     if order == "leader" then return row.leaderName and row.leaderName:lower() end
+    if order == "members" then return row.numMembers end
     if order == "level" then return row.leaderLevel end
     return row.age
 end
 
 function F.Select(rows, filters, player)
     local selected, values = {}, {}
-    local keyword, order = filters.keyword:lower(), filters.sort
+    local keyword, order, desc = filters.keyword:lower(), filters.sort, filters.sortDescending == true
     for _, row in pairs(rows) do
         if Matches(row, filters, player, keyword) then
             selected[#selected + 1] = row
@@ -126,7 +127,10 @@ function F.Select(rows, filters, player)
         if a ~= b then
             if a == nil then return false end
             if b == nil then return true end
-            if order == "oldest" or order == "level" then return a > b end
+            if order == "oldest" then return a > b end
+            if order == "newest" or order == "default" then return a < b end
+            if order == "level" and not desc then return a > b end
+            if desc then return a > b end
             return a < b
         end
         return left.id < right.id

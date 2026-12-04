@@ -13,7 +13,7 @@ local definition={
   window={width=1080,height=740},floating={position=false},find={railCollapsed=true},
   tables={
    findResults={order={"title","activities","leader","members","level","age"},widths={
-    title=.32,activities=.14,leader=.16,members=.17,level=.07,age=.14,
+    title=.28,activities=.24,leader=.15,members=.15,level=.06,age=.12,
    },sortKey="age",descending=false},
    notesRecords={widths={player=.67164179104477617,timestamp=.32835820895522388},sortKey="timestamp",descending=true},
    blockedLeaders={widths={},sortKey=false,descending=false},

@@ -8,13 +8,15 @@ local P = A.Presentation
 local E = A.Events
 local Compat = A.Platform.Compat
 local columns = {
-    { key = "title", labelKey = "groupTitle", width = 320, min = 160 },
-    { key = "activities", labelKey = "activity", width = 128, min = 88 },
-    { key = "leader", width = 156, min = 110 },
-    { key = "members", width = 148, min = 128, align = "CENTER" },
-    { key = "level", width = 56, min = 44, align = "CENTER" },
-    { key = "age", width = 88, min = 72, align = "RIGHT" },
+    { key = "title", labelKey = "groupTitle", width = 290, min = 140 },
+    { key = "activities", labelKey = "activity", width = 240, min = 132, sortable = true },
+    { key = "leader", width = 150, min = 108, sortable = true },
+    { key = "members", width = 146, min = 124, align = "CENTER", sortable = true },
+    { key = "level", width = 52, min = 44, align = "CENTER", sortable = true },
+    { key = "age", width = 88, min = 72, align = "RIGHT", sortable = true },
 }
+local colToSort = { activities = "activity", leader = "leader", members = "members", level = "level", age = "newest" }
+local sortToCol = { activity = "activities", leader = "leader", members = "members", level = "level", newest = "age", oldest = "age" }
 local relationColors = {
     blocked = { 1, 105 / 255, 112 / 255, 1 },
     bnet = { 104 / 255, 183 / 255, 1, 1 },
@@ -229,7 +231,7 @@ UI.Pages.find = function(host, container, ctx)
     filterChevron:SetPoint("RIGHT", filters, "RIGHT", -10, 0)
     filters:SetPoint("RIGHT", input, "RIGHT", -8, 0)
 
-    local mode = C.Button(input, UI:T("activity"), 64, function()
+    local mode = C.Button(input, UI:T("searchModeTitle"), 64, function()
         local current = page.group:GetFilters()
         page:Apply({ searchMode = current.searchMode == "leader" and "activity" or "leader" })
     end, { variant = "text", selectionFill = false, height = 32 })
@@ -244,7 +246,8 @@ UI.Pages.find = function(host, container, ctx)
 
     input.box:ClearAllPoints()
     input.box:SetPoint("TOPLEFT", input, "TOPLEFT", 42, -4)
-    input.box:SetPoint("BOTTOMRIGHT", clear, "BOTTOMLEFT", -4, 4)
+    input.box:SetPoint("BOTTOMLEFT", input, "BOTTOMLEFT", 42, 4)
+    input.box:SetPoint("RIGHT", clear, "LEFT", -4, 0)
     input.box:HookScript("OnSizeChanged", function(box, width)
         if input.placeholder then input.placeholder:SetWidth(math.max(1, width)) end
     end)
@@ -295,12 +298,20 @@ UI.Pages.find = function(host, container, ctx)
     local definitions = {}
     for index, entry in ipairs(columns) do
         definitions[index] = {
-            key = entry.key, label = UI:T(entry.labelKey or entry.key), width = entry.width, min = entry.min, align = entry.align,
+            key = entry.key, label = UI:T(entry.labelKey or entry.key), width = entry.width, min = entry.min,
+            align = entry.align, sortable = entry.sortable,
         }
     end
     local list
     local header = C.TableHeader(main, definitions, {
         onPreferenceChanged = function(control, changes) A.Appearance:SaveTableState(control, changes) end,
+        onSort = function(key, descending)
+            if key == "age" then
+                page:Apply({ sort = descending and "oldest" or "newest", sortDescending = descending })
+            elseif colToSort[key] then
+                page:Apply({ sort = colToSort[key], sortDescending = descending })
+            end
+        end,
         onLayout = function()
             if list then
                 for _, row in ipairs(list.rows) do page:LayoutRow(row) end
@@ -320,38 +331,118 @@ UI.Pages.find = function(host, container, ctx)
         { variant = "primary", height = 40 })
     search:SetPoint("TOP", empty, "BOTTOM", 0, -24)
 
-    local function RenderActivityIcons(row, result)
-        local cell = header.columns.activities
-        local width = cell and cell.width or 128
-        local maxSlots = math.max(1, math.min(4, math.floor((width - 8) / 26)))
-        local arts = result.activityArts
-        local total = arts and #arts or 0
-        if total == 0 then
-            UI:SetActivityIcon(row.activityIcons[1], result)
-            row.activityIcons[1]:Show()
-            for index = 2, 4 do row.activityIcons[index]:Hide() end
-            row.activityMore:Hide()
-            return
-        end
-        local overflow = total > maxSlots
-        local shown = overflow and math.max(1, maxSlots - 1) or math.min(total, maxSlots)
-        for index = 1, 4 do
-            local icon = row.activityIcons[index]
-            if index <= shown then
-                UI:SetActivityIcon(icon, arts[index])
-                icon:Show()
-            else
-                icon:Hide()
+    local actOrdered, actMatched, actOthers, actSeen = {}, {}, {}, {}
+
+    local function CollectRowActivities(result, filters)
+        wipe(actOrdered)
+        wipe(actMatched)
+        wipe(actOthers)
+        wipe(actSeen)
+        local hasFilter = filters and (next(filters.selectedActivities) ~= nil or next(filters.selectedGroups) ~= nil)
+        local F = page.group and page.group.FilterSort
+        for _, item in ipairs(result.activities or {}) do
+            local label = item.shortName or item.name or ""
+            if label ~= "" and not actSeen[label] then
+                actSeen[label] = true
+                if hasFilter and F and F.ActivitySelected(item, filters) then
+                    actMatched[#actMatched + 1] = item
+                else
+                    actOthers[#actOthers + 1] = item
+                end
             end
         end
-        if overflow then
-            local baseX = (cell and cell.x or 0) + 6 + shown * 26
-            row.activityMore:ClearAllPoints()
-            row.activityMore:SetPoint("LEFT", row, "LEFT", baseX, 0)
-            ctx:SetText(row.activityMore, "+" .. (total - shown))
-            row.activityMore:Show()
+        for index = 1, #actMatched do actOrdered[#actOrdered + 1] = actMatched[index] end
+        for index = 1, #actOthers do actOrdered[#actOrdered + 1] = actOthers[index] end
+        return actOrdered, #actMatched, #actOrdered
+    end
+
+    local function RenderActivityCell(row, result)
+        local cell = header.columns.activities
+        local baseX = (cell and cell.x or 0) + 6
+        local colWidth = math.max(60, (cell and cell.width or 240) - 12)
+        local filters = page.group and page.group:GetFilters()
+        local ordered, matchedCount, total = CollectRowActivities(result, filters)
+        local p1, p2, more = row.actPairs[1], row.actPairs[2], row.activityMore
+        if total == 0 then
+            UI:SetActivityIcon(p1.icon, result)
+            p1.icon:ClearAllPoints()
+            p1.icon:SetPoint("LEFT", row, "LEFT", baseX, 0)
+            p1.icon:Show()
+            ctx:SetText(p1.label, result.activityName ~= "" and result.activityName or UI:T("unknown"))
+            p1.label:ClearAllPoints()
+            p1.label:SetPoint("LEFT", p1.icon, "RIGHT", 6, 0)
+            p1.label:SetWidth(math.max(1, colWidth - 26))
+            p1.label:Show()
+            p2.icon:Hide()
+            p2.label:Hide()
+            more:Hide()
+            return
+        end
+
+        local wantSecond = total >= 2 and (matchedCount >= 2 or matchedCount == 0)
+        local name1 = ordered[1].shortName or ordered[1].name or ""
+        ctx:SetText(p1.label, name1)
+        p1.label:SetWidth(0)
+        local w1 = math.ceil(p1.label:GetStringWidth())
+
+        local showSecond = false
+        local w2 = 0
+        if wantSecond then
+            local name2 = ordered[2].shortName or ordered[2].name or ""
+            ctx:SetText(p2.label, name2)
+            p2.label:SetWidth(0)
+            w2 = math.ceil(p2.label:GetStringWidth())
+            local extra2 = total > 2 and 28 or 0
+            if 22 + 5 + w1 + 10 + 22 + 5 + w2 + extra2 <= colWidth then
+                showSecond = true
+            end
+        end
+
+        local shown = showSecond and 2 or 1
+        local remain = total - shown
+        local moreReserve = remain > 0 and 28 or 0
+
+        UI:SetActivityIcon(p1.icon, ordered[1])
+        p1.icon:ClearAllPoints()
+        p1.icon:SetPoint("LEFT", row, "LEFT", baseX, 0)
+        p1.icon:Show()
+        p1.label:ClearAllPoints()
+        p1.label:SetPoint("LEFT", p1.icon, "RIGHT", 5, 0)
+        if showSecond then
+            p1.label:SetWidth(w1 + 2)
+            p1.label:Show()
+            local x2 = baseX + 22 + 5 + w1 + 10
+            UI:SetActivityIcon(p2.icon, ordered[2])
+            p2.icon:ClearAllPoints()
+            p2.icon:SetPoint("LEFT", row, "LEFT", x2, 0)
+            p2.icon:Show()
+            p2.label:ClearAllPoints()
+            p2.label:SetPoint("LEFT", p2.icon, "RIGHT", 5, 0)
+            p2.label:SetWidth(w2 + 2)
+            p2.label:Show()
+            if remain > 0 then
+                more:ClearAllPoints()
+                more:SetPoint("LEFT", row, "LEFT", x2 + 22 + 5 + w2 + 6, 0)
+                ctx:SetText(more, "+" .. remain)
+                more:Show()
+            else
+                more:Hide()
+            end
         else
-            row.activityMore:Hide()
+            local maxW1 = math.max(1, colWidth - 27 - moreReserve)
+            local usedW1 = math.min(w1 + 2, maxW1)
+            p1.label:SetWidth(usedW1)
+            p1.label:Show()
+            p2.icon:Hide()
+            p2.label:Hide()
+            if remain > 0 then
+                more:ClearAllPoints()
+                more:SetPoint("LEFT", row, "LEFT", baseX + 22 + 5 + usedW1 + 4, 0)
+                ctx:SetText(more, "+" .. remain)
+                more:Show()
+            else
+                more:Hide()
+            end
         end
     end
 
@@ -367,14 +458,8 @@ UI.Pages.find = function(host, container, ctx)
                 label:SetWidth(math.max(1, cell.width - inset - reserved))
             end
         end
-        local actCell = header.columns.activities
-        if actCell and row.activityIcons then
-            for index = 1, 4 do
-                local icon = row.activityIcons[index]
-                icon:ClearAllPoints()
-                icon:SetPoint("LEFT", row, "LEFT", actCell.x + 6 + (index - 1) * 26, 0)
-            end
-            if row.key and self.rows[row.key] then RenderActivityIcons(row, self.rows[row.key]) end
+        if row.actPairs and row.key and self.rows[row.key] then
+            RenderActivityCell(row, self.rows[row.key])
         end
         local memberCell = header.columns.members
         row.squad:ClearAllPoints()
@@ -395,11 +480,14 @@ UI.Pages.find = function(host, container, ctx)
                 row.cells[entry.key] = label
             end
         end
-        row.activityIcons = {}
-        for index = 1, 4 do
+        row.actPairs = {}
+        for index = 1, 2 do
             local icon = C.GameIcon(row, 22)
             icon:Hide()
-            row.activityIcons[index] = icon
+            local label = Text(ctx, row, "", "font14", "text")
+            C.SetLineHeight(label, "line20", true)
+            label:Hide()
+            row.actPairs[index] = { icon = icon, label = label }
         end
         row.activityMore = Text(ctx, row, "", "font12", "muted")
         row.activityMore:Hide()
@@ -435,7 +523,7 @@ UI.Pages.find = function(host, container, ctx)
         if not result then return end
         row.squad:Update(result.rosterMembers, result.rosterCounts, result.maxNumPlayers, nil, result.leaderKey)
         SetSafeTitle(ctx, row.cells.title, result)
-        RenderActivityIcons(row, result)
+        RenderActivityCell(row, result)
         ctx:SetText(row.cells.level, result.leaderLevel and tostring(result.leaderLevel) or "—")
         ctx:SetText(row.cells.leader, result.leaderName or UI:T("unknown"))
 
@@ -633,18 +721,17 @@ UI.Pages.find = function(host, container, ctx)
 
     local function CountActiveFilters(current, category)
         local n = 0
-        for _, key in ipairs({ "lycheeOnly", "recommendedOnly", "tank", "healer", "dps", "bloodlust", "sameClass",
+        for _, key in ipairs({ "lycheeOnly", "recommendedOnly", "tank", "healer", "dps", "sameClass",
             "sameSpec", "friendsOnly", "guildOnly", "hideBlocked", "minLevel", "maxLevel" }) do
             if current[key] then n = n + 1 end
         end
         if category == 2 and current.onlySelectedDungeons then n = n + 1 end
-        if current.sort and current.sort ~= "default" then n = n + 1 end
         return n
     end
 
     function page:SyncPreferences()
         local current = self.group:GetFilters()
-        local modeText = UI:T(current.searchMode == "leader" and "leader" or "activity")
+        local modeText = UI:T(current.searchMode == "leader" and "leader" or "searchModeTitle")
         ctx:SetText(mode.label, modeText)
         mode:SetWidth(math.max(52, math.ceil(C.MeasureTextWidth(mode.label)) + 20))
         local activeFilters = CountActiveFilters(current, self.category)
@@ -652,6 +739,11 @@ UI.Pages.find = function(host, container, ctx)
         ctx:SetText(filters.label, filterText)
         filters:SetWidth(math.max(72, math.ceil(C.MeasureTextWidth(filters.label)) + 36))
         filters:SetActive(activeFilters > 0)
+        local sortCol = sortToCol[current.sort]
+        local sortDesc = current.sort == "oldest" or (current.sort ~= "newest" and current.sortDescending == true)
+        if header.state.sortKey ~= sortCol or header.state.descending ~= sortDesc then
+            header:SetSort(sortCol, sortDesc, false)
+        end
         input:SetPlaceholder(UI:T(current.searchMode == "leader" and "searchByLeader" or "searchByActivity"))
         if not input.box:HasFocus() then input.box:SetText(current.keyword) end
         clear:SetShown(current.keyword ~= "" or input.box:GetText() ~= "")

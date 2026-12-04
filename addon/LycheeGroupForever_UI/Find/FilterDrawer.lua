@@ -3,36 +3,39 @@ local A = _G.LycheeGroupForever
 local UI = A.UI or {}
 A.UI = UI
 
-local sections = {
-    { key = "relations", options = { "friendsOnly", "guildOnly" } },
-    { key = "notes", options = { "hideBlocked" } },
-    { key = "requirements", options = { "bloodlust", "sameClass", "sameSpec" } },
+local roleDefs = {
+    { key = "tank", role = "TANK" },
+    { key = "healer", role = "HEALER" },
+    { key = "dps", role = "DAMAGER" },
 }
-local roles = { "tank", "healer", "dps" }
-local sorts = { "default", "oldest", "newest", "level", "activity", "leader" }
+local sections = {
+    { key = "classFilter", options = { "sameClass", "sameSpec" } },
+    { key = "socialFilter", options = { "friendsOnly", "guildOnly" } },
+    { key = "notes", options = { "recommendedOnly", "hideBlocked" } },
+}
 
-local function Choices(values, labels)
-    local entries = {}
-    for index, value in ipairs(values) do
-        entries[index] = { value = value, label = UI:T(labels and labels[index] or value) }
+local function Choices(keys, labels)
+    local items = {}
+    for index, value in ipairs(keys) do
+        items[index] = { value = value, label = UI:T(labels and labels[index] or value) }
     end
-    return entries
+    return items
 end
 
-function UI:NewFilterDrawer(host, ctx, apply)
+function UI:NewFilterDrawer(host, ctx, onChange)
     local C, theme = ctx.C, ctx.Theme
     local parent, overlays = host.frame, host.overlays
     local drawer = {}
     local scrim = CreateFrame("Button", nil, parent)
-    scrim:SetAllPoints()
+    scrim:SetAllPoints(parent)
     scrim:SetFrameStrata("DIALOG")
     C.Fill(scrim, { 0, 0, 0, 0.18 })
     scrim:SetScript("OnClick", function() drawer:Close() end)
     scrim:Hide()
 
     local frame = CreateFrame("Frame", nil, scrim)
-    frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
     frame:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -20, -76)
+    frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
     frame:EnableMouse(true)
     C.Shadow(frame, 28)
     local surface = C.Panel(frame, "panel", 28)
@@ -40,37 +43,44 @@ function UI:NewFilterDrawer(host, ctx, apply)
     local title = C.Text(frame, UI:T("filters"), "font24", "text")
     title:SetPoint("TOPLEFT", 20, -20)
     local close = C.IconButton(frame, "close", 36, function() drawer:Close() end)
-    close:SetPoint("TOPRIGHT", -14, -14)
+    close:SetPoint("TOPRIGHT", -12, -12)
 
     local scroll = CreateFrame("ScrollFrame", nil, frame)
-    scroll:SetPoint("TOPLEFT", 20, -72)
-    scroll:SetPoint("BOTTOMRIGHT", -38, 72)
+    scroll:SetPoint("TOPLEFT", 20, -68)
+    scroll:SetPoint("BOTTOMRIGHT", -38, 76)
     local body = CreateFrame("Frame", nil, scroll)
-    body:SetSize(1, 1)
+    body:SetSize(400, 420)
     scroll:SetScrollChild(body)
     local slider = C.ScrollBar(frame)
-    slider:SetPoint("TOPRIGHT", -20, -72)
-    slider:SetPoint("BOTTOMRIGHT", -20, 72)
+    slider:SetPoint("TOPRIGHT", -14, -70)
+    slider:SetPoint("BOTTOMRIGHT", -14, 78)
     slider:SetScript("OnValueChanged", function(_, value) scroll:SetVerticalScroll(value) end)
     scroll:EnableMouseWheel(true)
-    scroll:SetScript("OnMouseWheel", function(_, delta) slider:SetValue(slider:GetValue() - delta * 48) end)
+    scroll:SetScript("OnMouseWheel", function(_, delta)
+        local _, maximum = slider:GetMinMaxValues()
+        slider:SetValue(math.max(0, math.min(maximum, slider:GetValue() - delta * 36)))
+    end)
 
-    local labels, fields, checks = {}, {}, {}
+    local labels, checks, fields = {}, {}, {}
+    local function apply(changes)
+        if not drawer.syncing then onChange(changes) end
+    end
     local function Label(key, text)
         local label = C.Text(body, text or UI:T(key), "font16", "text", nil, "line22")
         label:SetWordWrap(false)
         labels[key] = label
         return label
     end
-    local function Check(key, parentFrame)
-        local check = C.Check(parentFrame or body, UI:T(key), function(value) apply({ [key] = value }) end)
+    local function Check(key)
+        local check = C.Check(body, UI:T(key), function(value) apply({ [key] = value }) end)
         check:SetHeight(40)
         checks[key] = check
         return check
     end
 
     local lycheeOnly = Check("lycheeOnly")
-    Label("level")
+    local dungeonOnly = Check("onlySelectedDungeons")
+    Label("leaderLevel")
     for _, key in ipairs({ "minLevel", "maxLevel" }) do
         local field = C.Number(body, 120, 44)
         field:SetPlaceholder(UI:T(key))
@@ -81,25 +91,27 @@ function UI:NewFilterDrawer(host, ctx, apply)
         field.box:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
         fields[key] = field
     end
-    local dungeonOnly = Check("onlySelectedDungeons")
-    local recommended = Check("recommendedOnly")
 
-    Label("role")
-    local roleMode = C.Choice(body, 208, Choices({ "any", "all" }, { "roleMatchAny", "roleMatchAll" }),
+    Label("missingRoles")
+    local roleMode = C.Choice(body, 120, Choices({ "any", "all" }, { "roleMatchAny", "roleMatchAll" }),
         function(value) apply({ rolesMode = value }) end)
-    roleMode:SetHeight(40)
+    roleMode:SetHeight(36)
     local roleButtons = {}
-    for index, key in ipairs(roles) do
-        roleButtons[index] = C.Button(body, UI:T(key), 100, function(button) apply({ [key] = not button.active }) end,
-            { variant = "tonal", height = 44, radius = 10 })
+    for index, def in ipairs(roleDefs) do
+        local key = def.key
+        local button = C.Button(body, UI:T(key), 100, function(control) apply({ [key] = not control.active }) end,
+            { variant = "tonal", height = 40, radius = 10 })
+        local icon = C.Icon(button, 16)
+        icon:SetPoint("LEFT", 16, 0)
+        UI:SetRoleIcon(icon, def.role)
+        button.label:ClearAllPoints()
+        button.label:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+        roleButtons[index] = button
     end
     for _, section in ipairs(sections) do
         Label(section.key)
         for _, key in ipairs(section.options) do Check(key) end
     end
-    Label("sort")
-    local sort = C.Choice(body, 400, Choices(sorts), function(value) apply({ sort = value }) end)
-    sort:SetHeight(44)
 
     local status = C.Text(frame, "", "font14", "muted")
     status:SetPoint("BOTTOMLEFT", 20, 32)
@@ -108,10 +120,11 @@ function UI:NewFilterDrawer(host, ctx, apply)
     done:SetPoint("BOTTOMRIGHT", -20, 20)
     local reset = C.Button(frame, UI:T("reset"), 88, function()
         local changes = {
-            minLevel = false, maxLevel = false, rolesMode = "any", sort = "default", notes = false,
+            minLevel = false, maxLevel = false, rolesMode = "any", sort = "default", sortDescending = false, notes = false,
+            bloodlust = false,
         }
         for key in pairs(checks) do changes[key] = false end
-        for _, key in ipairs(roles) do changes[key] = false end
+        for _, def in ipairs(roleDefs) do changes[def.key] = false end
         apply(changes)
     end, { variant = "tonal", height = 40 })
     reset:SetPoint("RIGHT", done, "LEFT", -8, 0)
@@ -120,62 +133,73 @@ function UI:NewFilterDrawer(host, ctx, apply)
 
     function drawer:Reflow()
         if not self:IsOpen() then return end
-        local wide = self.category == 2 and parent:GetWidth() >= 680
+        local wide = parent:GetWidth() >= 680
         local maxWidth = math.max(260, parent:GetWidth() - 40)
-        local width = math.min(wide and 600 or 460, maxWidth)
-        local height = math.min(746, math.max(180, parent:GetHeight() - 96))
+        local width = math.min(wide and 520 or 440, maxWidth)
+        local height = math.min(620, math.max(240, parent:GetHeight() - 96))
         if self.width == width and self.height == height and self.wide == wide and self.layoutCategory == self.category then return end
         self.width, self.height, self.wide, self.layoutCategory = width, height, wide, self.category
         frame:SetSize(width, height)
         local span = width - 58
         body:SetWidth(span)
+        local half = (span - 12) / 2
         local y = 0
         local function Put(control, x, top, w)
             control:ClearAllPoints()
             control:SetPoint("TOPLEFT", body, "TOPLEFT", x, -top)
             if w then control:SetWidth(w) end
         end
-        Put(lycheeOnly, 0, y, span)
-        y = y + 48
-        Put(labels.level, 0, y)
-        local half = (span - 8) / 2
-        Put(fields.minLevel, 0, y + 26, half)
-        Put(fields.maxLevel, half + 8, y + 26, half)
-        y = y + 78
-        dungeonOnly:SetShown(self.category == 2)
-        if self.category == 2 then
-            Put(dungeonOnly, 0, y, wide and half or span)
-            if not wide then y = y + 42 end
-        end
-        Put(recommended, wide and half + 8 or 0, y, wide and half or span)
-        y = y + 52
-        Put(labels.role, 0, y + 9)
-        Put(roleMode, span - 208, y, 208)
-        local third = (span - 16) / 3
-        for index, button in ipairs(roleButtons) do Put(button, (index - 1) * (third + 8), y + 46, third) end
-        y = y + 104
-        local function Section(section, x, top, columns, sectionWidth)
-            Put(labels[section.key], x, top)
-            local gap = columns == 2 and 8 or 0
-            local cell = (sectionWidth - gap) / columns
-            for index, key in ipairs(section.options) do
-                local column, row = (index - 1) % columns, math.floor((index - 1) / columns)
-                Put(checks[key], x + column * (cell + gap), top + 26 + row * 42, cell)
-            end
-            return top + 36 + math.ceil(#section.options / columns) * 42
-        end
-        if wide then
-            Section(sections[2], half + 8, y, 1, half)
-            y = Section(sections[1], 0, y, 1, half)
-            y = Section(sections[3], 0, y, 2, span)
+
+        local showDungeonOnly = self.category == 2
+        dungeonOnly:SetShown(showDungeonOnly)
+        if showDungeonOnly and wide then
+            Put(lycheeOnly, 0, y, half)
+            Put(dungeonOnly, half + 12, y, half)
+            y = y + 48
         else
-            for _, section in ipairs(sections) do y = Section(section, 0, y, 1, span) end
+            Put(lycheeOnly, 0, y, span)
+            y = y + 44
+            if showDungeonOnly then
+                Put(dungeonOnly, 0, y, span)
+                y = y + 44
+            end
         end
-        Put(labels.sort, 0, y)
-        Put(sort, 0, y + 26, span)
-        local contentHeight = y + 72
+
+        Put(labels.leaderLevel, 0, y)
+        Put(fields.minLevel, 0, y + 26, half)
+        Put(fields.maxLevel, half + 12, y + 26, half)
+        y = y + 84
+
+        Put(labels.missingRoles, 0, y + 7)
+        Put(roleMode, span - 120, y, 120)
+        local third = (span - 16) / 3
+        for index, button in ipairs(roleButtons) do Put(button, (index - 1) * (third + 8), y + 44, third) end
+        y = y + 100
+
+        local function Section(section, x, top, cols, sectionWidth)
+            Put(labels[section.key], x, top)
+            local gap = cols == 2 and 12 or 0
+            local cell = (sectionWidth - gap) / cols
+            for index, key in ipairs(section.options) do
+                local col, row = (index - 1) % cols, math.floor((index - 1) / cols)
+                Put(checks[key], x + col * (cell + gap), top + 26 + row * 42, cell)
+            end
+            return top + 34 + math.ceil(#section.options / cols) * 42
+        end
+
+        y = Section(sections[1], 0, y, wide and 2 or 1, span)
+        if wide then
+            local leftY = Section(sections[2], 0, y, 1, half)
+            local rightY = Section(sections[3], half + 12, y, 1, half)
+            y = math.max(leftY, rightY)
+        else
+            y = Section(sections[2], 0, y, 1, span)
+            y = Section(sections[3], 0, y, 1, span)
+        end
+
+        local contentHeight = y + 8
         body:SetHeight(contentHeight)
-        local maximum = math.max(0, contentHeight - height + 144)
+        local maximum = math.max(0, contentHeight - (height - 144))
         slider:SetMinMaxValues(0, maximum)
         slider:SetValue(math.min(maximum, slider:GetValue()))
         slider:SetShown(maximum > 0)
@@ -188,17 +212,15 @@ function UI:NewFilterDrawer(host, ctx, apply)
             check:SetValue(filters[key])
             if filters[key] and (category == 2 or key ~= "onlySelectedDungeons") then enabled = enabled + 1 end
         end
-        for index, key in ipairs(roles) do
-            roleButtons[index]:SetActive(filters[key])
-            if filters[key] then enabled = enabled + 1 end
+        for index, def in ipairs(roleDefs) do
+            roleButtons[index]:SetActive(filters[def.key])
+            if filters[def.key] then enabled = enabled + 1 end
         end
         for key, field in pairs(fields) do
             if not field.box:HasFocus() then field.box:SetText(filters[key] and tostring(filters[key]) or "") end
             if filters[key] then enabled = enabled + 1 end
         end
         roleMode:SetValue(filters.rolesMode, UI:T(filters.rolesMode == "all" and "roleMatchAll" or "roleMatchAny"))
-        sort:SetValue(filters.sort, UI:T(filters.sort))
-        if filters.sort ~= "default" then enabled = enabled + 1 end
         ctx:SetText(status, UI:PageText("filterCount", enabled, count or 0))
         self.syncing = nil
         self:Reflow()

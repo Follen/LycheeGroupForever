@@ -7,14 +7,14 @@ for _, id in ipairs(P.categoryOrder) do categories[id] = true end
 
 local flags = {
     "onlySelectedDungeons", "lycheeOnly", "tank", "healer", "dps", "friendsOnly", "guildOnly",
-    "hideBlocked", "recommendedOnly", "bloodlust", "sameClass", "sameSpec",
+    "hideBlocked", "recommendedOnly", "bloodlust", "sameClass", "sameSpec", "sortDescending",
 }
 local defaults = {
     rolesMode = "any", sort = "default", searchMode = "activity", notes = false,
 }
 local choices = {
     rolesMode = { any = true, all = true },
-    sort = { default = true, oldest = true, newest = true, level = true, activity = true, leader = true },
+    sort = { default = true, oldest = true, newest = true, level = true, activity = true, leader = true, members = true },
     searchMode = { activity = true, leader = true },
     notes = { [false] = true, any = true, positive = true, neutral = true, caution = true, noCaution = true },
 }
