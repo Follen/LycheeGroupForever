@@ -145,6 +145,12 @@ local function AddSubAreas(group, index)
     if #children > 0 then group.children = children end
 end
 
+local function CleanGroupTitle(name)
+    if type(name) ~= "string" then return name end
+    local stripped = name:gsub("（.-）%s*$", ""):gsub("%s*%(.-%)%s*$", ""):gsub("%s*%-%s*.*$", "")
+    return stripped ~= "" and stripped or name
+end
+
 function Catalog:GetGroups(key)
     local id = P.CategoryID(key)
     if not id then return {} end
@@ -155,18 +161,23 @@ function Catalog:GetGroups(key)
         local group = index[groupKey]
         if not group then
             local representative = activity.entranceID and self:GetActivity(activity.entranceID) or activity
-            local name = id ~= 2 and P.PositiveID(activity.groupID)
-                and C.CleanValue(C_LFGList.GetActivityGroupInfo(activity.groupID)) or nil
+            local name = id == 2 and W.GetDungeonGroupName and W.GetDungeonGroupName(groupKey)
+                or (id ~= 2 and P.PositiveID(activity.groupID)
+                    and C.CleanValue(C_LFGList.GetActivityGroupInfo(activity.groupID)))
+                or nil
             if name == "" then name = nil end
             group = { key = groupKey, name = name or representative.shortName or representative.name,
-                categoryID = id, activity = activity, variants = {} }
+                explicitName = name ~= nil, categoryID = id, activity = activity, variants = {} }
             index[groupKey], list[#list + 1] = group, group
         end
         group.variants[#group.variants + 1] = activity
     end
-    if id == 116 or id == 118 then
-        for _, group in ipairs(list) do
-            if group.key < areaKeyBase then AddSubAreas(group, index) end
+    for _, group in ipairs(list) do
+        if id == 2 and #group.variants > 1 then
+            if not group.explicitName then group.name = CleanGroupTitle(group.name) end
+            AddSubAreas(group, index)
+        elseif (id == 116 or id == 118) and group.key < areaKeyBase then
+            AddSubAreas(group, index)
         end
     end
     if #list > 0 then groups[id], groupIndex[id] = list, index end

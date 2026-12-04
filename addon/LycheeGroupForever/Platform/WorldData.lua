@@ -10,9 +10,15 @@ W.ClassIDs = {
 W.CategoryOrder = { 2, 114, 116, 118, 120 }
 W.DungeonEntrance = {
     [805] = 805, [827] = 805, [828] = 805, [829] = 805,
-    [811] = 811, [812] = 811, [837] = 811,
+    [812] = 812, [837] = 812,
     [813] = 813, [814] = 813, [815] = 813,
     [816] = 816, [1603] = 816,
+}
+W.DungeonGroupNames = {
+    [805] = { "Scarlet Monastery", "血色修道院", "血色修道院" },
+    [812] = { "Blackrock Spire", "黑石塔", "黑石塔" },
+    [813] = { "Dire Maul", "厄运之槌", "厄運之槌" },
+    [816] = { "Stratholme", "斯坦索姆", "斯坦索姆" },
 }
 W.RaidBuffs = {
     { key = "attackPower", class = "WARRIOR", labelKey = "buffAttackPower" },
@@ -32,6 +38,13 @@ end
 
 function W.GetDungeonEntrance(activityID)
     return W.DungeonEntrance[C.CleanValue(activityID)]
+end
+
+function W.GetDungeonGroupName(groupKey)
+    local entry = W.DungeonGroupNames[C.CleanValue(groupKey)]
+    if not entry then return nil end
+    local locale = A.GetLocale and A:GetLocale() or "enUS"
+    return entry[locale == "zhCN" and 2 or locale == "zhTW" and 3 or 1]
 end
 
 local specs, byClassLoaded, byClassName = {}, {}, {}
