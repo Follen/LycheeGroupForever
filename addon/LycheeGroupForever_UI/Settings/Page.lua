@@ -157,6 +157,11 @@ Register("browse", 30, Local("Find a Group", "寻队偏好"), {
             local ok, err = A:SetSetting("defaultSort", value)
             if ok and A.FindPreferences and A.FindPreferences.SetSort then
                 A.FindPreferences:SetSort(value)
+                local group = A:GetService("group")
+                if group and group.SetFilters then
+                    local category = (group.GetCategory and group:GetCategory()) or A.FindPreferences:InitialCategory()
+                    group:SetFilters(A.FindPreferences:Category(category))
+                end
             end
             return ok, err
         end },

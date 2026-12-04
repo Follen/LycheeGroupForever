@@ -98,6 +98,12 @@ return function(eq, fixture)
     eq(F:ResetCategory("2"), true)
     eq(F:Category("2").tank, false)
     eq(env.LycheeGroupForeverPrefsDB.settings["settings.find.categories.2"], nil)
+    eq(F:SetSort("oldest"), true)
+    eq(F:Category("2").sort, "oldest")
+    eq(F:Category("114").sort, "oldest")
+    eq(F:SetSort("bogus"), false)
+    eq(F:SetSort("default"), true)
+    eq(F:Category("2").sort, "default")
 
     local otherEnv, otherLoad = fixture()
     otherEnv.LycheeGroupForeverPrefsDB = {

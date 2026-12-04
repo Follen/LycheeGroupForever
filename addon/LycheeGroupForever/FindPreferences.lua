@@ -114,6 +114,17 @@ function F:SetFilters(category, changes, remember)
     return C:Set({ [CategoryPath(self:NormalizeCategory(category))] = self:NormalizeFilters(filters) }, Storage(remember))
 end
 
+function F:SetSort(value, remember)
+    if not choices.sort[value] then return false, A:T("invalidSetting", base .. "sort") end
+    local updates = {}
+    for _, category in ipairs(self.categories) do
+        local filters = self:Category(category, remember)
+        filters.sort = value
+        updates[CategoryPath(category)] = self:NormalizeFilters(filters)
+    end
+    return C:Set(updates, Storage(remember))
+end
+
 function F:ResetCategory(category, remember)
     return C:Reset(CategoryPath(self:NormalizeCategory(category)), Storage(remember))
 end
