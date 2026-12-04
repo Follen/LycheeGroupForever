@@ -14,3 +14,16 @@ When the user invokes `/<skill-name>` or `$<skill-name>` (for example `/poteto-m
    - Enumerate enabled providers/models once per thread with `orchestrator_capabilities`.
    - Use native subagents (`invoke_subagent` / `Agent` / `spawn_agent`) for same-provider default work, and `delegate_task` (with `isolation: "worktree"` and explicit `target.options` when needed) for cross-provider models, custom reasoning budgets, background agents, or isolated worktrees.
    - Use `ask_question` for structured prompts, `update_steps` for playbook checklists, `t3_worktree_handoff` for moving a thread into a worktree, and `link_pull_request` / `watch_pull_request` for PR babysitting.
+
+## Repository Architectural Fitness Functions (Enforced by `tools/Check-Repo.ps1`)
+
+1. **No stray `.md` files.** Do not add `.md` files anywhere in the repository except:
+   - `AGENTS.md`
+   - `.agents/**` (project-local skills and model config)
+   - Files strictly required by `poteto-mode` workflows (when requested)
+   - Real release-facing `.md` files packaged inside `dist` releases (e.g. `README.md` / `LICENSE` if shipped)
+2. **Zero comments in repository-owned source code.** Do not write any comments (`--`, `--[[`, `#` comments in Lua/XML/PS1/TLA except mandatory shebang/TOC `##` metadata) in repository-owned source files (`addon/**`, `tools/**`, `tests/**`). Third-party or upstream lockfile-synced directories (`addon/LycheeGroupForever/Libs/**`, `addon/LycheeGroupForever_Group/Libs/**`) are exempt and must never be hand-edited.
+3. **Forever-Native only (`16001 / camelot`).** Use brand-new `LycheeGroupForever*` addon folders, namespaces, and SavedVariables. Never add `isForever` runtime flags, Retail LFG dead code, or `forever-neo` compatibility layers.
+4. **Upstream `LycheeUI` lockfile integrity.** `LycheeUI` is shared across Retail and Forever. Sync strictly from upstream via `tools/Sync-LycheeUI.ps1` with `.lock` SHA-256 verification; never edit vendored `Libs/LycheeUI/**` locally.
+5. **Mandatory `$lycheedev` API contract validation.** Every WoW API, event, FrameXML widget, and TOC header must be verified against the `forever (16001)` source snapshot and pass `lycheedev source validate --product forever` plus offline Lua 5.1 tests before declaring done.
+6. **Hard performance gates.** Keep total multi-package natural memory peak `<= 20,000,000` bytes (20 MB, no forced-GC gaming), cold-login LoD isolation, zero idle `OnUpdate`/timers/queues when closed, and responsive layout CPU within `p95 <= 0.5 ms` / max `<= 3 ms` / steady reflow `p95 <= 0.1 ms` (0 geometry writes, 0 text measures) / first create `<= 12 ms`.
