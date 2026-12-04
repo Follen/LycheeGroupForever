@@ -109,19 +109,22 @@ foreach ($dirName in $ownedDirs) {
 $lockPath = Join-Path $repoRoot "addon\LycheeGroupForever\Libs\LycheeUI\.lock"
 if (-not $SkipLock -and (Test-Path $lockPath)) {
     $lock = Get-Content -Raw -Path $lockPath | ConvertFrom-Json
+    if ($lock.status -ne "frozen") {
+        Add-Failure "LycheeUI .lock status must be 'frozen' (found $($lock.status))"
+    }
     if ([int]$lock.loadVersion -lt 10002) {
         Add-Failure "LycheeUI .lock loadVersion must be >= 10002 (found $($lock.loadVersion))"
     }
     $libRoot = Split-Path -Parent $lockPath
-    foreach ($prop in $lock.files.PSObject.Properties) {
-        $filePath = Join-Path $libRoot ($prop.Name.Replace('/', '\'))
+    foreach ($entry in $lock.runtimeFiles) {
+        $filePath = Join-Path $libRoot ($entry.path.Replace('/', '\'))
         if (-not (Test-Path $filePath)) {
-            Add-Failure "Missing locked LycheeUI file: $($prop.Name)"
+            Add-Failure "Missing locked LycheeUI file: $($entry.path)"
             continue
         }
         $actual = (Get-FileHash -Algorithm SHA256 -Path $filePath).Hash.ToLowerInvariant()
-        if ($actual -ne $prop.Value.ToLowerInvariant()) {
-            Add-Failure "LycheeUI SHA-256 mismatch for $($prop.Name)"
+        if ($actual -ne $entry.sha256.ToLowerInvariant()) {
+            Add-Failure "LycheeUI SHA-256 mismatch for $($entry.path)"
         }
     }
 }
@@ -132,11 +135,13 @@ if ($luaExe -and (Test-Path $addonDir)) {
     $luaFiles = Get-ChildItem -Path $addonDir -Recurse -File -Filter "*.lua"
     foreach ($lf in $luaFiles) {
         $rel = $lf.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
-        $checkOut = & $luaExe.Source -e "local f,e=loadfile(arg[1]); if not f then io.stderr:write(e..'\n'); os.exit(1) end" $lf.FullName 2>&1
+        $env:LGF_CHECK_FILE = $lf.FullName
+        $checkOut = & $luaExe.Source -e "local f,e=loadfile(os.getenv('LGF_CHECK_FILE')); if not f then io.stderr:write(tostring(e)..'\n'); os.exit(1) end" 2>&1
         if ($LASTEXITCODE -ne 0) {
             Add-Failure "Lua 5.1 syntax error in ${rel}: $checkOut"
         }
     }
+    Remove-Item Env:LGF_CHECK_FILE -ErrorAction SilentlyContinue
 }
 
 $runner = Join-Path $repoRoot "tests\runner.lua"

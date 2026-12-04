@@ -51,15 +51,21 @@ Get-ChildItem -Path $sourceMedia -File | ForEach-Object {
     $expectedFiles.Add("Media/$($_.Name)")
 }
 
-$lockedNames = @($lockData.files.PSObject.Properties.Name)
-$actualNames = @($expectedFiles)
-if (($lockedNames | Sort-Object) -join "`n" -ne ($actualNames | Sort-Object) -join "`n") {
+$lockedMap = @{}
+foreach ($entry in $lockData.runtimeFiles) {
+    $lockedMap[$entry.path] = $entry.sha256.ToLowerInvariant()
+}
+$lockedNames = @($lockData.runtimeFiles | ForEach-Object { $_.path })
+$actualNames = @($expectedFiles | ForEach-Object { $_ })
+$lockedJoined = ($lockedNames | Sort-Object) -join "`n"
+$actualJoined = ($actualNames | Sort-Object) -join "`n"
+if ($lockedJoined -ne $actualJoined) {
     throw "LycheeUI .lock file list does not match runtime files at $sourceRoot"
 }
 foreach ($rel in $expectedFiles) {
     $full = Join-Path $sourceRoot ($rel.Replace('/', '\'))
     $hash = (Get-FileHash -Algorithm SHA256 -Path $full).Hash.ToLowerInvariant()
-    if ($hash -ne $lockData.files.$rel.ToLowerInvariant()) {
+    if ($hash -ne $lockedMap[$rel]) {
         throw "Frozen LycheeUI checksum mismatch for $rel"
     }
 }
