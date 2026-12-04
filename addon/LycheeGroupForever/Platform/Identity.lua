@@ -17,10 +17,18 @@ function I.IsRegionalUniqueNames()
     return RegionalUniqueNamesEnabled and C.CleanValue(RegionalUniqueNamesEnabled()) == true or false
 end
 
+local canonicalCache, canonicalCount, cacheRegional, cacheSep = {}, 0, nil, nil
+local MAX_CANONICAL_CACHE = 512
+
 local function CleanName(value)
     value = C.CleanValue(value)
     if type(value) ~= "string" then return end
-    local trimmed = value:match("^%s*(.-)%s*$")
+    local len = #value
+    if len == 0 then return end
+    local trimmed = value
+    if value:byte(1) <= 32 or value:byte(len) <= 32 then
+        trimmed = value:match("^%s*(.-)%s*$")
+    end
     if trimmed ~= "" and not trimmed:find("[%c|]") then return trimmed end
 end
 
@@ -80,6 +88,31 @@ function I.IsCompleteIdentity(name, surname)
 end
 
 function I.CanonicalKey(name, surname)
+    if surname == nil and type(name) == "string" and not C.IsSecret(name) then
+        local regional = I.IsRegionalUniqueNames()
+        local sep = I.GetSurnameSeparator()
+        if cacheRegional ~= regional or cacheSep ~= sep then
+            for k in pairs(canonicalCache) do canonicalCache[k] = nil end
+            canonicalCount, cacheRegional, cacheSep = 0, regional, sep
+        end
+        local cached = canonicalCache[name]
+        if cached ~= nil then return cached ~= false and cached or nil end
+        local first, last = I.SplitParts(name)
+        local key
+        if last then
+            key = (#first + #sep + #last == #name and name:find(sep, 1, true) == #first + 1 and name:sub(1, #first) == first and name:sub(#first + #sep + 1) == last)
+                and name or (first .. sep .. last)
+        elseif not regional then
+            key = first
+        end
+        if canonicalCount >= MAX_CANONICAL_CACHE then
+            for k in pairs(canonicalCache) do canonicalCache[k] = nil end
+            canonicalCount = 0
+        end
+        canonicalCount = canonicalCount + 1
+        canonicalCache[name] = key or false
+        return key
+    end
     local first, last = I.SplitParts(name, surname)
     if last then return first .. I.GetSurnameSeparator() .. last end
     if not I.IsRegionalUniqueNames() then return first end

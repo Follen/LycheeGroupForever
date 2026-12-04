@@ -62,8 +62,7 @@ local function ReadProviders()
         if not text then text, page = fallback.pillText, fallback.page end
     end
     if type(text) ~= "string" or text == "" then
-        local locale = A:GetLocale()
-        text = locale == "zhCN" and "荔枝组队 · 无限" or locale == "zhTW" and "荔枝組隊 · 無限" or "Lychee Group Forever"
+        text = A:T("reminder")
     end
     return entries, { text = text, count = count, attention = attention, recruiting = recruiting, idle = #entries == 0, page = page }
 end
@@ -213,19 +212,6 @@ function F:Build()
     self.count:SetPoint("LEFT", anchor, "RIGHT", T.floatingCountLeftX, 0)
     self.count:SetWordWrap(false)
 
-    local panel = CreateFrame("Frame", nil, UIParent)
-    panel:SetSize(T.floatingRowWidth, T.floatingEmptyCardHeight)
-    panel:SetFrameStrata("DIALOG")
-    panel:SetClampedToScreen(true)
-    panel:EnableMouse(true)
-    panel:Hide()
-    panel.background = C.Surface(panel, { color = "floatingPanelSurface", radius = "floatingPanelRadius" })
-    self.panel = panel
-    self.empty = C.Text(panel, "", 14, "muted", T.floatingEmptyMinWidth, 20)
-    self.empty:SetPoint("CENTER")
-    self.empty:SetJustifyH("CENTER")
-    self.empty:SetText(Label("floatingEmpty", "暂无活动", "No activity"))
-
     button:SetScript("OnClick", function()
         if F.dragClick then F.dragClick = nil; return end
         F:Toggle()
@@ -249,6 +235,29 @@ function F:Build()
         F.motion:Stop()
         if not F.popupAnchor then F:Dismiss() end
     end)
+    Element(frame, "window")
+    Element(button, "button")
+    Element(anchor, "logoAnchor")
+    Element(texture, "logo")
+    Element(self.count, "count")
+    self:ResetPosition(true)
+end
+
+function F:EnsurePanel()
+    if self.panel then return self.panel end
+    self:Build()
+    local panel = CreateFrame("Frame", nil, UIParent)
+    panel:SetSize(T.floatingRowWidth, T.floatingEmptyCardHeight)
+    panel:SetFrameStrata("DIALOG")
+    panel:SetClampedToScreen(true)
+    panel:EnableMouse(true)
+    panel:Hide()
+    panel.background = C.Surface(panel, { color = "floatingPanelSurface", radius = "floatingPanelRadius" })
+    self.panel = panel
+    self.empty = C.Text(panel, "", 14, "muted", T.floatingEmptyMinWidth, 20)
+    self.empty:SetPoint("CENTER")
+    self.empty:SetJustifyH("CENTER")
+    self.empty:SetText(Label("floatingEmpty", "暂无活动", "No activity"))
     panel:SetScript("OnEnter", function() F:CancelHide(); F:Fade(true) end)
     panel:SetScript("OnLeave", function() F:ScheduleHide() end)
     panel:SetScript("OnShow", function() panel:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
@@ -262,14 +271,9 @@ function F:Build()
         F:CancelHide()
         F.popupOwner, F.popupAnchor = nil, nil
     end)
-    Element(frame, "window")
-    Element(button, "button")
-    Element(anchor, "logoAnchor")
-    Element(texture, "logo")
-    Element(self.count, "count")
     Element(panel, "panel", { root = panel, background = panel.background, ["background/fill"] = panel.background.fill })
     Element(self.empty, "empty")
-    self:ResetPosition(true)
+    return panel
 end
 
 function F:LayoutEntry()
@@ -296,7 +300,7 @@ function F:SetHost(host, logoSize, label)
     self:Build()
     if self.host == host and self.hostLabel == label and self.hostLogoSize == logoSize then
         if host and label:GetText() ~= self:GetSummary().text then label:SetText(self:GetSummary().text) end
-        if self.panel:IsShown() then self:LayoutPanel() end
+        if self.panel and self.panel:IsShown() then self:LayoutPanel() end
         return
     end
     self:StopDrag(false)
@@ -443,7 +447,7 @@ end
 function F:ShowPanel(owner, anchor)
     if self.dragging or anchor and not anchor:IsVisible() then return false end
     if not self.frame and not anchor then return false end
-    self:Build()
+    self:EnsurePanel()
     if owner ~= self.popupOwner or anchor ~= self.popupAnchor then self:Dismiss() end
     self.popupOwner, self.popupAnchor = owner, anchor
     self:RefreshSummary()
@@ -457,7 +461,7 @@ function F:ApplyFont(path, scale)
     if not self.context then return end
     self.context:SetFont(path, scale)
     if self.frame:IsShown() then self:LayoutEntry() end
-    if self.panel:IsShown() then self:LayoutPanel() end
+    if self.panel and self.panel:IsShown() then self:LayoutPanel() end
 end
 
 function F:Update()
@@ -518,7 +522,7 @@ E:On(E.CONFIGURATION_CHANGED, function(changes)
         path = path:gsub("^settings%.", "")
         if path == "reduceMotion" and F.context and F.context:IsReducedMotion() then
             F.motion:Stop()
-            if F.fade then Animate(F.panel, 0) end
+            if F.fade and F.panel then Animate(F.panel, 0) end
         end
         if path == "layout.floating.position" then F:ResetPosition(true) end
         if path:match("^floating") and path ~= "floatingLocked" then F:UpdateSettings() end

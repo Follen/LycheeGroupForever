@@ -175,6 +175,7 @@ function Page:Edit(player, clearStatus)
     else
         self.avatar:SetTexture(A.Media("friend.tga"))
         self.avatar:SetTexCoord(0, 1, 0, 1)
+        self.avatar:SetVertexColor(unpack(self.ctx.Theme.dim))
     end
     local updated = record and DateText(record.updatedAt or record.createdAt)
     local sub = updated and updated ~= "" and (S("Updated ", "更新于 ") .. updated) or (type(self.guid) == "string" and self.guid or "")
@@ -542,6 +543,10 @@ UI.Pages.notes = function(host, container, ctx)
             self.ctx:Color(self.heading, color)
             if self.selectedClass and World.ClassIDs[self.selectedClass] then
                 UI:SetMemberIcon(self.avatar, { classFile = self.selectedClass })
+            else
+                self.avatar:SetTexture(A.Media("friend.tga"))
+                self.avatar:SetTexCoord(0, 1, 0, 1)
+                self.avatar:SetVertexColor(unpack(T.dim))
             end
         end
     end)

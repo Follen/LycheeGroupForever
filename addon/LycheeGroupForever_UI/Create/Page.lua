@@ -362,7 +362,9 @@ UI.Pages.create = function(host, container, ctx)
         edit:SetEnabled(enabled and self.listing ~= nil and self.listing.activityID ~= nil)
         unlist:SetEnabled(enabled)
         activity:SetEnabled(enabled and not self.editing)
-        for _, button in pairs(roleButtons) do button:SetEnabled(enabled) end
+        local canTank, canHealer, canDPS = UI:GetAvailableRoles()
+        local avail = { tank = canTank, healer = canHealer, dps = canDPS }
+        for key, button in pairs(roleButtons) do button:SetEnabled(enabled and avail[key] == true) end
         presets:SetEnabled(enabled and not self.listing)
     end
 
@@ -370,10 +372,15 @@ UI.Pages.create = function(host, container, ctx)
         if external and not self.rolesEdited then self.draft.roles = CopyRoles(self.group:GetRoles()) end
         local solo = not Roster:GetAuthority().isGrouped
         roleBar:SetShown(solo)
+        local canTank, canHealer, canDPS = UI:GetAvailableRoles()
+        local avail = { tank = canTank, healer = canHealer, dps = canDPS }
         for key, button in pairs(roleButtons) do
-            local active = self.draft.roles[key] == true
+            local canRole = avail[key] == true
+            if not canRole then self.draft.roles[key] = false end
+            local active = canRole and self.draft.roles[key] == true
             button:SetActive(active)
             button:SetPrimary(active)
+            button:SetAlpha(canRole and 1 or 0.35)
             if button.roleIcon then button.roleIcon:SetAlpha(active and 1 or 0.6) end
         end
     end

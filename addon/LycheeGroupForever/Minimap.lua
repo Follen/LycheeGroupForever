@@ -58,24 +58,41 @@ end
 
 function M:ApplyStartupTheme()
     if not self.button then return end
-    local elements=A.Appearance:GetElements("main")
-    local configured=elements["minimap.entry"] or elements["minimap.background"] or elements["minimap.icon"]
-    if configured and not self.context then
-        self.context=A.Appearance:CreateContext("main")
-        local C=self.context.C
-        C.Element(self.button,"minimap.entry",{scope="minimap",slots={root=self.button,background=self.background,icon=self.button.icon},stateOwner=self.button})
-        C.Element(self.background,"minimap.background",{scope="minimap",stateOwner=self.button})
-        C.Element(self.button.icon,"minimap.icon",{scope="minimap",stateOwner=self.button})
+    local configured = false
+    if A.Appearance:HasCustomElements("main") then
+        local elements = A.Appearance:GetElements("main")
+        configured = elements["minimap.entry"] or elements["minimap.background"] or elements["minimap.icon"]
     end
-    local theme=self.context and self.context.Theme or A.Appearance:GetResolvedTheme("main")
-    self.theme=theme
-    self.button:SetSize(theme.minimapButtonSize,theme.minimapButtonSize)
-    self.button:SetFrameLevel(Minimap:GetFrameLevel()+theme.minimapFrameLevelOffset)
-    self.button.icon:SetSize(theme.minimapIconSize,theme.minimapIconSize)
-    self.background:SetTexture(theme.media.."circle.tga")
-    self.background:SetVertexColor(unpack(self.inside and theme.surfaceLowHover or theme.surfaceLow))
-    self.button.icon:SetTexture(theme.productMedia.."lychee-logo.tga")
-    self:UpdatePosition();self:ApplyElements()
+    if configured and not self.context then
+        self.context = A.Appearance:CreateContext("main")
+        local C = self.context.C
+        C.Element(self.button, "minimap.entry", { scope = "minimap", slots = { root = self.button, background = self.background, icon = self.button.icon }, stateOwner = self.button })
+        C.Element(self.background, "minimap.background", { scope = "minimap", stateOwner = self.button })
+        C.Element(self.button.icon, "minimap.icon", { scope = "minimap", stateOwner = self.button })
+    end
+    local theme = self.context and self.context.Theme or A.Appearance:GetStartupTokens("main")
+    local defaults = A.StyleDefaults.main
+    local function Tok(key) return theme[key] ~= nil and theme[key] or defaults[key] end
+    self.theme = {
+        minimapButtonSize = Tok("minimapButtonSize") or 32,
+        minimapFrameLevelOffset = Tok("minimapFrameLevelOffset") or 5,
+        minimapIconSize = Tok("minimapIconSize") or 24,
+        minimapOrbitInset = Tok("minimapOrbitInset") or 6,
+        minimapPressedAlpha = Tok("minimapPressedAlpha") or 0.75,
+        minimapTooltipTextColor = Tok("minimapTooltipTextColor") or { 1, 1, 1, 1 },
+        surfaceLow = Tok("surfaceLow"),
+        surfaceLowHover = Tok("surfaceLowHover"),
+        media = Tok("media") or (A:GetUI() and A:GetUI().media),
+        productMedia = Tok("productMedia") or A.Media(""),
+    }
+    self.button:SetSize(self.theme.minimapButtonSize, self.theme.minimapButtonSize)
+    self.button:SetFrameLevel(Minimap:GetFrameLevel() + self.theme.minimapFrameLevelOffset)
+    self.button.icon:SetSize(self.theme.minimapIconSize, self.theme.minimapIconSize)
+    self.background:SetTexture(self.theme.media .. "circle.tga")
+    self.background:SetVertexColor(unpack(self.inside and self.theme.surfaceLowHover or self.theme.surfaceLow))
+    self.button.icon:SetTexture(self.theme.productMedia .. "lychee-logo.tga")
+    self:UpdatePosition()
+    self:ApplyElements()
 end
 
 function M:Initialize()

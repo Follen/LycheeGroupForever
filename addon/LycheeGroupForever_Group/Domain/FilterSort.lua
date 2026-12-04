@@ -3,6 +3,13 @@ local F = {}
 G.FilterSort = F
 
 local roles = { tank = "TANK", healer = "HEALER", dps = "DAMAGER" }
+local roleRemKeys = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
+local Wipe = wipe or function(t)
+    for k in pairs(t) do t[k] = nil end
+    return t
+end
+local sortValues = {}
+local sortOrder, sortDesc = "default", false
 
 local function Contains(value, keyword)
     return type(value) == "string" and value:lower():find(keyword, 1, true) ~= nil
@@ -54,7 +61,7 @@ local function MatchesRoles(row, filters)
     for key, role in pairs(roles) do
         if filters[key] then
             requested = requested + 1
-            if IsAvailable(counts[role .. "_REMAINING"]) then matched = matched + 1 end
+            if IsAvailable(counts[roleRemKeys[role]]) then matched = matched + 1 end
         end
     end
     return requested == 0 or (filters.rolesMode == "all" and matched == requested)
@@ -106,35 +113,41 @@ local function SortValue(row, order)
     return row.age
 end
 
-function F.Select(rows, filters, player)
-    local selected, values = {}, {}
-    local keyword, order, desc = filters.keyword:lower(), filters.sort, filters.sortDescending == true
+local function SortCompare(left, right)
+    if sortOrder == "default" then
+        local cautionLeft, cautionRight = left.noteType == "caution", right.noteType == "caution"
+        if cautionLeft ~= cautionRight then return cautionRight end
+        if left.isLychee ~= right.isLychee then return left.isLychee == true end
+        local socialLeft, socialRight = HasFriend(left) or HasGuild(left), HasFriend(right) or HasGuild(right)
+        if socialLeft ~= socialRight then return socialLeft end
+    end
+    local a, b = sortValues[left.id], sortValues[right.id]
+    if a ~= b then
+        if a == nil then return false end
+        if b == nil then return true end
+        if sortOrder == "oldest" then return a > b end
+        if sortOrder == "newest" or sortOrder == "default" then return a < b end
+        if sortOrder == "level" and not sortDesc then return a > b end
+        if sortDesc then return a > b end
+        return a < b
+    end
+    return left.id < right.id
+end
+
+function F.Select(rows, filters, player, out)
+    local selected = out and Wipe(out) or {}
+    Wipe(sortValues)
+    local keyword = filters.keyword:lower()
+    sortOrder, sortDesc = filters.sort, filters.sortDescending == true
+    local n = 0
     for _, row in pairs(rows) do
         if Matches(row, filters, player, keyword) then
-            selected[#selected + 1] = row
-            values[row.id] = SortValue(row, order)
+            n = n + 1
+            selected[n] = row
+            sortValues[row.id] = SortValue(row, sortOrder)
         end
     end
-    table.sort(selected, function(left, right)
-        if order == "default" then
-            local cautionLeft, cautionRight = left.noteType == "caution", right.noteType == "caution"
-            if cautionLeft ~= cautionRight then return cautionRight end
-            if left.isLychee ~= right.isLychee then return left.isLychee == true end
-            local socialLeft, socialRight = HasFriend(left) or HasGuild(left), HasFriend(right) or HasGuild(right)
-            if socialLeft ~= socialRight then return socialLeft end
-        end
-        local a, b = values[left.id], values[right.id]
-        if a ~= b then
-            if a == nil then return false end
-            if b == nil then return true end
-            if order == "oldest" then return a > b end
-            if order == "newest" or order == "default" then return a < b end
-            if order == "level" and not desc then return a > b end
-            if desc then return a > b end
-            return a < b
-        end
-        return left.id < right.id
-    end)
+    if n > 1 then table.sort(selected, SortCompare) end
     return selected
 end
 

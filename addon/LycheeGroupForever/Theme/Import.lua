@@ -104,28 +104,44 @@ local function Check(ok, message, value)
     return value
 end
 
-local function Compile(definition, defaults)
+local function CompileScope(definition, defaults, scope)
     local library = A:GetUI()
-    local result = { id = definition.id, revision = definition.revision, scopes = {} }
     local appearance = definition.appearance or {}
+    local source = appearance[scope] or {}
+    local tokens = source.tokens or {}
+    local recipes = source.components or {}
+    local elements = source.elements or {}
+    local utilities = source.utilities or {}
+    local base = A.ThemeDefaults.appearance[scope]
+    local theme = Check(library:ValidateTheme(tokens, defaults[scope]))
+    Check(library:ValidateRecipes(recipes, base.components, theme))
+    Check(library:ValidateUtilities(utilities, theme))
+    Check(library:ValidateElements(base.elements, nil, theme, utilities))
+    Check(library:ValidateElements(elements, base.elements, theme, utilities))
+    return {
+        defaults = defaults[scope], theme = tokens, resolved = theme,
+        recipes = recipes, elements = elements, utilities = utilities,
+    }
+end
+
+local function Compile(definition, defaults)
+    local result = { id = definition.id, revision = definition.revision, scopes = {} }
     for _, scope in ipairs(scopes) do
-        local source = appearance[scope] or {}
-        local tokens = source.tokens or {}
-        local recipes = source.components or {}
-        local elements = source.elements or {}
-        local utilities = source.utilities or {}
-        local base = A.ThemeDefaults.appearance[scope]
-        local theme = Check(library:ValidateTheme(tokens, defaults[scope]))
-        Check(library:ValidateRecipes(recipes, base.components, theme))
-        Check(library:ValidateUtilities(utilities, theme))
-        Check(library:ValidateElements(base.elements, nil, theme, utilities))
-        Check(library:ValidateElements(elements, base.elements, theme, utilities))
-        result.scopes[scope] = {
-            defaults = Copy(defaults[scope]), theme = tokens, resolved = Copy(theme),
-            recipes = recipes, elements = elements, utilities = utilities,
-        }
+        result.scopes[scope] = CompileScope(definition, defaults, scope)
     end
     return result
+end
+
+function Service:CompileScope(runtime, scope)
+    if runtime.scopes[scope] then return runtime.scopes[scope] end
+    local ok, compiled = pcall(CompileScope, runtime._definition, runtime._defaults, scope)
+    if not ok then
+        local fallback = Package(defaultID)
+        compiled = CompileScope(fallback, A.StyleDefaults, scope)
+        runtime.error = runtime.error or tostring(compiled)
+    end
+    runtime.scopes[scope] = compiled
+    return compiled
 end
 
 function Service:Compile(definition, defaults)
@@ -138,18 +154,24 @@ end
 
 function Service:Load()
     local store = Store()
-    local definition = Package(store.selected or defaultID)
+    local selected = store.selected or defaultID
+    local definition = Package(selected)
     local ok, defaults = pcall(self.GetDefaults, self)
-    local reason = defaults
-    if ok then
-        local result
-        result, reason = self:Compile(definition, defaults)
-        if result then return result end
+    if ok and definition then
+        local runtime = {
+            id = definition.id, revision = definition.revision,
+            scopes = {}, _definition = definition, _defaults = defaults,
+        }
+        local okFloat, floatScope = pcall(CompileScope, definition, defaults, "floating")
+        if okFloat then
+            runtime.scopes.floating = floatScope
+            return runtime
+        end
     end
     local fallback, errorMessage = self:Compile(Package(defaultID), ok and defaults or A.StyleDefaults)
     if not fallback then fallback, errorMessage = self:Compile(Package(defaultID), A.StyleDefaults) end
     if not fallback then error(errorMessage, 0) end
-    fallback.error = tostring(reason)
+    fallback.error = tostring(defaults)
     return fallback
 end
 

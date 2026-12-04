@@ -7,38 +7,101 @@ local Components = {}
 UI.Components = Components
 
 local roleFiles = { TANK = "role-tank", HEALER = "role-healer", DAMAGER = "role-dps" }
-local factionFiles = { Alliance = "faction-alliance", Horde = "faction-horde" }
-local categories = { [2] = "mountain", [114] = "tower", [116] = "flag", [118] = "pvp-battleground", [120] = "plus" }
-local classAtlases = {}
+local rolePaths = {
+    TANK = A.Media("role-tank.tga"),
+    HEALER = A.Media("role-healer.tga"),
+    DAMAGER = A.Media("role-dps.tga"),
+}
+local factionPaths = {
+    Alliance = A.UIMedia("faction-alliance.tga"),
+    Horde = A.UIMedia("faction-horde.tga"),
+}
+local categoryPaths = {
+    [2] = A.Media("mountain.tga"),
+    [114] = A.Media("tower.tga"),
+    [116] = A.Media("flag.tga"),
+    [118] = A.UIMedia("pvp-battleground.tga"),
+}
+local circleMaskPath = A.UIMedia("member-circle-mask.tga")
+local circleBorderPath = A.UIMedia("member-circle-border.tga")
+local squareMaskPath
+local plusCategoryPath
+local classIcons = {
+    DRUID = 625999,
+    HUNTER = 626000,
+    MAGE = 626001,
+    PALADIN = 626003,
+    PRIEST = 626004,
+    ROGUE = 626005,
+    SHAMAN = 626006,
+    WARLOCK = 626007,
+    WARRIOR = 626008,
+}
+
+local function SquareMask(context)
+    if not squareMaskPath then squareMaskPath = context.Theme.media .. "icon-mask.tga" end
+    return squareMaskPath
+end
+
+function UI:GetMemberMaskPath(context, circle)
+    return circle and circleMaskPath or SquareMask(context)
+end
+
+function UI:GetMemberBorderPath(context, circle)
+    return circle and circleBorderPath or SquareMask(context)
+end
+
+function UI:GetAvailableRoles()
+    if type(UnitGetAvailableRoles) == "function" then
+        local canTank, canHealer, canDPS = UnitGetAvailableRoles("player")
+        canTank = clean(canTank) == true
+        canHealer = clean(canHealer) == true
+        canDPS = clean(canDPS) == true
+        if canTank or canHealer or canDPS then
+            return canTank, canHealer, canDPS
+        end
+    end
+    return true, true, true
+end
 
 function UI:SetRoleIcon(icon, role)
-    local file = roleFiles[clean(role)]
-    icon:SetTexture(file and self.productMedia(file .. ".tga"))
-    icon:SetTexCoord(0, 1, 0, 1)
-    return file ~= nil
+    local path = rolePaths[clean(role)]
+    if icon._lgfRolePath ~= path then
+        icon._lgfRolePath = path
+        icon:SetTexture(path)
+        icon:SetTexCoord(0, 1, 0, 1)
+    end
+    return path ~= nil
 end
 
 function UI:SetFactionIcon(icon, member)
     local faction = member and (clean(member.faction) or clean(member.factionGroup) or clean(member.leaderFactionGroup))
     if type(faction) == "number" then faction = PLAYER_FACTION_GROUP and PLAYER_FACTION_GROUP[faction] end
-    local file = factionFiles[faction]
-    icon:SetTexture(file and self.uiMedia(file .. ".tga"))
-    icon:SetShown(file ~= nil)
-    return file ~= nil
+    local path = factionPaths[faction]
+    if icon._lgfFactionPath ~= path then
+        icon._lgfFactionPath = path
+        icon:SetTexture(path)
+    end
+    icon:SetShown(path ~= nil)
+    return path ~= nil
 end
 
 function UI:SetCategoryIcon(icon, categoryID)
-    local kind = categories[tonumber(clean(categoryID))] or "flag"
-    local path
-    if kind == "plus" then
-        path = self:GetContext().Theme.media .. "plus.tga"
-    elseif kind == "pvp-battleground" then
-        path = self.uiMedia(kind .. ".tga")
-    else
-        path = self.productMedia(kind .. ".tga")
+    local cid = tonumber(clean(categoryID))
+    local path = categoryPaths[cid]
+    if not path then
+        if cid == 120 then
+            if not plusCategoryPath then plusCategoryPath = self:GetContext().Theme.media .. "plus.tga" end
+            path = plusCategoryPath
+        else
+            path = categoryPaths[116]
+        end
     end
-    icon:SetTexture(path)
-    icon:SetTexCoord(0, 1, 0, 1)
+    if icon._lgfTex ~= path or icon._lgfWide ~= false then
+        icon._lgfTex, icon._lgfWide, icon._lgfMask = path, false, nil
+        icon:SetTexture(path)
+        icon:SetTexCoord(0, 1, 0, 1)
+    end
 end
 
 function UI:SetActivityIcon(icon, activity)
@@ -50,18 +113,33 @@ function UI:SetActivityIcon(icon, activity)
         art, isWide = Labels.ActivityArt(activity)
     end
     if art then
-        if isWide then
-            context:SetGameTexture(icon, art, 0.22, 0.78, 0.06, 0.94)
-        else
-            context:SetGameTexture(icon, art)
+        local mask = SquareMask(context)
+        local wideFlag = isWide == true
+        if icon._lgfTex ~= art or icon._lgfWide ~= wideFlag then
+            icon._lgfTex, icon._lgfWide = art, wideFlag
+            if wideFlag then
+                context:SetGameTexture(icon, art, 0.22, 0.78, 0.06, 0.94)
+            else
+                context:SetGameTexture(icon, art)
+            end
         end
-        context:RoundIcon(icon, context.Theme.media .. "icon-mask.tga")
+        if icon._lgfMask ~= mask then
+            icon._lgfMask = mask
+            context:RoundIcon(icon, mask)
+        end
         return true
     end
     local iconFile = type(activity) == "table" and clean(activity.icon or activity.iconFileID)
     if iconFile then
-        context:SetGameTexture(icon, iconFile)
-        context:RoundIcon(icon, context.Theme.media .. "icon-mask.tga")
+        local mask = SquareMask(context)
+        if icon._lgfTex ~= iconFile or icon._lgfWide ~= false then
+            icon._lgfTex, icon._lgfWide = iconFile, false
+            context:SetGameTexture(icon, iconFile)
+        end
+        if icon._lgfMask ~= mask then
+            icon._lgfMask = mask
+            context:RoundIcon(icon, mask)
+        end
         return true
     end
     self:SetCategoryIcon(icon, type(activity) == "table" and activity.categoryID or nil)
@@ -108,25 +186,32 @@ function UI:SetMemberIcon(icon, member)
     local context = self:GetContext()
     local _, texture = Components.GetSpec(member)
     local class = member and (clean(member.class) or clean(member.classFile))
-    local atlas
-    if not texture and World.ClassIDs[class] then
-        atlas = classAtlases[class]
-        if atlas == nil then
-            local candidate = "groupfinder-icon-class-" .. class:lower()
-            atlas = C_Texture.GetAtlasInfo(candidate) and candidate or false
-            classAtlases[class] = atlas
+    local target = texture or (class and classIcons[class])
+    local isRole = false
+    if not target then
+        local role = Components.GetRole(member)
+        if role and rolePaths[role] then
+            target = rolePaths[role]
+            isRole = true
+        else
+            target = "Interface\\Icons\\INV_Misc_QuestionMark"
         end
     end
-    if texture then
-        context:SetGameTexture(icon, texture)
-    elseif atlas then
-        context:SetGameAtlas(icon, atlas)
-    elseif not self:SetRoleIcon(icon, Components.GetRole(member)) then
-        context:SetGameTexture(icon, "Interface\\Icons\\INV_Misc_QuestionMark")
+    local mask = self:GetMemberMaskPath(context, A:GetSetting("memberIconShape") == "circle")
+    if icon._lgfTex ~= target or icon._lgfIsRole ~= isRole then
+        icon._lgfTex, icon._lgfIsRole = target, isRole
+        icon:SetVertexColor(1, 1, 1, 1)
+        if isRole then
+            icon:SetTexture(target)
+            icon:SetTexCoord(0, 1, 0, 1)
+        else
+            context:SetGameTexture(icon, target)
+        end
     end
-    local mask = A:GetSetting("memberIconShape") == "circle" and self.uiMedia("member-circle-mask.tga")
-        or context.Theme.media .. "icon-mask.tga"
-    context:RoundIcon(icon, mask)
+    if icon._lgfMask ~= mask then
+        icon._lgfMask = mask
+        context:RoundIcon(icon, mask)
+    end
 end
 
 function Components.CreateChip(parent, text, color)

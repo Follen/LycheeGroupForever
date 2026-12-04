@@ -126,93 +126,93 @@ for path, definition in pairs({
 end
 assert(A.Configuration:RegisterDefinitions(definitions))
 
-Register("general", 10, Local("General", "常规与入口"), {
-    { kind = "choice", key = "language", label = Local("Language", "语言"), help = Local("Choose the addon language.", "选择插件使用的语言。"),
-        choices = function() return { Choice("auto", "Game language", "跟随游戏"),
-            { value = "zhCN", label = "简体中文" }, { value = "zhTW", label = "繁體中文" }, { value = "enUS", label = "English" } } end },
-    { kind = "binding", label = Local("Toggle Lychee LFG", "开关荔枝组队") },
-    Action("guide", "Start guide", "开始引导", "Walk through the main controls in game.", "在游戏中跟随引导操作主要控件。", OpenGuide),
-})
+local builtInRegistered
+local function EnsureBuiltInSections()
+    if builtInRegistered then return end
+    builtInRegistered = true
+    Register("general", 10, Local("General", "常规与入口"), {
+        { kind = "choice", key = "language", label = Local("Language", "语言"), help = Local("Choose the addon language.", "选择插件使用的语言。"),
+            choices = function() return { Choice("auto", "Game language", "跟随游戏"),
+                { value = "zhCN", label = "简体中文" }, { value = "zhTW", label = "繁體中文" }, { value = "enUS", label = "English" } } end },
+        { kind = "binding", label = Local("Toggle Lychee LFG", "开关荔枝组队") },
+        Action("guide", "Start guide", "开始引导", "Walk through the main controls in game.", "在游戏中跟随引导操作主要控件。", OpenGuide),
+    })
 
-Register("display", 20, Local("Appearance and Scale", "外观与缩放"), {
-    { kind = "choice", label = Local("Theme", "主题"), help = Local("Choose a built-in or imported theme.", "选择内置主题或已导入的主题。"),
-        choices = ThemeChoices, get = function() return Theme:GetStatus().selected end, set = function(value) return Theme:Activate(value) end },
-    { kind = "action", label = Local("Theme ready to apply", "主题等待生效"), help = Local("Reload the interface to apply the selected theme.", "重载界面后应用选中的主题。"),
-        button = Local("Reload interface", "重载界面"), action = ReloadUI, visible = function() return Theme:GetStatus().pending end },
-    { kind = "choice", key = "font", label = Local("UI font", "界面字体"), help = Local("Choose a font for the main and floating windows.", "选择主窗口与悬浮窗使用的字体。"),
-        choices = FontChoices, valueLabel = FontName },
-    Slider("fontScale", 70, 130, "Font size", "字体大小", "Resize text throughout the addon.", "调节插件全局文字大小。"),
-    Slider("uiScale", 75, 125, "Window scale", "主窗口缩放", "Resize the main window independently.", "单独调节主窗口的缩放比例。", true),
-    Toggle("reduceMotion", "Reduced motion", "减少动态效果", "Reduce window and control animations.", "减少窗口与控件的动效。"),
-})
+    Register("display", 20, Local("Appearance and Scale", "外观与缩放"), {
+        { kind = "choice", label = Local("Theme", "主题"), help = Local("Choose a built-in or imported theme.", "选择内置主题或已导入的主题。"),
+            choices = ThemeChoices, get = function() return Theme:GetStatus().selected end, set = function(value) return Theme:Activate(value) end },
+        { kind = "action", label = Local("Theme ready to apply", "主题等待生效"), help = Local("Reload the interface to apply the selected theme.", "重载界面后应用选中的主题。"),
+            button = Local("Reload interface", "重载界面"), action = ReloadUI, visible = function() return Theme:GetStatus().pending end },
+        { kind = "choice", key = "font", label = Local("UI font", "界面字体"), help = Local("Choose a font for the main and floating windows.", "选择主窗口与悬浮窗使用的字体。"),
+            choices = FontChoices, valueLabel = FontName },
+        Slider("fontScale", 70, 130, "Font size", "字体大小", "Resize text throughout the addon.", "调节插件全局文字大小。"),
+        Slider("uiScale", 75, 125, "Window scale", "主窗口缩放", "Resize the main window independently.", "单独调节主窗口的缩放比例。", true),
+        Toggle("reduceMotion", "Reduced motion", "减少动态效果", "Reduce window and control animations.", "减少窗口与控件的动效。"),
+    })
 
-Register("browse", 30, Local("Find a Group", "寻队偏好"), {
-    Slider("memberIconScale", 75, 175, "Member icon size", "成员图标大小", "Resize member icons in group results.", "调整队伍结果中的成员图标。"),
-    { kind = "choice", key = "memberIconShape", label = Local("Member icon shape", "成员图标形状"),
-        help = Local("Choose square or circular member icons.", "选择成员图标为圆角方形或圆形。"),
-        choices = function() return { Choice("square", "Square", "方形"), Choice("circle", "Circle", "圆形") } end },
-    Toggle("memberClassBorder", "Class color border", "职业颜色边框", "Show class-colored borders on member icons.", "在成员图标外圈显示职业颜色边框。"),
-    Toggle("memberLeaderMark", "Leader crown", "队长皇冠标记", "Show a crown above the group leader's icon.", "在队长图标上方显示皇冠标记。"),
-    { kind = "choice", key = "defaultSort", label = Local("Default sort", "默认排序"), help = Local("Set the default order of search results.", "选择寻队结果的默认顺序。"),
-        choices = function() return { Choice("default", "Game order", "游戏默认"), Choice("oldest", "Oldest listings", "最早发布"),
-            Choice("newest", "Newest listings", "最近发布"), Choice("level", "Level", "等级"),
-            Choice("activity", "Activity", "活动"), Choice("leader", "Leader", "队长") } end,
-        set = function(value)
-            local ok, err = A:SetSetting("defaultSort", value)
-            if ok and A.FindPreferences and A.FindPreferences.SetSort then
-                A.FindPreferences:SetSort(value)
-                local group = A:GetService("group")
-                if group and group.SetFilters then
-                    local category = (group.GetCategory and group:GetCategory()) or A.FindPreferences:InitialCategory()
-                    group:SetFilters(A.FindPreferences:Category(category))
+    Register("browse", 30, Local("Find a Group", "寻队偏好"), {
+        Slider("memberIconScale", 75, 175, "Member icon size", "成员图标大小", "Resize member icons in group results.", "调整队伍结果中的成员图标。"),
+        { kind = "choice", key = "memberIconShape", label = Local("Member icon shape", "成员图标形状"),
+            help = Local("Choose square or circular member icons.", "选择成员图标为圆角方形或圆形。"),
+            choices = function() return { Choice("square", "Square", "方形"), Choice("circle", "Circle", "圆形") } end },
+        Toggle("memberClassBorder", "Class color border", "职业颜色边框", "Show class-colored borders on member icons.", "在成员图标外圈显示职业颜色边框。"),
+        Toggle("memberLeaderMark", "Leader crown", "队长皇冠标记", "Show a crown above the group leader's icon.", "在队长图标上方显示皇冠标记。"),
+        { kind = "choice", key = "defaultSort", label = Local("Default sort", "默认排序"), help = Local("Set the default order of search results.", "选择寻队结果的默认顺序。"),
+            choices = function() return { Choice("default", "Game order", "游戏默认"), Choice("oldest", "Oldest listings", "最早发布"),
+                Choice("newest", "Newest listings", "最近发布"), Choice("level", "Level", "等级"),
+                Choice("activity", "Activity", "活动"), Choice("leader", "Leader", "队长") } end,
+            set = function(value)
+                local ok, err = A:SetSetting("defaultSort", value)
+                if ok and A.FindPreferences and A.FindPreferences.SetSort then
+                    A.FindPreferences:SetSort(value)
+                    local group = A:GetService("group")
+                    if group and group.SetFilters then
+                        local category = (group.GetCategory and group:GetCategory()) or A.FindPreferences:InitialCategory()
+                        group:SetFilters(A.FindPreferences:Category(category))
+                    end
                 end
-            end
-            return ok, err
-        end },
-    Toggle("autoAcceptInvite", "Auto-accept invite", "自动进组", "Automatically accept invites from leaders you applied to.", "收到已申请队长的组队邀请时自动接受进组。"),
-})
+                return ok, err
+            end },
+        Toggle("autoAcceptInvite", "Auto-accept invite", "自动进组", "Automatically accept invites from leaders you applied to.", "收到已申请队长的组队邀请时自动接受进组。"),
+    })
 
-Register("floating", 40, Local("Floating Window", "悬浮窗"), {
-    Toggle("floating", "Floating window", "悬浮窗", "Show a quick entry point to Lychee LFG.", "显示荔枝组队的快捷入口。"),
-    Toggle("minimap", "Minimap button", "小地图按钮", "Show the Lychee button on the minimap.", "是否显示小地图按钮。"),
-    Toggle("nativeLFGEntry", "Native queue eye", "原生组队眼睛", "Open your active listing from the game's queue eye when available.", "有可用招募时，从游戏的组队眼睛打开招募。"),
-    Toggle("floatingCompatibility", "External bar integration", "外部工具栏接入", "Allow compatible launchers to display the floating window.", "允许兼容的工具栏显示悬浮窗。"),
-    { kind = "status", label = Local("Integration status", "接入状态"), get = IntegrationStatus },
-})
+    Register("floating", 40, Local("Floating Window", "悬浮窗"), {
+        Toggle("floating", "Floating window", "悬浮窗", "Show a quick entry point to Lychee LFG.", "显示荔枝组队的快捷入口。"),
+        Toggle("minimap", "Minimap button", "小地图按钮", "Show the Lychee button on the minimap.", "是否显示小地图按钮。"),
+        Toggle("nativeLFGEntry", "Native queue eye", "原生组队眼睛", "Open your active listing from the game's queue eye when available.", "有可用招募时，从游戏的组队眼睛打开招募。"),
+        Toggle("floatingCompatibility", "External bar integration", "外部工具栏接入", "Allow compatible launchers to display the floating window.", "允许兼容的工具栏显示悬浮窗。"),
+        { kind = "status", label = Local("Integration status", "接入状态"), get = IntegrationStatus },
+    })
 
-Register("notes", 50, Local("Player Notes", "玩家记录"), {
-    Toggle("notesEnabled", "Player notes", "玩家记录", "Display player notes and ratings while grouping.", "组队时显示玩家记录和评价。"),
-    Toggle("notesRemindOnInvite", "Invite reminder", "邀请提醒", "Show saved notes when a player invites you.", "收到邀请时显示对方的记录。"),
-    Toggle("notesRemindOnParty", "Party join reminder", "入队提醒", "Show saved notes when a player joins your group.", "玩家加入队伍时显示对方的记录。"),
-})
+    Register("notes", 50, Local("Player Notes", "玩家记录"), {
+        Toggle("notesEnabled", "Player notes", "玩家记录", "Display player notes and ratings while grouping.", "组队时显示玩家记录和评价。"),
+        Toggle("notesRemindOnInvite", "Invite reminder", "邀请提醒", "Show saved notes when a player invites you.", "收到邀请时显示对方的记录。"),
+        Toggle("notesRemindOnParty", "Party join reminder", "入队提醒", "Show saved notes when a player joins your group.", "玩家加入队伍时显示对方的记录。"),
+    })
 
-Register("transfer", 60, Local("Import and Export", "导入与导出"), {
-    Action("themeImport", "Import theme", "导入主题", "Paste a theme export to install it.", "粘贴主题导出文本。", function() OpenThemeTransfer("import") end),
-    Action("themeExport", "Export theme", "导出主题", "Copy the selected theme.", "复制所选主题。", function() OpenThemeTransfer("export") end),
-    Action("notesImport", "Import notes", "导入记录", "Merge player notes from an export.", "从导出文本合并玩家记录。", function() UI:OpenNotesTransfer("import") end),
-    Action("notesExport", "Export notes", "导出记录", "Copy your player notes.", "复制你的玩家记录。", function() UI:OpenNotesTransfer("export") end),
-})
+    Register("transfer", 60, Local("Import and Export", "导入与导出"), {
+        Action("themeImport", "Import theme", "导入主题", "Paste a theme export to install it.", "粘贴主题导出文本。", function() OpenThemeTransfer("import") end),
+        Action("themeExport", "Export theme", "导出主题", "Copy the selected theme.", "复制所选主题。", function() OpenThemeTransfer("export") end),
+        Action("notesImport", "Import notes", "导入记录", "Merge player notes from an export.", "从导出文本合并玩家记录。", function() UI:OpenNotesTransfer("import") end),
+        Action("notesExport", "Export notes", "导出记录", "Copy your player notes.", "复制你的玩家记录。", function() UI:OpenNotesTransfer("export") end),
+    })
 
-Register("about", 70, Local("About and Credits", "关于与鸣谢"), {
-    { kind = "status", label = "Lychee LFG Forever", help = Local("Group finder and player notes for Forever.", "无限服寻队、招募与玩家记录。"),
-        get = function() return C_AddOns.GetAddOnMetadata("LycheeGroupForever", "Version") or "" end },
-    { kind = "links", label = Local("Lychee Launcher", "荔枝启动器"), help = Local("Quick access to addons and utilities.", "快速打开插件和常用功能。"),
-        icon = "about-launcher.tga", links = {
-            { "WCLBox", "https://www.wclbox.com/share/AJKkdJtw8gt" }, { "网易 DD", "https://url.cc.163.com/HoH0Od" },
+    Register("about", 70, Local("About", "关于"), {
+        { kind = "aboutHeader",
+            help = Local("Group finder and player notes for Forever.", "无限服寻队、招募与玩家记录。") },
+    })
+
+    Register("credits", 80, Local("Credits", "鸣谢"), {
+        { kind = "links", portrait = true, label = "@露露缇雅", icon = "credits-rurutia.tga", links = {
+            { "Bilibili", "https://space.bilibili.com/455259", "credits-bilibili.tga" },
+            { S("Douyin", "抖音"), "https://v.douyin.com/U6Jk7GPitmk/", "credits-douyin.tga" },
         } },
-    { kind = "links", label = Local("Lychee Talents", "荔枝天赋"), help = Local("Browse and share talent builds.", "浏览和分享天赋方案。"),
-        icon = "about-talent.tga", links = {
-            { "WCLBox", "https://www.wclbox.com/share/AJu72Mjcmed" }, { "网易 DD", "https://url.cc.163.com/w64q1s" },
+        { kind = "links", portrait = true, label = "@灵魂复苏", icon = "credits-soul-revival.tga", links = {
+            { "Bilibili", "https://space.bilibili.com/10420749", "credits-bilibili.tga" },
+            { S("Douyin", "抖音"), "https://v.douyin.com/UD4dIzYrhao/", "credits-douyin.tga" },
         } },
-    { kind = "links", label = "@露露缇雅", icon = "credits-rurutia.tga", links = {
-        { "Bilibili", "https://space.bilibili.com/455259", "credits-bilibili.tga" },
-        { "Douyin", "https://v.douyin.com/U6Jk7GPitmk/", "credits-douyin.tga" },
-    } },
-    { kind = "links", label = "@灵魂复苏", icon = "credits-soul-revival.tga", links = {
-        { "Bilibili", "https://space.bilibili.com/10420749", "credits-bilibili.tga" },
-        { "Douyin", "https://v.douyin.com/UD4dIzYrhao/", "credits-douyin.tga" },
-    } },
-})
+    })
+end
 
 local function BindingContext()
     return C_KeyBindings.GetBindingContextForAction(bindingAction)
@@ -368,6 +368,8 @@ function Page:BuildRow(panel, definition, index)
         row.cancel = C.Button(row, A:T("cancel"), 200, function() self:StopCapture(); self:Sync() end)
         row.cancel:SetPoint("TOPRIGHT", row.control, "BOTTOMRIGHT", 0, -4)
         row.cancel:Hide()
+    elseif kind == "aboutHeader" then
+        self:BuildAboutHeader(row)
     elseif kind == "links" then
         self:BuildLinks(row, definition)
     else
@@ -398,30 +400,76 @@ function Page:SyncRow(row)
         ctx:SetText(row.control.label, Resolve(def.button) or Resolve(def.label))
     elseif def.kind == "binding" then
         self:SyncBinding(row)
+    elseif def.kind == "aboutHeader" then
+        local title = A:T("reminder")
+        local version = C_AddOns.GetAddOnMetadata("LycheeGroupForever", "Version") or "1.0.0"
+        local author = C_AddOns.GetAddOnMetadata("LycheeGroupForever", "Author") or "FollenFang"
+        ctx:SetText(row.label, title)
+        ctx:SetText(row.meta, S("Version ", "版本 ") .. version .. "  ·  " .. S("Author ", "作者 ") .. author)
+        ctx:SetText(row.help, Resolve(def.help) or "")
     elseif def.kind ~= "links" then
         ctx:SetText(row.control, tostring(RowValue(def) or ""))
     end
 end
 
+function Page:BuildAboutHeader(row)
+    local C = self.ctx.C
+    local brand = CreateFrame("Button", nil, row)
+    brand:SetSize(48, 48)
+    brand:SetPoint("TOPLEFT", 16, -16)
+    brand:RegisterForClicks("LeftButtonUp")
+    local logo = C.Icon(brand, 48)
+    logo:SetTexture(A.Media("lychee-logo.tga"))
+    logo:SetPoint("CENTER")
+    brand:SetScript("OnClick", function()
+        self.aboutClicks = (self.aboutClicks or 0) + 1
+        if self.aboutClicks == 10 then
+            self.aboutClicks = 0
+            UI:ShowNotice("谨献给挚爱：荔枝小月亮")
+        end
+    end)
+    row.aboutHeader = true
+    row.meta = C.Text(row, "", "font13", "muted")
+    row.meta:SetWordWrap(true)
+    C.SetFont(row.label, "font20")
+    C.SetLineHeight(row.label, "line26", true)
+end
+
 function Page:BuildLinks(row, definition)
     local C = self.ctx.C
-    local icon = C.Icon(row, 44)
+    local isPortrait = definition.portrait == true
+    local iconSize = isPortrait and 64 or 48
+    local icon = isPortrait and C.GameIcon(row, iconSize) or C.Icon(row, iconSize)
     icon:SetTexture(A.UIMedia(definition.icon))
+    if isPortrait then
+        icon:SetTexCoord(0, 1, 0, 1)
+        self.ctx:RoundIcon(icon, self.ctx.Theme.media .. "icon-mask.tga")
+    end
     icon:SetPoint("TOPLEFT", 16, -16)
+    row.linkInset = isPortrait and 96 or 80
+    row.minCardHeight = isPortrait and 96 or 84
     row.links = {}
     for index, link in ipairs(definition.links) do
         local function Open() self:OpenCopy(row, link) end
         local button
         if link[3] then
-            button = C.Button(row, "", 40, Open, { variant = "text" })
-            local glyph = C.Icon(button, 24)
+            button = C.Button(row, "", 40, Open, {
+                height = 40, radius = 10,
+                surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" },
+            })
+            local glyph = C.Icon(button, 22)
             glyph:SetTexture(A.UIMedia(link[3]))
             glyph:SetPoint("CENTER")
         else
-            button = C.Button(row, link[1], 104, Open)
+            button = C.Button(row, link[1], 112, Open, {
+                height = 34, radius = 10,
+                surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" },
+            })
+            button:SetTextColors("text", "text", "onSecondaryContainer")
+            button:SetWidth(math.max(96, math.ceil(C.MeasureTextWidth(button.label)) + 28))
         end
         row.links[index] = button
-        if index > 1 then button:SetPoint("LEFT", row.links[index - 1], "RIGHT", 8, 0) end
+        if index > 1 then button:SetPoint("LEFT", row.links[index - 1], "RIGHT", 10, 0) end
     end
 end
 
@@ -508,37 +556,52 @@ function Page:MeasureRows(panel, width)
     for _, row in ipairs(panel.rows) do
         if row:IsShown() then
             row:SetWidth(width)
-            local inset = row.links and 76 or 16
-            local measureWidth = row.links and width - inset - 16 or textWidth
+            local inset = row.aboutHeader and 80 or row.linkInset or 16
+            local measureWidth = (row.links or row.aboutHeader) and width - inset - 16 or textWidth
             row.label:SetWidth(measureWidth)
             row.help:SetWidth(measureWidth)
             row.label:ClearAllPoints()
             row.label:SetPoint("TOPLEFT", inset, -14)
-            row.help:ClearAllPoints()
-            row.help:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -4)
-            local labelHeight = math.ceil(row.label:GetStringHeight())
-            local helpHeight = math.ceil(row.help:GetStringHeight())
-            row.baseHeight = math.max(76, labelHeight + helpHeight + 34)
-            if row.links then
-                local y = labelHeight + helpHeight + 26
-                local button = row.links[1]
-                button:SetPoint("TOPLEFT", inset, -y)
-                row.baseHeight = math.max(row.baseHeight, y + button:GetHeight() + 12)
+            if row.aboutHeader then
+                row.meta:SetWidth(measureWidth)
+                row.meta:ClearAllPoints()
+                row.meta:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -4)
+                row.help:ClearAllPoints()
+                row.help:SetPoint("TOPLEFT", row.meta, "BOTTOMLEFT", 0, -6)
+                local labelHeight = math.ceil(row.label:GetStringHeight())
+                local metaHeight = math.ceil(row.meta:GetStringHeight())
+                local helpHeight = math.ceil(row.help:GetStringHeight())
+                row.baseHeight = math.max(92, labelHeight + metaHeight + helpHeight + 42)
             else
-                local control = row.control
-                control:ClearAllPoints()
-                if row.value then
-                    row.value:SetWidth(56)
-                    control:SetPoint("RIGHT", row.value, "LEFT", -8, 0)
-                    control:SetWidth(actionWidth - 64)
-                elseif row.cancel and row.cancel:IsShown() then
-                    control:SetPoint("TOPRIGHT", -16, -8)
-                    control:SetWidth(actionWidth)
-                    row.cancel:SetWidth(actionWidth)
-                    row.baseHeight = math.max(row.baseHeight, control:GetHeight() + row.cancel:GetHeight() + 20)
+                row.help:ClearAllPoints()
+                row.help:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -4)
+                local labelHeight = math.ceil(row.label:GetStringHeight())
+                local hasHelp = (row.help:GetText() or "") ~= ""
+                local helpHeight = hasHelp and math.ceil(row.help:GetStringHeight()) or 0
+                row.help:SetShown(hasHelp)
+                row.baseHeight = math.max(row.minCardHeight or 76, labelHeight + helpHeight + (hasHelp and 34 or 28))
+                if row.links then
+                    local y = 14 + labelHeight + (hasHelp and (4 + helpHeight + 12) or 10)
+                    local button = row.links[1]
+                    button:ClearAllPoints()
+                    button:SetPoint("TOPLEFT", inset, -y)
+                    row.baseHeight = math.max(row.baseHeight, y + button:GetHeight() + 16)
                 else
-                    control:SetPoint("RIGHT", -16, 0)
-                    if row.definition.kind ~= "toggle" then control:SetWidth(actionWidth) end
+                    local control = row.control
+                    control:ClearAllPoints()
+                    if row.value then
+                        row.value:SetWidth(56)
+                        control:SetPoint("RIGHT", row.value, "LEFT", -8, 0)
+                        control:SetWidth(actionWidth - 64)
+                    elseif row.cancel and row.cancel:IsShown() then
+                        control:SetPoint("TOPRIGHT", -16, -8)
+                        control:SetWidth(actionWidth)
+                        row.cancel:SetWidth(actionWidth)
+                        row.baseHeight = math.max(row.baseHeight, control:GetHeight() + row.cancel:GetHeight() + 20)
+                    else
+                        control:SetPoint("RIGHT", -16, 0)
+                        if row.definition.kind ~= "toggle" then control:SetWidth(actionWidth) end
+                    end
                 end
             end
         end
@@ -557,7 +620,8 @@ function Page:PlaceRows(panel)
             end
             local copy, extra = row.copy, 0
             if copy then
-                local width = panel.width - 92
+                local inset = row.linkInset or 80
+                local width = panel.width - inset - 16
                 if copy.width ~= width then
                     copy.clip:SetWidth(width)
                     copy.content:SetSize(width, 82)
@@ -565,9 +629,10 @@ function Page:PlaceRows(panel)
                     copy.edit:SetWidth(width)
                     copy.width = width
                 end
-                if copy.top ~= row.baseHeight then
-                    copy.clip:SetPoint("TOPLEFT", 76, -row.baseHeight)
-                    copy.top = row.baseHeight
+                if copy.top ~= row.baseHeight or copy.inset ~= inset then
+                    copy.clip:ClearAllPoints()
+                    copy.clip:SetPoint("TOPLEFT", inset, -row.baseHeight)
+                    copy.top, copy.inset = row.baseHeight, inset
                 end
                 extra = math.floor(copy.progress * 82 + .5)
                 copy.clip:SetHeight(math.max(1, extra))
@@ -773,6 +838,7 @@ function Page:OnPreferencesChanged(changes)
 end
 
 UI.Pages.settings = function(host, container, ctx)
+    EnsureBuiltInSections()
     ctx = ctx or UI:GetContext()
     local self = setmetatable({ host = host, ctx = ctx, panels = {}, buttons = {}, sections = {}, copyMotion = {} }, Page)
     local railScroll = CreateFrame("ScrollFrame", nil, container)

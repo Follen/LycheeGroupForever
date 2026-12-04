@@ -24,38 +24,42 @@ function UI:MemberCounts(members)
     return counts
 end
 
-local function UpdateDecoration(slot, member, occupied, leaderKey, theme)
+local function UpdateDecoration(slot, member, occupied, leaderKey, theme, wantBorder, wantCrown, isCircle, context)
     local border = slot.border
     local class = occupied and (clean(member.class) or clean(member.classFile))
     local colors = _G.CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS
     local color = class and colors and colors[class]
-    local showBorder = occupied and A:GetSetting("memberClassBorder") and color ~= nil
+    local showBorder = occupied and wantBorder and color ~= nil
     if showBorder and not border then
-        border = UI:GetContext().C.Icon(slot.icon:GetParent(), 1)
+        border = context.C.Icon(slot.icon:GetParent(), 1)
         slot.border = border
     end
     if border then
-        local shape = A:GetSetting("memberIconShape")
-        border:SetTexture(shape == "circle" and UI.uiMedia("member-circle-border.tga")
-            or UI:GetContext().Theme.media .. "icon-mask.tga")
-        local inset = shape == "circle" and 0 or (theme.memberSquareBorderWidth or 0.5)
-        border:SetDrawLayer(shape == "circle" and "OVERLAY" or "ARTWORK", shape == "circle" and 0 or -1)
-        border:ClearAllPoints()
-        if inset == 0 then
-            border:SetAllPoints(slot.icon)
-        else
-            border:SetPoint("TOPLEFT", slot.icon, "TOPLEFT", -inset, inset)
-            border:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", inset, -inset)
+        if border._lgfCircle ~= isCircle then
+            border._lgfCircle = isCircle
+            border:SetTexture(UI:GetMemberBorderPath(context, isCircle))
+            local inset = isCircle and 0 or (theme.memberSquareBorderWidth or 0.5)
+            border:SetDrawLayer(isCircle and "OVERLAY" or "ARTWORK", isCircle and 0 or -1)
+            border:ClearAllPoints()
+            if inset == 0 then
+                border:SetAllPoints(slot.icon)
+            else
+                border:SetPoint("TOPLEFT", slot.icon, "TOPLEFT", -inset, inset)
+                border:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", inset, -inset)
+            end
         end
-        if showBorder then border:SetVertexColor(color.r, color.g, color.b, 1) end
+        if showBorder and border._lgfClass ~= class then
+            border._lgfClass = class
+            border:SetVertexColor(color.r, color.g, color.b, 1)
+        end
         border:SetShown(showBorder == true)
     end
-    local leader = occupied and A:GetSetting("memberLeaderMark")
+    local leader = occupied and wantCrown
         and (member.isLeader == true or (leaderKey ~= nil and leaderKey == member.nameKey))
     slot.leader:SetShown(leader == true)
 end
 
-local function SetSlot(slot, member, role, size, badgeSize, leaderKey, theme)
+local function SetSlot(slot, member, role, size, badgeSize, leaderKey, theme, wantBorder, wantCrown, isCircle, context)
     local occupied = member ~= nil
     if slot.occupied ~= occupied then
         slot.occupied = occupied
@@ -74,7 +78,7 @@ local function SetSlot(slot, member, role, size, badgeSize, leaderKey, theme)
     slot.icon:SetShown(occupied)
     local showRole = role and UI:SetRoleIcon(slot.role, role)
     slot.role:SetShown(showRole == true)
-    UpdateDecoration(slot, member, occupied, leaderKey, theme)
+    UpdateDecoration(slot, member, occupied, leaderKey, theme, wantBorder, wantCrown, isCircle, context)
 end
 
 function Members:CreateRoster(parent, size, gap)
@@ -125,12 +129,14 @@ function Members:CreateRoster(parent, size, gap)
         end
         totalText:SetShown(showTotal)
     end
-    local raidToggle = C.Button(frame, "", baseWidth, function()
+    local raidToggle = CreateFrame("Button", nil, frame)
+    raidToggle:SetAllPoints(frame)
+    raidToggle:RegisterForClicks("LeftButtonUp")
+    raidToggle:SetScript("OnClick", function()
         if frame.isParty then return end
         frame.showTotal = not frame.showTotal
         ApplyRaidDisplay()
-    end, { height = size + 6, radius = 6, selectionFill = false, surfaceColors = { "transparent", "rowHover", "pressed" } })
-    raidToggle:SetAllPoints(frame)
+    end)
     raidToggle:Hide()
     frame.raidToggle, frame.totalText = raidToggle, totalText
 
@@ -183,12 +189,15 @@ function Members:CreateRoster(parent, size, gap)
         end
         local used, present = 0, self.present or {}
         self.present = present
+        local wantBorder = A:GetSetting("memberClassBorder") == true
+        local wantCrown = A:GetSetting("memberLeaderMark") == true
+        local isCircle = A:GetSetting("memberIconShape") == "circle"
         for bucket = 1, 4 do
             local count, role = 0, roles[bucket]
             for _, member in ipairs(members) do
                 if (rank[Cmp.GetRole(member)] or 4) == bucket then
                     count, used = count + 1, used + 1
-                    SetSlot(slots[used], member, role, size, badgeSize, leaderKey, theme)
+                    SetSlot(slots[used], member, role, size, badgeSize, leaderKey, theme, wantBorder, wantCrown, isCircle, context)
                 end
             end
             present[bucket] = count
@@ -198,7 +207,7 @@ function Members:CreateRoster(parent, size, gap)
                 local count = math.min(5 - used, tonumber(clean(roleCounts[role])) or 0)
                 for _ = 1, count do
                     used = used + 1
-                    SetSlot(slots[used], anonymous[role], role, size, badgeSize, leaderKey, theme)
+                    SetSlot(slots[used], anonymous[role], role, size, badgeSize, leaderKey, theme, wantBorder, wantCrown, isCircle, context)
                 end
                 present[index] = count
             end
@@ -206,7 +215,7 @@ function Members:CreateRoster(parent, size, gap)
         for index, role in ipairs(roles) do
             for _ = 1, math.min(5 - used, math.max(0, capacity[index] - present[index])) do
                 used = used + 1
-                SetSlot(slots[used], nil, role, size, badgeSize, nil, theme)
+                SetSlot(slots[used], nil, role, size, badgeSize, nil, theme, wantBorder, wantCrown, isCircle, context)
             end
         end
     end

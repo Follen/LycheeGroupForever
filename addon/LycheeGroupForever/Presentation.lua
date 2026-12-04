@@ -27,13 +27,38 @@ function P.FormatLevel(minimum, maximum)
     return level and A:T("levelValue", level) or A:T("unknown")
 end
 
+local ageLocale, ageSecCache, ageMinCache, ageHourCache
+
+local function EnsureAgeCache()
+    local loc = A:GetLocale()
+    if ageLocale ~= loc then
+        ageLocale, ageSecCache, ageMinCache, ageHourCache = loc, {}, {}, {}
+    end
+end
+
 function P.FormatAge(seconds)
     seconds = C.CleanValue(seconds)
     if type(seconds) ~= "number" or not (seconds >= 0 and seconds < math.huge) then return A:T("unknown") end
     if seconds < 1 then return A:T("ageNow") end
-    if seconds < 60 then return A:T("ageSeconds", math.floor(seconds)) end
-    if seconds < 3600 then return A:T("ageMinutes", math.floor(seconds / 60)) end
-    if seconds < 86400 then return A:T("ageHours", math.floor(seconds / 3600)) end
+    EnsureAgeCache()
+    if seconds < 60 then
+        local n = math.floor(seconds)
+        local text = ageSecCache[n]
+        if not text then text = A:T("ageSeconds", n); ageSecCache[n] = text end
+        return text
+    end
+    if seconds < 3600 then
+        local n = math.floor(seconds / 60)
+        local text = ageMinCache[n]
+        if not text then text = A:T("ageMinutes", n); ageMinCache[n] = text end
+        return text
+    end
+    if seconds < 86400 then
+        local n = math.floor(seconds / 3600)
+        local text = ageHourCache[n]
+        if not text then text = A:T("ageHours", n); ageHourCache[n] = text end
+        return text
+    end
     return A:T("ageDays", math.floor(seconds / 86400))
 end
 

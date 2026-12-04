@@ -129,7 +129,7 @@ local function AddSubAreas(group, index)
     for _, activity in ipairs(group.variants) do
         local name = activity.shortName or activity.name
         if name and name ~= "" and (name ~= group.name or activity.name ~= group.name) then
-            local identity = table.concat({ tostring(activity.mapID or ""), name, activity.name or "" }, "\0")
+            local identity = tostring(activity.mapID or "") .. "\0" .. name .. "\0" .. (activity.name or "")
             local area = areas[identity]
             if not area then
                 area = { key = areaKeyBase + activity.id, parentKey = group.key, name = name,

@@ -33,7 +33,11 @@ end
 
 local function Scope(scope)
     Appearance:Initialize()
-    return assert(runtime.scopes[scope], "Unknown theme scope: " .. tostring(scope))
+    local compiled = runtime.scopes[scope]
+    if not compiled and runtime._definition then
+        compiled = A.ThemeService:CompileScope(runtime, scope)
+    end
+    return assert(compiled, "Unknown theme scope: " .. tostring(scope))
 end
 
 function Appearance:GetTheme(scope) return Copy(Scope(scope).theme) end
@@ -41,15 +45,31 @@ function Appearance:GetResolvedTheme(scope) return Copy(Scope(scope).resolved) e
 function Appearance:GetRecipes(scope) return Copy(Scope(scope).recipes) end
 function Appearance:GetElements(scope) return Copy(Scope(scope).elements) end
 function Appearance:GetUtilities(scope) return Copy(Scope(scope).utilities) end
+function Appearance:HasCustomElements(scope)
+    Appearance:Initialize()
+    local def = runtime._definition
+    local part = def and def.appearance and def.appearance[scope]
+    return part and part.elements and next(part.elements) ~= nil or false
+end
+function Appearance:GetStartupTokens(scope)
+    Appearance:Initialize()
+    local compiled = runtime.scopes[scope]
+    if compiled then return compiled.resolved end
+    local def = runtime._definition
+    local overrides = def and def.appearance and def.appearance[scope] and def.appearance[scope].tokens
+    if overrides and next(overrides) ~= nil then return Scope(scope).resolved end
+    local lib = A:GetUI()
+    return lib and lib.Theme or A.StyleDefaults[scope]
+end
 
 function Appearance:CreateContext(scope, options)
     local part, base = Scope(scope), A.ThemeDefaults.appearance[scope]
     local settings = {}
     for key, value in pairs(options or {}) do settings[key] = value end
-    settings.themeDefaults, settings.theme = Copy(part.defaults), Copy(part.theme)
-    settings.recipeDefaults, settings.recipes = base.components, Copy(part.recipes)
-    settings.elementDefaults, settings.elements = base.elements, Copy(part.elements)
-    settings.utilities = Copy(part.utilities)
+    settings.themeDefaults, settings.theme = part.defaults, part.theme
+    settings.recipeDefaults, settings.recipes = base.components, part.recipes
+    settings.elementDefaults, settings.elements = base.elements, part.elements
+    settings.utilities = part.utilities
     settings.font, settings.fontScale = A.Fonts:GetPath(), A.Fonts:GetScale()
     settings.reducedMotion = function() return A:GetSetting("reduceMotion") == true end
     local context = A:GetUI():CreateContext(settings)

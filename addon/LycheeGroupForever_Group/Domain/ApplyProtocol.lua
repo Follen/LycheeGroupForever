@@ -104,28 +104,31 @@ function Proto.EncodeDecline(partyGUID)
     return payload
 end
 
+local decodeFields = {}
+
 function Proto.Decode(payload)
     if type(payload) ~= "string" or payload == "" or #payload > Proto.MAX_PAYLOAD_BYTES then return nil end
-    local fields = {}
+    local n = 0
     for part in (payload .. "|"):gmatch("(.-)|") do
-        fields[#fields + 1] = part
+        n = n + 1
+        decodeFields[n] = part
     end
-    local kind, version = fields[1], tonumber(fields[2])
+    local kind, version = decodeFields[1], tonumber(decodeFields[2])
     if version ~= Proto.VERSION then return nil end
-    local guid = Unescape(fields[3] or "")
+    local guid = Unescape(decodeFields[3] or "")
     if guid == "" then return nil end
     if kind == "A" then
-        if #fields < 9 then return nil end
+        if n < 9 then return nil end
         return {
             kind = "APPLY",
             partyGUID = guid,
-            classFile = Unescape(fields[4]),
-            specID = tonumber(fields[5]) or 0,
-            roleMask = tonumber(fields[6]) or 4,
-            roles = Proto.DecodeRoles(fields[6]),
-            level = tonumber(fields[7]) or 0,
-            ilvl = tonumber(fields[8]) or 0,
-            note = Unescape(fields[9]),
+            classFile = Unescape(decodeFields[4]),
+            specID = tonumber(decodeFields[5]) or 0,
+            roleMask = tonumber(decodeFields[6]) or 4,
+            roles = Proto.DecodeRoles(decodeFields[6]),
+            level = tonumber(decodeFields[7]) or 0,
+            ilvl = tonumber(decodeFields[8]) or 0,
+            note = Unescape(decodeFields[9]),
         }
     elseif kind == "C" then
         return { kind = "CANCEL", partyGUID = guid }

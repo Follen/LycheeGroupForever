@@ -88,10 +88,34 @@ local function SetSafeTitle(ctx, label, result)
     end
 end
 
-local function CreateApplyDialog(host, ctx, onSubmit)
+local function ReadSavedApplyRoles(group)
+    local canTank, canHealer, canDPS = UI:GetAvailableRoles()
+    local fallback = group and group.GetRoles and group:GetRoles() or nil
+    local roles = {
+        tank = canTank and (A:GetSetting("applyRoleTank") == true or (fallback and fallback.tank == true and A:GetSetting("applyRoleTank") == nil)) or false,
+        healer = canHealer and (A:GetSetting("applyRoleHealer") == true or (fallback and fallback.healer == true and A:GetSetting("applyRoleHealer") == nil)) or false,
+        dps = canDPS and (A:GetSetting("applyRoleDps") == true) or false,
+    }
+    if not (roles.tank or roles.healer or roles.dps) then
+        if canDPS then roles.dps = true
+        elseif canHealer then roles.healer = true
+        elseif canTank then roles.tank = true end
+    end
+    return roles, canTank, canHealer, canDPS
+end
+
+local function SaveApplyPreferences(group, roles, note)
+    A:SetSetting("applyRoleTank", roles.tank == true)
+    A:SetSetting("applyRoleHealer", roles.healer == true)
+    A:SetSetting("applyRoleDps", roles.dps == true)
+    if type(note) == "string" then A:SetSetting("applyNote", note) end
+    if group and group.SetRoles then group:SetRoles(roles) end
+end
+
+local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
     local C, theme = ctx.C, ctx.Theme
     local parent, overlays = host.frame, host.overlays
-    local dialog = { roles = { tank = false, healer = false, dps = true } }
+    local dialog = { roles = { tank = false, healer = false, dps = true }, avail = { tank = true, healer = true, dps = true }, mode = "apply" }
     local scrim = CreateFrame("Button", nil, parent)
     scrim:SetAllPoints(parent)
     scrim:SetFrameStrata("DIALOG")
@@ -100,7 +124,7 @@ local function CreateApplyDialog(host, ctx, onSubmit)
     scrim:Hide()
 
     local frame = CreateFrame("Frame", nil, scrim)
-    frame:SetSize(420, 256)
+    frame:SetSize(440, 280)
     frame:SetPoint("CENTER", parent, "CENTER")
     frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
     frame:EnableMouse(true)
@@ -112,62 +136,113 @@ local function CreateApplyDialog(host, ctx, onSubmit)
     title:SetPoint("RIGHT", -56, 0)
     local close = C.IconButton(frame, "close", 32, function() dialog:Close() end)
     close:SetPoint("TOPRIGHT", -14, -14)
-    local subtitle = Text(ctx, frame, "", "font14", "muted")
+    local subtitle = Text(ctx, frame, "", "font13", "muted")
     subtitle:SetPoint("TOPLEFT", 24, -50)
     subtitle:SetPoint("RIGHT", -24, 0)
+    subtitle:SetWordWrap(true)
+    subtitle:SetMaxLines(2)
 
-    local roleChecks = {}
+    local roleButtons = {}
+    local function SyncRoleButtons()
+        for key, button in pairs(roleButtons) do
+            local avail = dialog.avail[key] == true
+            local active = avail and dialog.roles[key] == true
+            button:SetEnabled(avail)
+            button:SetActive(active)
+            button:SetPrimary(active)
+            button:SetAlpha(avail and 1 or 0.35)
+            if button.roleIcon then button.roleIcon:SetAlpha(active and 1 or 0.65) end
+        end
+    end
     for index, entry in ipairs(roleSpecs) do
         local key, role = entry[1], entry[2]
-        local check = C.Checkbox(frame, function(value)
-            dialog.roles[key] = value
-        end, { size = 32, boxSize = 18, radius = 5 })
-        check:SetPoint("TOPLEFT", 24 + (index - 1) * 116, -80)
-        local icon = C.Icon(check, 16)
-        icon:SetPoint("LEFT", check, "RIGHT", 2, 0)
+        local button = C.Button(frame, UI:T(key), 122, function()
+            if not dialog.avail[key] then return end
+            dialog.roles[key] = not dialog.roles[key]
+            SyncRoleButtons()
+        end, { variant = "compact", height = 38, radius = 10, surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
+        button:SetPoint("TOPLEFT", 24 + (index - 1) * 134, -92)
+        button.label:ClearAllPoints()
+        button.label:SetPoint("CENTER", 11, 0)
+        local icon = C.Icon(button, 18)
+        icon:SetPoint("RIGHT", button.label, "LEFT", -6, 0)
         UI:SetRoleIcon(icon, role)
-        local label = Text(ctx, frame, UI:T(key), "font14", "text")
-        label:SetPoint("LEFT", icon, "RIGHT", 6, 0)
-        check:SetHitRectInsets(0, -80, 0, 0)
-        roleChecks[key] = check
+        button.roleIcon = icon
+        roleButtons[key] = button
     end
 
-    local noteEdit = C.Edit(frame, 372, 42, false, false)
-    noteEdit:SetPoint("TOPLEFT", 24, -128)
-    noteEdit:SetPoint("TOPRIGHT", -24, -128)
+    local noteEdit = C.Edit(frame, 392, 42, false, false)
+    noteEdit:SetPoint("TOPLEFT", 24, -146)
+    noteEdit:SetPoint("TOPRIGHT", -24, -146)
     noteEdit:SetPlaceholder(UI:PageText("applyHint"))
     noteEdit.box:SetMaxLetters(90)
     noteEdit.box:SetScript("OnEnterPressed", function() dialog:Confirm() end)
 
-    local submit = C.Button(frame, UI:T("apply"), 116, function() dialog:Confirm() end,
-        { variant = "primary", height = 40 })
+    local autoCheck = C.Checkbox(frame, function(value)
+        A:SetSetting("autoApply", value == true)
+        if onSaveSettings then onSaveSettings() end
+    end, { size = 32, boxSize = 18, radius = 5 })
+    autoCheck:SetPoint("BOTTOMLEFT", 20, 22)
+    local autoLabel = Text(ctx, frame, UI:T("autoApply"), "font14", "text")
+    autoLabel:SetPoint("LEFT", autoCheck, "RIGHT", 4, 0)
+    autoCheck:SetHitRectInsets(0, -math.max(60, math.ceil(C.MeasureTextWidth(autoLabel)) + 8), 0, 0)
+
+    local submit = C.Button(frame, UI:T("apply"), 108, function() dialog:Confirm() end,
+        { variant = "primary", height = 40, radius = 20 })
     submit:SetPoint("BOTTOMRIGHT", -24, 20)
-    local cancel = C.Button(frame, UI:T("cancel"), 92, function() dialog:Close() end,
-        { variant = "tonal", height = 40 })
+    local cancel = C.Button(frame, UI:T("cancel"), 88, function() dialog:Close() end,
+        { variant = "tonal", height = 40, radius = 20 })
     cancel:SetPoint("RIGHT", submit, "LEFT", -8, 0)
 
     function dialog:Confirm()
-        local target = self.target
-        if not target then return end
         local chosen = {
-            tank = self.roles.tank == true,
-            healer = self.roles.healer == true,
-            dps = self.roles.dps == true,
+            tank = self.avail.tank and self.roles.tank == true or false,
+            healer = self.avail.healer and self.roles.healer == true or false,
+            dps = self.avail.dps and self.roles.dps == true or false,
         }
-        if not (chosen.tank or chosen.healer or chosen.dps) then chosen.dps = true end
+        if not (chosen.tank or chosen.healer or chosen.dps) then
+            if self.avail.dps then chosen.dps = true
+            elseif self.avail.healer then chosen.healer = true
+            elseif self.avail.tank then chosen.tank = true end
+        end
         local note = noteEdit.box:GetText() or ""
+        local target, mode = self.target, self.mode
         self:Close()
-        onSubmit(target, chosen, note)
+        if mode == "settings" then
+            if onSaveSettings then onSaveSettings(chosen, note) end
+        elseif target then
+            onSubmit(target, chosen, note)
+        end
     end
 
-    function dialog:Open(result, defaultRoles)
+    function dialog:Open(result, defaultRoles, mode)
+        local canTank, canHealer, canDPS = UI:GetAvailableRoles()
+        self.mode = mode or (result and "apply" or "settings")
         self.target = result
+        self.avail = { tank = canTank, healer = canHealer, dps = canDPS }
         local base = defaultRoles or { dps = true }
-        self.roles = { tank = base.tank == true, healer = base.healer == true, dps = base.dps == true }
-        if not (self.roles.tank or self.roles.healer or self.roles.dps) then self.roles.dps = true end
-        for key, check in pairs(roleChecks) do check:SetValue(self.roles[key]) end
-        ctx:SetText(subtitle, (result.activityName or UI:T("unknown")) .. " · " .. (result.leaderName or ""))
-        noteEdit.box:SetText("")
+        self.roles = {
+            tank = canTank and base.tank == true or false,
+            healer = canHealer and base.healer == true or false,
+            dps = canDPS and base.dps == true or false,
+        }
+        if not (self.roles.tank or self.roles.healer or self.roles.dps) then
+            if canDPS then self.roles.dps = true
+            elseif canHealer then self.roles.healer = true
+            elseif canTank then self.roles.tank = true end
+        end
+        SyncRoleButtons()
+        autoCheck:SetValue(A:GetSetting("autoApply") == true)
+        if self.mode == "settings" then
+            ctx:SetText(title, UI:T("applySettingsTitle"))
+            ctx:SetText(subtitle, UI:T("applySettingsHint"))
+            ctx:SetText(submit.label, UI:T("save"))
+        else
+            ctx:SetText(title, UI:PageText("applySubmit"))
+            ctx:SetText(subtitle, (result.activityName or UI:T("unknown")) .. " · " .. (result.leaderName or ""))
+            ctx:SetText(submit.label, UI:T("apply"))
+        end
+        noteEdit.box:SetText(A:GetSetting("applyNote") or "")
         overlays:Show("find.apply")
         ctx.Motion:Reveal(frame, "CENTER", parent, "CENTER", 0, 0, 0, 12, theme.windowPageMotionDuration or 0.16)
         noteEdit.box:SetFocus()
@@ -287,15 +362,39 @@ UI.Pages.find = function(host, container, ctx)
     autoAccept.label:ClearAllPoints()
     autoAccept.track:ClearAllPoints()
     autoAccept.track:SetPoint("RIGHT", autoAccept, "RIGHT", 0, 0)
-    autoAccept.label:SetPoint("RIGHT", autoAccept.track, "LEFT", -10, 0)
-    autoAccept:SetWidth(math.ceil(C.MeasureTextWidth(autoAccept.label)) + (ctx.Theme.switchWidth or 44) + 12)
-    autoAccept:SetPoint("RIGHT", -16, 0)
+    autoAccept.label:SetPoint("RIGHT", autoAccept.track, "LEFT", -8, 0)
+    autoAccept:SetWidth(math.ceil(C.MeasureTextWidth(autoAccept.label)) + (ctx.Theme.switchWidth or 44) + 10)
+    autoAccept:SetPoint("RIGHT", -14, 0)
+
+    local autoApply = C.Check(appBar, "", function(value)
+        A:SetSetting("autoApply", value == true)
+    end)
+    autoApply:SetSize(ctx.Theme.switchWidth or 44, 26)
+    autoApply.track:ClearAllPoints()
+    autoApply.track:SetPoint("CENTER")
+    autoApply:SetPoint("RIGHT", autoAccept, "LEFT", -12, 0)
+
+    local applyRoleButton = C.Button(appBar, UI:T("autoApply"), 96, function()
+        page:OpenApplySettings()
+    end, { variant = "text", selectionFill = false, height = 28 })
+    applyRoleButton:SetTextColors("muted", "text", "brand")
+    applyRoleButton.label:ClearAllPoints()
+    applyRoleButton.label:SetPoint("RIGHT", applyRoleButton, "RIGHT", -4, 0)
+    applyRoleButton.roleIcons = {}
+    for index, entry in ipairs(roleSpecs) do
+        local icon = C.Icon(applyRoleButton, 15)
+        UI:SetRoleIcon(icon, entry[2])
+        icon:Hide()
+        applyRoleButton.roleIcons[entry[1]] = icon
+    end
+    applyRoleButton:SetPoint("RIGHT", autoApply, "LEFT", -4, 0)
+
     local lycheeToggle = C.Button(appBar, UI:T("lycheeOnly"), 112, function()
         local current = page.group:GetFilters()
         page:Apply({ lycheeOnly = not current.lycheeOnly })
     end, { variant = "compact", height = 28, radius = 8, surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
     lycheeToggle:SetWidth(math.max(96, math.ceil(C.MeasureTextWidth(lycheeToggle.label)) + 24))
-    lycheeToggle:SetPoint("RIGHT", autoAccept, "LEFT", -14, 0)
+    lycheeToggle:SetPoint("RIGHT", applyRoleButton, "LEFT", -10, 0)
     appSummary:SetPoint("RIGHT", lycheeToggle, "LEFT", -10, 0)
 
     local activity = Text(ctx, main, "", "font24", "text")
@@ -331,6 +430,7 @@ UI.Pages.find = function(host, container, ctx)
     header:SetState(A.Appearance:GetTableState("findResults"))
     list = C.List(main, 640, 1, 53, function(id, button, row) page:Select(id, button, row) end,
         function(row, id) page:Tooltip(row, id) end)
+    page.list = list
     list:SetGutter(14)
     list:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
     list:SetStyle({ singleLine = true, alternateRows = true, selectionFill = false, selectionMark = false, radius = 8 })
@@ -369,7 +469,7 @@ UI.Pages.find = function(host, container, ctx)
         local cell = header.columns.activities
         local baseX = (cell and cell.x or 0) + 6
         local colWidth = math.max(60, (cell and cell.width or 240) - 12)
-        local filters = page.group and page.group:GetFilters()
+        local filters = page.cachedFilters or (page.group and page.group:GetFilters())
         local ordered, matchedCount, total = CollectRowActivities(result, filters)
         local p1, p2, more = row.actPairs[1], row.actPairs[2], row.activityMore
         if total == 0 then
@@ -517,7 +617,16 @@ UI.Pages.find = function(host, container, ctx)
             local result = self.rows[control.key]
             if result and result.id == self.clickID and result.partyGUID == self.clickGUID and result.leaderName == self.clickName then
                 if result.isLychee then
-                    self:OpenApply(result)
+                    if A:GetSetting("autoApply") == true then
+                        local saved = ReadSavedApplyRoles(self.group)
+                        if saved.tank or saved.healer or saved.dps then
+                            self:SubmitApply(result, saved, A:GetSetting("applyNote") or "")
+                        else
+                            self:OpenApply(result)
+                        end
+                    else
+                        self:OpenApply(result)
+                    end
                 else
                     self:Whisper(result)
                 end
@@ -571,21 +680,39 @@ UI.Pages.find = function(host, container, ctx)
         end
     end
 
-    function page:OpenApply(result)
-        if not result or not result.isLychee then return end
+    function page:EnsureApplyDialog()
         if not applyDialog then
             applyDialog = CreateApplyDialog(host, ctx, function(target, chosen, note)
-                local ok, err = self.group:ApplyToResult(target.id, target.partyGUID, target.leaderName, chosen, note)
-                if ok then
-                    UI:ShowNotice(UI:PageText("applySent"))
-                    self:SyncApplications()
-                    self:UpdateResults({ [target.id] = true })
-                elseif err then
-                    UI:ShowNotice(err)
-                end
+                SaveApplyPreferences(self.group, chosen, note)
+                self:SubmitApply(target, chosen, note)
+            end, function(chosen, note)
+                if chosen then SaveApplyPreferences(self.group, chosen, note) end
+                self:SyncApplications()
             end)
         end
-        applyDialog:Open(result, self.group:GetRoles())
+        return applyDialog
+    end
+
+    function page:SubmitApply(target, chosen, note)
+        local ok, err = self.group:ApplyToResult(target.id, target.partyGUID, target.leaderName, chosen, note)
+        if ok then
+            UI:ShowNotice(UI:PageText("applySent"))
+            self:SyncApplications()
+            self:UpdateResults({ [target.id] = true })
+        elseif err then
+            UI:ShowNotice(err)
+        end
+    end
+
+    function page:OpenApply(result)
+        if not result or not result.isLychee then return end
+        local saved = ReadSavedApplyRoles(self.group)
+        self:EnsureApplyDialog():Open(result, saved, "apply")
+    end
+
+    function page:OpenApplySettings()
+        local saved = ReadSavedApplyRoles(self.group)
+        self:EnsureApplyDialog():Open(nil, saved, "settings")
     end
 
     function page:OpenApplicationsMenu(anchor)
@@ -616,6 +743,26 @@ UI.Pages.find = function(host, container, ctx)
         ctx:SetText(appButton.label, UI:T("applications") .. "  " .. active .. " / 5")
         appButton:SetWidth(math.ceil(appButton.label:GetStringWidth()) + 20)
         autoAccept:SetValue(A:GetSetting("autoAcceptInvite") == true)
+        autoApply:SetValue(A:GetSetting("autoApply") == true)
+        local savedRoles = ReadSavedApplyRoles(self.group)
+        local shownRoles = {}
+        for _, entry in ipairs(roleSpecs) do
+            local key = entry[1]
+            local icon = applyRoleButton.roleIcons[key]
+            if savedRoles[key] then
+                shownRoles[#shownRoles + 1] = icon
+                icon:Show()
+            else
+                icon:Hide()
+            end
+        end
+        local iconSpan = #shownRoles > 0 and (#shownRoles * 17 + 4) or 0
+        for index, icon in ipairs(shownRoles) do
+            icon:ClearAllPoints()
+            icon:SetPoint("LEFT", applyRoleButton, "LEFT", 6 + (index - 1) * 17, 0)
+        end
+        local labelW = math.ceil(C.MeasureTextWidth(applyRoleButton.label))
+        applyRoleButton:SetWidth(iconSpan + labelW + 12)
         local apps = self.group:GetApplications(self.category)
         if #apps == 0 then
             ctx:SetText(appSummary, UI:T("noActiveApplications"))
@@ -741,6 +888,7 @@ UI.Pages.find = function(host, container, ctx)
 
     function page:SyncPreferences()
         local current = self.group:GetFilters()
+        self.cachedFilters = current
         local modeText = UI:T(current.searchMode == "leader" and "leader" or "searchModeTitle")
         ctx:SetText(mode.label, modeText)
         mode:SetWidth(math.max(52, math.ceil(C.MeasureTextWidth(mode.label)) + 20))

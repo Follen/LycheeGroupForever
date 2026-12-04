@@ -178,15 +178,27 @@ function C:Reset(keys, options)
     return Write(changes, options, true)
 end
 
+local settingPaths = {}
+
 function C:GetSetting(key)
     if type(key) == "string" then
-        return self:Get(Definition(key) and key or "settings." .. key)
+        local path = settingPaths[key]
+        if not path then
+            path = Definition(key) and key or ("settings." .. key)
+            settingPaths[key] = path
+        end
+        return self:Get(path)
     end
 end
 
 function C:SetSetting(key, value)
     if type(key) ~= "string" or value == nil then return false, A:T("invalidSetting", tostring(key)) end
-    return self:Set({ [Definition(key) and key or "settings." .. key] = value })
+    local path = settingPaths[key]
+    if not path then
+        path = Definition(key) and key or ("settings." .. key)
+        settingPaths[key] = path
+    end
+    return self:Set({ [path] = value })
 end
 
 local definitions = {}
@@ -206,6 +218,11 @@ Setting("defaultNote", "neutral", nil, { "positive", "neutral", "caution" })
 Setting("reminders", "all", nil, { "all", "positive", "caution", "off" })
 Setting("rememberFilters", true, "character")
 Setting("autoAcceptInvite", false, "character")
+Setting("autoApply", false, "character")
+Setting("applyNote", "", "character")
+Setting("applyRoleTank", false, "character")
+Setting("applyRoleHealer", false, "character")
+Setting("applyRoleDps", true, "character")
 Setting("defaultSort", "default", "character", { "default", "oldest", "newest", "level", "activity", "leader" })
 Setting("reduceMotion", false)
 Setting("nativeLFGEntry", false)

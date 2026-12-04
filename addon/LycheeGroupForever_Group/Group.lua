@@ -2,7 +2,8 @@ local _, G = ...
 local A = _G.LycheeGroupForever
 local C, E, registry = A.Platform.Compat, A.Events, A.Registry
 local P, F = G.Preferences, G.FilterSort
-local views, current, extras = {}, nil, {}
+local views, current, extras, filterCache = {}, nil, {}, {}
+local Wipe = wipe or function(t) for k in pairs(t) do t[k] = nil end return t end
 local requestedActivities, initialized
 G.CHANGED = "GROUP_CHANGED"
 G.Roster = A.Platform.Roster
@@ -59,16 +60,21 @@ end
 
 function G:GetFilters(category)
     category = tostring(P.CategoryID(category) or P.CategoryID(current) or tonumber(A.FindPreferences:InitialCategory()))
+    local cached = filterCache[category]
+    if cached then return cached end
     local filters = A.FindPreferences:Category(category)
     local session = extras[category]
     if session then filters.keyword, filters.notes = session.keyword, session.notes end
-    return P.Normalize(filters, category)
+    cached = P.Normalize(filters, category)
+    filterCache[category] = cached
+    return cached
 end
 
 function G:SetCategory(category)
     local id = P.CategoryID(category)
     if not id then return false, self:T("invalidActivity") end
     current = tostring(id)
+    filterCache[current] = nil
     self.Search:SelectCategory(id)
     local ok, reason = A.FindPreferences:SetCategory(current)
     self.Results:SetFilters(self:GetFilters())
@@ -77,7 +83,9 @@ end
 
 function G:SetFilters(changes)
     if type(changes) ~= "table" then return false, self:T("invalidAction") end
-    local filters = self:GetFilters()
+    local currentFilters = self:GetFilters()
+    local filters = {}
+    for key, value in pairs(currentFilters) do filters[key] = value end
     for key, value in pairs(changes) do
         if filters[key] == nil or key == "category" then return false, self:T("unknownSetting", tostring(key)) end
         filters[key] = value
@@ -89,6 +97,7 @@ function G:SetFilters(changes)
     local ok, reason = A.FindPreferences:SetFilters(category, filters)
     if not ok then return false, reason end
     extras[category] = session
+    filterCache[category] = nil
     if self:HasViews("search") then EnsureNotes() end
     self.Results:SetFilters(self:GetFilters(category))
     return true
@@ -114,11 +123,11 @@ function G:SearchFromClick(category, activities)
     return self.Search:StartFromClick(category, activities)
 end
 
-function G:GetCategories() return F.Copy(self.Catalog:GetCategories()) end
-function G:GetCategory(key) return F.Copy(self.Catalog:GetCategory(key)) end
-function G:GetActivity(id) return F.Copy(self.Catalog:GetActivity(id)) end
-function G:GetActivities(key) return F.Copy(self.Catalog:GetActivities(key)) end
-function G:GetActivityGroups(key) return F.Copy(self.Catalog:GetGroups(key)) end
+function G:GetCategories() return self.Catalog:GetCategories() end
+function G:GetCategory(key) return self.Catalog:GetCategory(key) end
+function G:GetActivity(id) return self.Catalog:GetActivity(id) end
+function G:GetActivities(key) return self.Catalog:GetActivities(key) end
+function G:GetActivityGroups(key) return self.Catalog:GetGroups(key) end
 function G:GetSearchState() return self.Search:GetState() end
 function G:GetSearchError() return self.Search:GetSearchError() end
 function G:SubmitPendingSearchFromClick() return self.Search:SubmitPendingFromClick() end
@@ -171,6 +180,7 @@ function G:Initialize()
         for key in pairs(keys) do self.Results:NoteChanged(key) end
     end, self)
     E:On(E.CONFIGURATION_CHANGED, function(changes)
+        Wipe(filterCache)
         if self:HasViews("search") then
             if changes["settings.notesEnabled"] or changes["settings.notesHasRecords"] then
                 EnsureNotes()
