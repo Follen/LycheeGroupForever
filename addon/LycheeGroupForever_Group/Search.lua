@@ -55,7 +55,7 @@ end
 function S:EndBrowse()
     local request = self:ClearInFlight()
     if request then self.drainUntil = request.expires end
-    self.category, self.pending, self.errorKey, self.state = nil, nil, nil, "idle"
+    self.category, self.pending, self.errorKey, self.state, self.failures, self.retryAt = nil, nil, nil, "idle", 0, nil
     G.Results:Reset(nil)
     G.Game:RefreshSubscriptions()
     G:Notify("search")

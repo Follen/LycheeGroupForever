@@ -522,6 +522,19 @@ local function TestAdapters(eq, fixture)
     Advance(1)
     eq(bulkReads, 1)
 
+    local resetCalls = #calls
+    eq(group:SearchFromClick(2, { 805 }), true)
+    eq(#calls, resetCalls + 1)
+    Emit("LFG_LIST_SEARCH_FAILED", "THROTTLED")
+    local throttleState, throttlePending, throttleDelay = group:GetSearchState()
+    eq(throttleState, "throttled")
+    eq(throttlePending, true)
+    eq(throttleDelay, 5)
+    eq(group:SearchFromClick(114, 701), true)
+    eq(#calls, resetCalls + 2)
+    Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    group:Detach(searchView)
+
     eq(group:GetActiveVoiceMode(), 0)
     voiceChannel = 17
     eq(group:GetActiveVoiceMode(), 1)
