@@ -218,14 +218,23 @@ UI.Pages.find = function(host, container, ctx)
     local searchGlyph = C.Glyph(input, "search", 18)
     searchGlyph:SetPoint("LEFT", input, "LEFT", 16, 0)
 
+    local filterChevron
     local filters = C.Button(input, UI:T("filters"), 84, function()
-        if not drawer then drawer = UI:NewFilterDrawer(host, ctx, function(changes) page:Apply(changes) end) end
-        drawer:Open(page.category, page.group:GetFilters(), page.visible)
+        if not drawer then
+            drawer = UI:NewFilterDrawer(host, ctx, function(changes) page:Apply(changes) end, function(open)
+                if filterChevron then filterChevron:SetRotation(open and -math.pi / 2 or 0) end
+            end)
+        end
+        if drawer:IsOpen() then
+            drawer:Close()
+        else
+            drawer:Open(page.category, page.group:GetFilters(), page.visible)
+        end
     end, { variant = "text", selectionFill = false, height = 32 })
     filters:SetTextColors("muted", "text", "brand")
     filters.label:ClearAllPoints()
     filters.label:SetPoint("LEFT", filters, "LEFT", 12, 0)
-    local filterChevron = C.Icon(filters, 12)
+    filterChevron = C.Icon(filters, 12)
     filterChevron:SetTexture(theme.media .. "chevron.tga")
     filterChevron:SetVertexColor(unpack(theme.muted))
     filterChevron:SetPoint("RIGHT", filters, "RIGHT", -10, 0)

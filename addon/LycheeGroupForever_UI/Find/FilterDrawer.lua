@@ -22,7 +22,7 @@ local function Choices(keys, labels)
     return items
 end
 
-function UI:NewFilterDrawer(host, ctx, onChange)
+function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
     local C, theme = ctx.C, ctx.Theme
     local parent, overlays = host.frame, host.overlays
     local drawer = {}
@@ -237,6 +237,7 @@ function UI:NewFilterDrawer(host, ctx, onChange)
         slider:SetValue(0)
         self:Sync(category, filters, count)
         overlays:Show("find.filters")
+        if onToggle then onToggle(true) end
         ctx.Motion:Reveal(frame, "TOPRIGHT", parent, "TOPRIGHT", -20, -76, theme.findFilterMotionOffset or 8, 0,
             theme.findFilterMotionDuration or 0.18)
     end
@@ -252,6 +253,7 @@ function UI:NewFilterDrawer(host, ctx, onChange)
         onClose = function()
             ctx.Motion:FinishPlacement(frame)
             ctx:CloseMenu()
+            if onToggle then onToggle(false) end
         end,
     })
 

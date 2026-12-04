@@ -109,7 +109,10 @@ function UI:NewPresetsDrawer(parent, ctx, getDraft, applyPreset, onToggle)
         if open then
             if self.height then self:Reflow(self.height) end
             self:Refresh()
+            ctx.Motion:Alpha(body, 1, 0.14, 0)
         else
+            ctx.Motion:Stop(body)
+            body:SetAlpha(1)
             list:Clear()
             self.presets = {}
         end
@@ -139,6 +142,8 @@ function UI:NewPresetsDrawer(parent, ctx, getDraft, applyPreset, onToggle)
     end
 
     function drawer:Leave()
+        ctx.Motion:Stop(body)
+        body:SetAlpha(1)
         name.box:ClearFocus()
         name.box:SetText("")
         list:Clear()

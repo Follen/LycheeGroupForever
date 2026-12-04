@@ -445,16 +445,20 @@ UI.Pages.create = function(host, container, ctx)
             if picker then picker:Close() end
             UI.Native:ReleaseComment()
             self.comment = nil
+            local wasHidden = not summary:IsShown()
             form:Hide()
             summary:Show()
+            if wasHidden then ctx.Motion:Alpha(summary, 1, 0.14, 0.25) end
             local act = listing.activityID and self.group:GetActivity(listing.activityID)
             UI:SetActivityIcon(listingIcon, act or { categoryID = listing.categoryID })
             ctx:SetText(listingMeta, listing.activityName or UI:T("unknown"))
             ctx:SetText(listingTitle, (listing.comment and listing.comment ~= "") and listing.comment or self.group:T("recruiting"))
             self:SyncApplicants()
         else
+            local wasHidden = not form:IsShown()
             summary:Hide()
             form:Show()
+            if wasHidden then ctx.Motion:Alpha(form, 1, 0.14, 0.25) end
             if not self.comment then self:AcquireComment() end
         end
         cancel:SetShown(self.editing == true)
@@ -538,6 +542,10 @@ UI.Pages.create = function(host, container, ctx)
     function page:Leave()
         if not self.active then return end
         self.active = nil
+        ctx.Motion:Stop(form)
+        ctx.Motion:Stop(summary)
+        form:SetAlpha(1)
+        summary:SetAlpha(1)
         E:OffOwner(self)
         if picker then picker:Close() end
         ctx:CloseMenu()

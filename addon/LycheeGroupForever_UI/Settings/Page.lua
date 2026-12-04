@@ -635,7 +635,15 @@ function Page:Select(id)
         self.panel.frame:Show()
         self.ctx.Motion:Alpha(self.panel.frame, 1, 0.14, 0)
     end
-    for item, button in pairs(self.buttons) do button:SetActive(item == id) end
+    local target
+    for item, button in pairs(self.buttons) do
+        local active = item == id
+        button:SetActive(active)
+        if active then target = button end
+    end
+    if target and self.railSelection then
+        self.railSelection:Select(0, target.tabY, self.rail:GetWidth(), 38, self.rail:IsVisible())
+    end
     self:Sync()
 end
 
@@ -649,12 +657,19 @@ function Page:RefreshSections()
         local button = self.buttons[id]
         if not button then
             local width = self.rail:GetWidth()
-            button = C.Navigation(self.rail, title, width, function() self:Select(id) end)
-            button.label:SetWidth(width - 30)
+            button = C.Button(self.rail, title, width, function() self:Select(id) end,
+                { height = 38, radius = 8, fontSize = "font14", lineHeight = "line20", selectionFill = false })
+            button:SetTextColors("muted", "text", "onSecondaryContainer")
+            if self.railSelection then button:SetFrameLevel(self.railSelection:GetFrameLevel() + 1) end
+            button.label:ClearAllPoints()
+            button.label:SetPoint("LEFT", 16, 0)
+            button.label:SetJustifyH("LEFT")
+            button.label:SetWidth(width - 28)
             self.buttons[id] = button
         end
         ctx:SetText(button.label, title)
-        button:SetPoint("TOPLEFT", 0, -(index - 1) * 42)
+        button.tabY = -(index - 1) * 42
+        button:SetPoint("TOPLEFT", 0, button.tabY)
         button:SetHeight(38)
     end
     self.rail:SetHeight(math.max(1, #sections * 42))
@@ -727,7 +742,10 @@ function Page:Reflow(width, height)
     self.rail:SetWidth(railWidth)
     for _, button in pairs(self.buttons) do
         button:SetWidth(railWidth)
-        button.label:SetWidth(railWidth - 30)
+        button.label:SetWidth(railWidth - 28)
+        if button.active and self.railSelection and button.tabY then
+            self.railSelection:Select(0, button.tabY, railWidth, 38, false)
+        end
     end
     self.contentWidth = math.max(1, width - railWidth - 86)
     for _, panel in pairs(self.panels) do
@@ -763,6 +781,7 @@ UI.Pages.settings = function(host, container, ctx)
     railScroll:SetWidth(190)
     self.rail = CreateFrame("Frame", nil, railScroll)
     self.rail:SetSize(190, 1)
+    self.railSelection = ctx.C.Selection(self.rail, { radius = 8, mark = true })
     railScroll:SetScrollChild(self.rail)
     railScroll:EnableMouseWheel(true)
     railScroll:SetScript("OnMouseWheel", function(scroll, delta)
