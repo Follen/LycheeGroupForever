@@ -394,6 +394,15 @@ UI.Pages.find = function(host, container, ctx)
     end
 
     function page:Whisper(result)
+        if A:GetSetting("confirmWhisper") == true then
+            local pending = self.pendingWhisper
+            if not (pending and pending.id == result.id and pending.guid == result.partyGUID) then
+                self.pendingWhisper = { id = result.id, guid = result.partyGUID }
+                UI:ShowNotice(UI:T("whisperConfirmAgain", result.leaderName or ""))
+                return
+            end
+            self.pendingWhisper = nil
+        end
         local ok, reason = self.group:WhisperResult(result.id, result.partyGUID, result.leaderName)
         if not ok and reason then UI:ShowNotice(reason) end
     end
@@ -502,6 +511,7 @@ UI.Pages.find = function(host, container, ctx)
         if drawer then drawer:Close() end
         self:HideTooltip()
         self.clickRow = nil
+        self.pendingWhisper = nil
         self.rows = {}
         list:Clear()
     end
@@ -539,7 +549,8 @@ UI.Pages.find = function(host, container, ctx)
             or changes["settings.memberIconShape"] or changes["settings.memberLeaderMark"] then
             self:UpdateResults(nil, true)
         end
-        if changes["settings.rememberFilters"] or changes["settings.find.categories." .. self.category] then
+        if changes["settings.rememberFilters"] or changes["settings.defaultSort"]
+            or changes["settings.find.categories." .. self.category] then
             self:SyncPreferences()
         end
         if changes["layout.find.railCollapsed"] then

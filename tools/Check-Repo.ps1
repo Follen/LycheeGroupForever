@@ -131,7 +131,9 @@ if (-not $SkipLock -and (Test-Path $lockPath)) {
 
 $luaExe = Get-Command lua -ErrorAction SilentlyContinue
 $addonDir = Join-Path $repoRoot "addon"
-if ($luaExe -and (Test-Path $addonDir)) {
+if (-not $luaExe) {
+    Add-Failure "Required tool 'lua' (Lua 5.1) was not found on PATH"
+} elseif (Test-Path $addonDir) {
     $luaFiles = Get-ChildItem -Path $addonDir -Recurse -File -Filter "*.lua"
     foreach ($lf in $luaFiles) {
         $rel = $lf.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
@@ -145,33 +147,43 @@ if ($luaExe -and (Test-Path $addonDir)) {
 }
 
 $runner = Join-Path $repoRoot "tests\runner.lua"
-if (-not $SkipTests -and $luaExe -and (Test-Path $runner)) {
-    Push-Location $repoRoot
-    try {
-        & $luaExe.Source $runner
-        if ($LASTEXITCODE -ne 0) {
-            Add-Failure "Offline Lua 5.1 test runner failed with exit code $LASTEXITCODE"
+if (-not $SkipTests) {
+    if (-not $luaExe) {
+        Add-Failure "Cannot run tests/runner.lua without 'lua' on PATH"
+    } elseif (Test-Path $runner) {
+        Push-Location $repoRoot
+        try {
+            & $luaExe.Source $runner
+            if ($LASTEXITCODE -ne 0) {
+                Add-Failure "Offline Lua 5.1 test runner failed with exit code $LASTEXITCODE"
+            }
+        } finally {
+            Pop-Location
         }
-    } finally {
-        Pop-Location
     }
 }
 
 $lycheedev = Get-Command lycheedev -ErrorAction SilentlyContinue
-if (-not $SkipValidate -and $lycheedev -and (Test-Path $addonDir)) {
-    $addonFolders = Get-ChildItem -Path $addonDir -Directory | Sort-Object Name
-    foreach ($af in $addonFolders) {
-        $valOut = & $lycheedev.Source source validate --product forever --addon $af.FullName 2>&1 | Out-String
-        if ($LASTEXITCODE -ne 0) {
-            Add-Failure "lycheedev source validate failed for $($af.Name): $valOut"
-        } else {
-            try {
-                $parsed = $valOut | ConvertFrom-Json
-                if (-not $parsed.ok) {
-                    Add-Failure "lycheedev source validate reported ok=false for $($af.Name)"
+if (-not $SkipValidate -and (Test-Path $addonDir)) {
+    if (-not $lycheedev) {
+        Add-Failure "Required tool 'lycheedev' was not found on PATH"
+    } else {
+        $addonFolders = Get-ChildItem -Path $addonDir -Directory | Sort-Object Name
+        foreach ($af in $addonFolders) {
+            $valOut = & $lycheedev.Source source validate --product forever --addon $af.FullName 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0) {
+                Add-Failure "lycheedev source validate failed for $($af.Name): $valOut"
+            } else {
+                try {
+                    $parsed = $valOut | ConvertFrom-Json
+                    if (-not $parsed.ok) {
+                        Add-Failure "lycheedev source validate reported ok=false for $($af.Name)"
+                    } else {
+                        Write-Output "lycheedev source validate: PASS $($af.Name)"
+                    }
+                } catch {
+                    Add-Failure "lycheedev source validate non-JSON output for $($af.Name)"
                 }
-            } catch {
-                Add-Failure "lycheedev source validate non-JSON output for $($af.Name)"
             }
         }
     }

@@ -119,7 +119,6 @@ end
 
 local definitions = {}
 for path, definition in pairs({
-    ["settings.autoRefresh"] = { default = false, storage = "character" },
     ["settings.confirmWhisper"] = { default = false, storage = "character" },
     ["settings.notesRemindOnInvite"] = { default = true },
     ["settings.notesRemindOnParty"] = { default = true },
@@ -153,8 +152,14 @@ Register("browse", 30, Local("Find a Group", "寻队偏好"), {
     { kind = "choice", key = "defaultSort", label = Local("Default sort", "默认排序"), help = Local("Set the default order of search results.", "选择寻队结果的默认顺序。"),
         choices = function() return { Choice("default", "Game order", "游戏默认"), Choice("oldest", "Oldest listings", "最早发布"),
             Choice("newest", "Newest listings", "最近发布"), Choice("level", "Level", "等级"),
-            Choice("activity", "Activity", "活动"), Choice("leader", "Leader", "队长") } end },
-    Toggle("autoRefresh", "Auto-refresh results", "自动刷新结果", "Refresh search results while browsing.", "浏览队伍时自动刷新结果。"),
+            Choice("activity", "Activity", "活动"), Choice("leader", "Leader", "队长") } end,
+        set = function(value)
+            local ok, err = A:SetSetting("defaultSort", value)
+            if ok and A.FindPreferences and A.FindPreferences.SetSort then
+                A.FindPreferences:SetSort(value)
+            end
+            return ok, err
+        end },
     Toggle("confirmWhisper", "Confirm whispers", "密语确认", "Confirm before opening a whisper to a group leader.", "打开队长的密语输入前先确认。"),
 })
 

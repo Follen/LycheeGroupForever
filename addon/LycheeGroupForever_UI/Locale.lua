@@ -47,6 +47,7 @@ local strings = {
     nativeUnavailable = { "The game’s description field is unavailable right now.", "游戏的原生说明输入框暂不可用。" },
     nativeAuthenticator = { "An Authenticator is required to enter a description.", "填写说明需要绑定安全令。" },
     nativeRequired = { "Enter a description for your group.", "请输入队伍说明。" },
+    whisperConfirmAgain = { "Click %s again to confirm whisper.", "再次点击 %s 以确认密语。" },
     import = { "Import", "导入" },
     export = { "Export", "导出" },
     selectAll = { "Select all", "全选" },
