@@ -626,13 +626,14 @@ function Page:Select(id)
         self:StopCapture()
         self.deferred = nil
         if self.panel then
-            self.ctx.Motion:FinishPlacement(self.panel.frame)
+            self.ctx.Motion:Stop(self.panel.frame)
+            self.panel.frame:SetAlpha(1)
             self.panel.frame:Hide()
         end
         self.selected = id
         self.panel = self.panels[id] or self:BuildPanel(section)
         self.panel.frame:Show()
-        self.ctx.Motion:Reveal(self.panel.frame, "TOPLEFT", self.viewport, "TOPLEFT", 16, -16, 0, 12, 0.16)
+        self.ctx.Motion:Alpha(self.panel.frame, 1, 0.14, 0)
     end
     for item, button in pairs(self.buttons) do button:SetActive(item == id) end
     self:Sync()
@@ -696,7 +697,10 @@ function Page:Leave()
     if self.unsubscribe then self.unsubscribe(); self.unsubscribe = nil end
     self:StopCapture()
     self:SetCopy(nil, true)
-    if self.panel then self.ctx.Motion:FinishPlacement(self.panel.frame) end
+    if self.panel then
+        self.ctx.Motion:Stop(self.panel.frame)
+        self.panel.frame:SetAlpha(1)
+    end
     self.ctx:CloseMenu()
     UI:HideTooltip()
 end

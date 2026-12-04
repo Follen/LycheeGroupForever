@@ -240,17 +240,17 @@ UI.Pages.find = function(host, container, ctx)
     appButton:SetPoint("LEFT", 8, 0)
     local appSummary = Text(ctx, appBar, UI:T("noActiveApplications"), "font13", "muted")
     appSummary:SetPoint("LEFT", appButton, "RIGHT", 6, 0)
-    local autoAccept = C.Switch(appBar, function(value)
+    local autoAccept = C.Check(appBar, UI:T("autoAcceptInvite"), function(value)
         A:SetSetting("autoAcceptInvite", value == true)
     end)
+    autoAccept:SetHeight(32)
+    autoAccept:SetWidth(math.max(132, math.ceil(C.MeasureTextWidth(autoAccept.label)) + (ctx.Theme.switchLabelX or 56) + 8))
     autoAccept:SetPoint("RIGHT", -12, 0)
-    local autoAcceptLabel = Text(ctx, appBar, UI:T("autoAcceptInvite"), "font13", "muted")
-    autoAcceptLabel:SetPoint("RIGHT", autoAccept, "LEFT", -8, 0)
     local lycheeToggle = C.Button(appBar, UI:T("lycheeOnly"), 116, function()
         local current = page.group:GetFilters()
         page:Apply({ lycheeOnly = not current.lycheeOnly })
     end, { variant = "compact", height = 28, radius = 8 })
-    lycheeToggle:SetPoint("RIGHT", autoAcceptLabel, "LEFT", -14, 0)
+    lycheeToggle:SetPoint("RIGHT", autoAccept, "LEFT", -12, 0)
     appSummary:SetPoint("RIGHT", lycheeToggle, "LEFT", -10, 0)
 
     local activity = Text(ctx, main, "", "font24", "text")
@@ -576,8 +576,7 @@ UI.Pages.find = function(host, container, ctx)
         local state, pending = self.group:GetSearchState()
         local busy = state == "searching"
         if ctx.Motion and ctx.Motion.Spin then
-            if busy then ctx.Motion:Spin(refresh.icon.texture or refresh.icon, 0.9)
-            else ctx.Motion:StopSpin(refresh.icon.texture or refresh.icon) end
+            ctx.Motion:Spin(refresh.icon, busy, 0.9)
         end
         local message
         if busy then message = UI:T("searching")
@@ -720,7 +719,7 @@ UI.Pages.find = function(host, container, ctx)
         E:OffOwner(self)
         self.group:Detach(self)
         ctx.Motion:FinishRect(rail)
-        if ctx.Motion and ctx.Motion.StopSpin then ctx.Motion:StopSpin(refresh.icon.texture or refresh.icon) end
+        if ctx.Motion and ctx.Motion.Spin then ctx.Motion:Spin(refresh.icon, false) end
         input.box:ClearFocus()
         if picker then picker:Close() end
         if drawer then drawer:Close() end

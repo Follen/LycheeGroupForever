@@ -261,16 +261,26 @@ local function Dense200Churn()
         }
     end
     local filters = P.Normalize({ category = "2", sort = "default" })
-    local prev = {}
+    local prevPos, prevRev = {}, {}
     local start = GetTimePreciseSec()
     for cycle = 1, 25 do
         local dirty = ((cycle - 1) % 200) + 1
         rows[dirty].rev = rows[dirty].rev + 1
         rows[dirty].age = rows[dirty].age + 1
         local selected = F.Select(rows, filters, {})
-        local diff = F.ChangedKeys(prev, selected)
+        local diff = {}
+        local nextPos, nextRev = {}, {}
+        for index = 1, #selected do
+            local row = selected[index]
+            local id = row.id
+            nextPos[id], nextRev[id] = index, row.rev
+            if prevPos[id] ~= index or prevRev[id] ~= row.rev then diff[id] = true end
+        end
+        for id in pairs(prevPos) do
+            if not nextPos[id] then diff[id] = true end
+        end
         assert(#selected == 200 and diff[dirty] == true, "200-row churn diff mismatch")
-        prev = selected
+        prevPos, prevRev = nextPos, nextRev
     end
     local elapsedMs = (GetTimePreciseSec() - start) * 1000
     local protoState = Proto.NewState()

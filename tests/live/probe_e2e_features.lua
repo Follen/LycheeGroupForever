@@ -282,6 +282,8 @@ Step(0.06, function()
     settings = OpenPage("settings")
     Click(settings.buttons.display)
     assert(settings.selected == "display", "Appearance and Scale did not open")
+    assert(settings.panel.frame:GetWidth() > 200 and settings.panel.frame:GetHeight() > 200,
+        "Settings panel collapsed to zero size")
     for _, row in ipairs(settings.panel.rows) do
         if row.definition.key == "fontScale" then font = row end
         if row.definition.choices and row.definition.set and not row.definition.key then theme = row end

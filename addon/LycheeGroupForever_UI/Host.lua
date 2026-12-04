@@ -86,23 +86,23 @@ local function CreateNav(host, parent, entry, primary)
             button.icon = C.Glyph(button, icon, theme.hostIconWidth or 22)
             button.icon:SetPoint("LEFT", button, "LEFT", theme.hostIconLeftX or 4, 0)
         end
-        button.navigationStyle = C.Style(button, {
-            recipe = "navigationText", variant = "icons", slots = { root = button, label = label },
-        })
-        button.navigationStyle:Bind(button, { hover = true })
         button:SetScript("OnEnter", function(self)
             if self.icon then self.icon:SetSelected(self.active == true, true) end
         end)
         button:SetScript("OnLeave", function(self)
             if self.icon then self.icon:SetSelected(self.active == true, false) end
         end)
+        button.navigationStyle = C.Style(button, {
+            recipe = "navigationText", variant = "icons", slots = { root = button, label = label },
+        })
+        button.navigationStyle:Bind(button, { hover = true })
         button:SetScript("OnClick", function()
             local ok, err = host:Open(page)
             if not ok and err then host:ShowNotice(err) end
         end)
         function button:SetActive(active)
             self.active = active == true
-            if self.navigationStyle then self.navigationStyle:SetSelected(self.active) end
+            if self.navigationStyle then self.navigationStyle:SetState("selected", self.active) end
             if self.icon then self.icon:SetSelected(self.active, self:IsMouseOver()) end
         end
         host:Element(button, "host.navigation.item", "host", {
