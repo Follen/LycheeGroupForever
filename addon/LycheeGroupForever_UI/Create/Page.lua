@@ -186,6 +186,7 @@ UI.Pages.create = function(host, container, ctx)
         local icon = C.Icon(button, 16)
         icon:SetPoint("LEFT", 16, 0)
         UI:SetRoleIcon(icon, role)
+        button.roleIcon = icon
         button.label:ClearAllPoints()
         button.label:SetPoint("LEFT", icon, "RIGHT", 6, 0)
         roleButtons[key] = button
@@ -369,7 +370,12 @@ UI.Pages.create = function(host, container, ctx)
         if external and not self.rolesEdited then self.draft.roles = CopyRoles(self.group:GetRoles()) end
         local solo = not Roster:GetAuthority().isGrouped
         roleBar:SetShown(solo)
-        for key, button in pairs(roleButtons) do button:SetActive(self.draft.roles[key] == true) end
+        for key, button in pairs(roleButtons) do
+            local active = self.draft.roles[key] == true
+            button:SetActive(active)
+            button:SetPrimary(active)
+            if button.roleIcon then button.roleIcon:SetAlpha(active and 1 or 0.6) end
+        end
     end
 
     function page:SyncForm()

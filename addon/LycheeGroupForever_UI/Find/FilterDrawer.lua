@@ -9,7 +9,7 @@ local roleDefs = {
     { key = "dps", role = "DAMAGER" },
 }
 local sections = {
-    { key = "classFilter", options = { "sameClass", "sameSpec" } },
+    { key = "classFilter", options = { "sameClass" } },
     { key = "socialFilter", options = { "friendsOnly", "guildOnly" } },
     { key = "notes", options = { "recommendedOnly", "hideBlocked" } },
 }
@@ -100,10 +100,11 @@ function UI:NewFilterDrawer(host, ctx, onChange)
     for index, def in ipairs(roleDefs) do
         local key = def.key
         local button = C.Button(body, UI:T(key), 100, function(control) apply({ [key] = not control.active }) end,
-            { variant = "tonal", height = 40, radius = 10 })
+            { height = 40, radius = 10, surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
         local icon = C.Icon(button, 16)
         icon:SetPoint("LEFT", 16, 0)
         UI:SetRoleIcon(icon, def.role)
+        button.roleIcon = icon
         button.label:ClearAllPoints()
         button.label:SetPoint("LEFT", icon, "RIGHT", 6, 0)
         roleButtons[index] = button
@@ -121,7 +122,7 @@ function UI:NewFilterDrawer(host, ctx, onChange)
     local reset = C.Button(frame, UI:T("reset"), 88, function()
         local changes = {
             minLevel = false, maxLevel = false, rolesMode = "any", sort = "default", sortDescending = false, notes = false,
-            bloodlust = false,
+            bloodlust = false, sameSpec = false,
         }
         for key in pairs(checks) do changes[key] = false end
         for _, def in ipairs(roleDefs) do changes[def.key] = false end
@@ -213,8 +214,12 @@ function UI:NewFilterDrawer(host, ctx, onChange)
             if filters[key] and (category == 2 or key ~= "onlySelectedDungeons") then enabled = enabled + 1 end
         end
         for index, def in ipairs(roleDefs) do
-            roleButtons[index]:SetActive(filters[def.key])
-            if filters[def.key] then enabled = enabled + 1 end
+            local active = filters[def.key] == true
+            local button = roleButtons[index]
+            button:SetActive(active)
+            button:SetPrimary(active)
+            if button.roleIcon then button.roleIcon:SetAlpha(active and 1 or 0.6) end
+            if active then enabled = enabled + 1 end
         end
         for key, field in pairs(fields) do
             if not field.box:HasFocus() then field.box:SetText(filters[key] and tostring(filters[key]) or "") end

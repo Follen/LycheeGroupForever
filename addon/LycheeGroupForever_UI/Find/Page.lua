@@ -284,7 +284,7 @@ UI.Pages.find = function(host, container, ctx)
     local lycheeToggle = C.Button(appBar, UI:T("lycheeOnly"), 112, function()
         local current = page.group:GetFilters()
         page:Apply({ lycheeOnly = not current.lycheeOnly })
-    end, { variant = "compact", height = 28, radius = 8 })
+    end, { variant = "compact", height = 28, radius = 8, surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
     lycheeToggle:SetWidth(math.max(96, math.ceil(C.MeasureTextWidth(lycheeToggle.label)) + 24))
     lycheeToggle:SetPoint("RIGHT", autoAccept, "LEFT", -14, 0)
     appSummary:SetPoint("RIGHT", lycheeToggle, "LEFT", -10, 0)
@@ -722,7 +722,7 @@ UI.Pages.find = function(host, container, ctx)
     local function CountActiveFilters(current, category)
         local n = 0
         for _, key in ipairs({ "lycheeOnly", "recommendedOnly", "tank", "healer", "dps", "sameClass",
-            "sameSpec", "friendsOnly", "guildOnly", "hideBlocked", "minLevel", "maxLevel" }) do
+            "friendsOnly", "guildOnly", "hideBlocked", "minLevel", "maxLevel" }) do
             if current[key] then n = n + 1 end
         end
         if category == 2 and current.onlySelectedDungeons then n = n + 1 end
@@ -747,7 +747,9 @@ UI.Pages.find = function(host, container, ctx)
         input:SetPlaceholder(UI:T(current.searchMode == "leader" and "searchByLeader" or "searchByActivity"))
         if not input.box:HasFocus() then input.box:SetText(current.keyword) end
         clear:SetShown(current.keyword ~= "" or input.box:GetText() ~= "")
-        lycheeToggle:SetActive(current.lycheeOnly == true)
+        local lycheeActive = current.lycheeOnly == true
+        lycheeToggle:SetActive(lycheeActive)
+        lycheeToggle:SetPrimary(lycheeActive)
         self:SyncScope(current)
         if drawer and drawer:IsOpen() then drawer:Sync(self.category, current, self.visible) end
     end
