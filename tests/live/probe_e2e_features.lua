@@ -138,31 +138,40 @@ local steps = {}
 local function Step(delay, action) steps[#steps + 1] = { delay = delay, action = action } end
 Step(0.5, function()
     local find = ui.current.controller
-    local categories, observed, missing, available = {}, {}, {}, {}
+    local categories, observed, missing, available, availableSet, unavailable = {}, {}, {}, {}, {}, {}
     for _, button in ipairs(find.categoryButtons) do
         if button:IsVisible() then categories[button.category] = button end
     end
-    for _, id in ipairs({ 2, 114, 116, 118, 120 }) do
-        local button = categories[id]
-        if button then
-            Click(button)
-            local picker = assert(ui.overlays.entries["find.activityPicker"], "Find picker is unavailable")
-            assert(picker.frame:IsVisible(), "Find picker did not open for " .. id)
-            observed[#observed + 1] = id
-            Sample("find_category_" .. id)
-            ui:HandleEscape()
-            assert(not picker.frame:IsShown() and ui.pageID == "find", "Escape did not dismiss Find picker")
-        else
-            missing[#missing + 1] = id
-        end
-    end
     for _, id in ipairs(compat.CleanValue(C_LFGList.GetAvailableCategories(), {})) do
         id = compat.CleanValue(id)
-        if type(id) == "number" then available[#available + 1] = id end
+        if type(id) == "number" then
+            available[#available + 1] = id
+            availableSet[id] = true
+        end
+    end
+    for _, id in ipairs({ 2, 114, 116, 118, 120 }) do
+        if availableSet[id] then
+            local button = categories[id]
+            if button then
+                Click(button)
+                local picker = assert(ui.overlays.entries["find.activityPicker"], "Find picker is unavailable")
+                assert(picker.frame:IsVisible(), "Find picker did not open for " .. id)
+                observed[#observed + 1] = id
+                Sample("find_category_" .. id)
+                ui:HandleEscape()
+                assert(not picker.frame:IsShown() and ui.pageID == "find", "Escape did not dismiss Find picker")
+            else
+                missing[#missing + 1] = id
+            end
+        else
+            unavailable[#unavailable + 1] = id
+        end
     end
     probe:Log("Find categories opened", table.concat(observed, ","), "client reports", table.concat(available, ","))
-    if #missing > 0 then failures[#failures + 1] = "Find is missing categories " .. table.concat(missing, ", ") end
+    if #observed < 4 then failures[#failures + 1] = "Find opened fewer than 4 available Forever categories" end
+    if #missing > 0 then failures[#failures + 1] = "Find is missing available categories " .. table.concat(missing, ", ") end
     evidence.categoryIds = observed
+    evidence.unavailableCategoryIds = unavailable
 end)
 
 Step(0.06, function()

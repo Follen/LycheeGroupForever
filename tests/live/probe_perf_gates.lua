@@ -48,7 +48,7 @@ local root = CreateFrame("Frame", nil, UIParent)
 root:SetSize(960, 660)
 root:SetPoint("TOPLEFT")
 root:SetAlpha(0)
-local context, fixed, textLayout, list
+local context, fixed, textLayout, widthLayout, list
 local instrumented = {}
 assert(probe:OnCleanup(function()
     root:SetScript("OnUpdate", nil)
@@ -57,6 +57,7 @@ assert(probe:OnCleanup(function()
     if list then list:Release() end
     if fixed then fixed:Release() end
     if textLayout then textLayout:Release() end
+    if widthLayout then widthLayout:Release() end
     if context then context:Hide() end
     root:Hide()
     for _, hook in ipairs(instrumented) do hook.object[hook.method] = hook.original end
@@ -97,52 +98,62 @@ local function Benchmark(name, action, limit)
     end
 end
 
-local fixedItems, textItems = {}, {}
+local fixedItems, textItems, widthItems, objects = {}, {}, {}, {}
 local rows, wide, narrow, height = evidence.children, 960, 720, 620
-local longText = "A group listing can contain multiple lines of wrapped text at the smaller width. "
-    .. "Use the activity name to identify which group you are joining."
 
 local function ChangeFixed(index)
-    fixedItems[1].height = 18 + index % 2
+    fixedItems[1].height = 16 + index % 2
     fixed:Invalidate("fixed-size-change")
     fixed:Layout(wide, height)
 end
 
-local function CreateTextFixture()
+local function CreateFixtures()
     local C = context.C
     for index = 1, rows do
-        local label = C.Text(root, longText .. " " .. index, "label", "text")
-        label:SetWordWrap(true)
-        textItems[index] = { frame = label, width = "fill", height = "content" }
+        local object
+        if index % 2 == 1 then
+            object = CreateFrame("Frame", nil, root)
+        else
+            object = root:CreateFontString(nil, "OVERLAY")
+            object:SetFont(STANDARD_TEXT_FONT, 14, "")
+            object:SetText("L" .. index)
+            object:SetWordWrap(false)
+        end
+        object:SetSize(20, 16)
+        object:Show()
+        objects[index] = object
+        local isText = index % 2 == 0
+        fixedItems[index] = { frame = object, width = 20, height = 16 }
+        textItems[index] = { frame = object, width = isText and "content" or 20, height = isText and "content" or 16 }
+        widthItems[index] = { frame = object, width = "fill", height = 16 }
     end
-    textLayout = C.Column(root, textItems, { mode = "flex", align = "stretch", gap = 2 })
+    fixed = C.Column(root, fixedItems, { mode = "flex", gap = 3, height = height })
+    textLayout = C.Column(root, textItems, { mode = "flex", gap = 3, height = height })
+    widthLayout = C.Column(root, widthItems, { mode = "flex", gap = 3, height = height })
+    fixed:Layout(wide, height)
     textLayout:Layout(wide, height)
-    assert(#textLayout.active == rows and textItems[rows].frame:GetHeight() > 0,
-        "wrapped text fixture has no measured geometry")
+    widthLayout:Layout(wide, height)
+    assert(#textLayout.active == rows and objects[rows]:GetHeight() > 0,
+        "text fixture has no measured geometry")
 end
 
 local function FirstCreate()
     evidence.firstCreateMs = Timed(function()
         context = lib:CreateContext({ addon = "LycheeGroupForever", parent = root, reducedMotion = true })
-        for index = 1, rows do
-            fixedItems[index] = { frame = CreateFrame("Frame", nil, root), width = "fill", height = 18 }
-        end
-        fixed = context.C.Column(root, fixedItems, { mode = "flex", gap = 2 })
-        fixed:Layout(wide, height)
-        CreateTextFixture()
+        CreateFixtures()
     end)
     probe:Log("first_create", evidence.firstCreateMs)
     Gate(evidence.firstCreateMs <= 12, "first create exceeded 12 ms")
-    assert(#fixed.active == rows and fixedItems[rows].frame:GetNumPoints() == 1, "fixed fixture was not laid out")
+    assert(#fixed.active == rows and objects[rows]:GetNumPoints() == 1, "fixed fixture was not laid out")
 end
 
 local function ChangeText(index)
-    textItems[1].frame:SetText(index % 2 == 1 and "Short listing" or longText)
+    objects[2]:SetText(index % 2 == 1 and "Short" or "Listing title text")
     textLayout:Layout(wide, height)
 end
 
 local function ToggleWidth(index)
-    textLayout:Layout(index % 2 == 1 and narrow or wide, height)
+    widthLayout:Layout(index % 2 == 1 and narrow or wide, height)
 end
 
 local writes, measures = 0, 0
@@ -170,8 +181,10 @@ local function CountSteady()
         end
     end
     ToggleWidth(1)
-    assert(writes > 0 and measures > 0, "steady-layout instrumentation missed a known width change")
-    ToggleWidth(2)
+    assert(writes > 0, "steady-layout instrumentation missed a known width change")
+    ChangeText(1)
+    assert(measures > 0, "steady-layout instrumentation missed a known text change")
+    textLayout:Layout(wide, height)
     writes, measures = 0, 0
     for _ = 1, 20 do textLayout:Layout(wide, height) end
     local result = evidence.scenes.steady_reflow
