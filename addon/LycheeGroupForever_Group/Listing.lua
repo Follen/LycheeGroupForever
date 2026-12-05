@@ -81,9 +81,11 @@ function L:GetFloatingSummary()
     if not snapshot then return end
     local count = C.CleanValue(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), 0)
     local applicants = G.Apply and G.Apply:GetApplicantCount() or 0
-    local active = applicants > 0 and A:T("applicantCount", applicants) or G:T("recruiting")
+    local zh = A:GetLocale() ~= "enUS"
+    local pill = applicants > 0 and (zh and ("%d人申请"):format(applicants) or ("%d applicants"):format(applicants)) or G:T("recruiting")
     return {
-        active = true, recruiting = true, page = "create", pillText = active,
+        active = true, recruiting = true, count = applicants, attention = applicants > 0, waiting = applicants == 0,
+        page = "create", pillText = pill,
         title = snapshot.activityName or G:T("recruiting"),
         detail = applicants > 0 and A:T("applicantCount", applicants) or (count > 0 and A:T("rosterCount", count) or A:T("group")),
     }

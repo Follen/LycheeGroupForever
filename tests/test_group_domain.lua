@@ -324,10 +324,16 @@ local function TestAdapters(eq, fixture)
     eq(group:GetCategories()[1].id, 2)
     eq(group:GetCategories()[3].id, 116)
     eq(#group:GetCategories(), 5)
+    eq(group:GetActivities(2)[1].id, 827)
+    eq(group:GetActivities(2)[2].id, 805)
+    eq(group:GetActivities(2)[3].id, 999)
+    eq(#group:GetActivityGroups(2)[1].variants, 2)
+    env.UnitLevel = function() return 28 end
     eq(group:GetActivities(2)[1].id, 805)
     eq(group:GetActivities(2)[2].id, 827)
     eq(group:GetActivities(2)[3].id, 999)
-    eq(#group:GetActivityGroups(2)[1].variants, 2)
+    env.UnitLevel = function() return 60 end
+    eq(group:GetActivities(2)[1].id, 827)
     local area = group:GetActivityGroups(116)[1].children[1]
     eq(area.name, "Westfall")
     eq(area.parentKey, 4)

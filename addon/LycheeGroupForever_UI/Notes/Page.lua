@@ -238,6 +238,11 @@ function Page:Delete()
 end
 
 function Page:Enter(params)
+    local nextNotes = assert(UI:GetNotes())
+    if self.notes ~= nextNotes then
+        self.notes = nextNotes
+        self.key = nil
+    end
     if not self.active then
         self.active = true
         A.Events:On("notes:changed", function(keys)
@@ -285,10 +290,6 @@ end
 
 function Page:GetMinSize()
     return 820, 500
-end
-
-function Page:GetGuideTarget()
-    return self.editor
 end
 
 function Page:Reflow(width, height)
@@ -425,6 +426,7 @@ UI.Pages.notes = function(host, container, ctx)
     addButton.label:ClearAllPoints()
     addButton.label:SetPoint("LEFT", addButton.icon, "RIGHT", 6, 0)
     addButton:SetWidth(math.max(108, math.ceil(C.MeasureTextWidth(addButton.label)) + 44))
+    self.addButton = addButton
 
     local exportButton = C.Button(main, S("Export", "导出"), 76, function() UI:OpenNotesTransfer("export") end,
         { variant = "tonal", height = 36, radius = 18 })
@@ -595,5 +597,11 @@ UI.Pages.notes = function(host, container, ctx)
     self.status = C.Text(editor, "", "font12", "muted")
     self.status:SetPoint("BOTTOMLEFT", 24, 68)
     self.actions = { save, self.delete, addButton, importButton, exportButton }
+    function self:GetGuideTarget(key)
+        if key == "add" then return self.addButton end
+        if key == "search" then return self.search end
+        if key == "list" then return self.listCol end
+        if key == "editor" then return self.editor end
+    end
     return self
 end

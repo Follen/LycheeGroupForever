@@ -35,10 +35,21 @@ local fixtures = {
 }
 local owned = {}
 local originalFont = A:GetSetting("fontScale")
+local originalGuideSeen = A:GetSetting("guideSeen")
 local originalWidth, originalHeight = A.Appearance:GetWindowSize()
+local ownedFavKey
 assert(probe:OnCleanup(function()
+    if A.UI and A.UI.activeGuide and A.UI.activeGuide.Stop then A.UI.activeGuide:Stop() end
     local host = ui or A.UI
     if host and host.frame and host.frame:IsShown() then host:FinishHide() end
+end))
+assert(probe:OnCleanup(function()
+    if ownedFavKey and A.FindPreferences and A.FindPreferences.RemoveFavorite then
+        A.FindPreferences:RemoveFavorite(ownedFavKey)
+    end
+end))
+assert(probe:OnCleanup(function()
+    if A:GetSetting("guideSeen") ~= originalGuideSeen then A:SetSetting("guideSeen", originalGuideSeen) end
 end))
 assert(probe:OnCleanup(function()
     if A:GetSetting("fontScale") ~= originalFont then assert(A:SetSetting("fontScale", originalFont)) end
@@ -163,6 +174,16 @@ Step(0.5, function()
                 else
                     local picker = assert(ui.overlays.entries["find.activityPicker"], "Find picker is unavailable")
                     assert(picker.frame:IsVisible(), "Find picker did not open for " .. id)
+                    if id == 2 and picker.titleBtn and picker.list and #picker.list.ids >= 2 then
+                        local firstBefore = picker.list.ids[1]
+                        Click(picker.titleBtn)
+                        assert(picker.reversed == true and picker.list.ids[1] ~= firstBefore,
+                            "ActivityPicker title click did not reverse list order")
+                        Click(picker.titleBtn)
+                        assert(picker.reversed == false and picker.list.ids[1] == firstBefore,
+                            "ActivityPicker second title click did not restore list order")
+                        evidence.pickerReverseSort = { category = id, first = firstBefore, verified = true }
+                    end
                     observed[#observed + 1] = id
                     Sample("find_category_" .. id)
                     ui:HandleEscape()
@@ -202,6 +223,29 @@ Step(0.5, function()
         navTextOnly = true, underlineShown = true, classicArt = mapArtClassic, camelotArt = mapArtCamelot,
         burstApplicants = #benchState.applicantOrder,
     }
+    assert(find.favButton and find.favNav and find.lycheeToggle, "Find favorite or lycheeOnly controls missing")
+    local origLycheeOnly = group:GetFilters().lycheeOnly == true
+    Click(find.lycheeToggle)
+    assert(group:GetFilters().lycheeOnly == (not origLycheeOnly), "仅看荔枝队 pill did not toggle filter")
+    Click(find.lycheeToggle)
+    assert(group:GetFilters().lycheeOnly == origLycheeOnly, "仅看荔枝队 pill did not restore filter")
+    local curF = group:GetFilters()
+    local wasFav, _, favKey = A.FindPreferences:IsFavorite(find.category, curF.selectedActivities, curF.selectedGroups)
+    if not wasFav then
+        ownedFavKey = favKey
+        Click(find.favButton)
+        assert(find.currentFavorite == true and A.FindPreferences:IsFavorite(find.category, curF.selectedActivities, curF.selectedGroups),
+            "Find favorite star did not save favorite")
+        Click(find.favNav)
+        local favPicker = ui.overlays.entries["find.favoritesPicker"]
+        assert(favPicker and favPicker.frame:IsVisible(), "Favorites flyout did not open")
+        ui:HandleEscape()
+        assert(not favPicker.frame:IsShown(), "Escape did not dismiss Favorites flyout")
+        Click(find.favButton)
+        assert(find.currentFavorite == false, "Second star click did not remove favorite")
+        ownedFavKey = nil
+    end
+    evidence.favoritesAndPill = { lycheePillToggled = true, favoriteFlyoutVerified = not wasFav }
     Sample("find_visual_and_protocol")
 end)
 
@@ -307,6 +351,14 @@ Step(0.06, function()
     ui:CloseMenu()
     evidence.themeIds = { "lycheegroupforever.default", "lycheegroupforever.frosted" }
     probe:Log("themes", table.concat(evidence.themeIds, ","))
+    Click(settings.buttons.about)
+    assert(settings.selected == "about" and #settings.panel.rows > 0, "Settings About tab did not render")
+    local aboutRow = settings.panel.rows[1]
+    assert(aboutRow and aboutRow.aboutHeader and aboutRow.label and (aboutRow.label:GetText() or "") ~= "",
+        "Settings About header did not populate text")
+    evidence.aboutTabRendered = true
+    Click(settings.buttons.display)
+    assert(settings.selected == "display", "Could not return to Display settings")
     Sample("open_settings")
 end)
 
@@ -342,6 +394,23 @@ Step(0.06, function()
     local savedWidth, savedHeight = A.Appearance:GetWindowSize()
     assert(A:GetSetting("fontScale") == originalFont and savedWidth == originalWidth and savedHeight == originalHeight,
         "original font scale or saved window size changed")
+    assert(ui.guideButton, "Header Guide button is missing")
+    Click(ui.guideButton)
+    local guide = assert(ui.activeGuide, "Guide did not activate from header button")
+    assert(guide.active == true and guide.view and guide.view.mode == "welcome", "Guide welcome did not open")
+    guide:Start()
+    assert(guide.sandbox and ui:GetGroup() == guide.sandbox and ui:GetGroup().isGuideSandbox == true,
+        "Guide sandbox did not mount on Host")
+    assert(guide.index == 1 and ui.pageID == "find", "Guide did not start at step 1 on Find")
+    guide:Start()
+    assert(guide.index == 1 and ui:GetGroup() == guide.sandbox, "Reentrant Guide:Start broke active sandbox")
+    guide:Move(1)
+    assert(guide.index == 2, "Guide:Move(1) did not advance to step 2")
+    guide:Stop()
+    assert(not guide.active and not guide.sandbox and ui.activeGuide == nil and not ui:GetGroup().isGuideSandbox,
+        "Guide:Stop did not cleanly restore real Host providers")
+    evidence.guideSandbox = { opened = true, sandboxIsolated = true, stepped = true, restored = true }
+    Sample("guide_sandbox_verified")
     Click(ui.closeButton)
     closeAt = GetTimePreciseSec()
     Sample("window_closing")

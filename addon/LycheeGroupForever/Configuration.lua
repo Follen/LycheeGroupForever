@@ -211,6 +211,7 @@ end
 
 Setting("notesEnabled", true)
 Setting("notesHasRecords", false)
+Setting("guideSeen", false)
 Setting("askReason", true)
 Setting("relations", true)
 Setting("noteMarks", true)

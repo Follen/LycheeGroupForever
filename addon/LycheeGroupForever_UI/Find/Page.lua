@@ -23,9 +23,6 @@ local relationColors = {
     friend = { 192 / 255, 138 / 255, 1, 1 },
     guild = { 124 / 255, 217 / 255, 155 / 255, 1 },
 }
-local noteColors = {
-    recommended = "good", positive = "good", blocked = "warning", caution = "warning", neutral = "muted",
-}
 local classColorCache = {}
 local roleSpecs = { { "tank", "TANK" }, { "healer", "HEALER" }, { "dps", "DAMAGER" } }
 
@@ -63,10 +60,14 @@ local function EqualKeys(left, right)
 end
 
 local function TitleRelationColor(result)
-    if result.blocked then return relationColors.blocked end
-    if (result.numBNetFriends or 0) > 0 then return relationColors.bnet end
-    if result.isFriend or (result.numCharFriends or 0) > 0 then return relationColors.friend end
-    if result.isGuildMate or (result.numGuildMates or 0) > 0 then return relationColors.guild end
+    if A:GetSetting("noteMarks") ~= false and (result.blocked or result.noteType == "caution") then
+        return relationColors.blocked
+    end
+    if A:GetSetting("relations") ~= false then
+        if (result.numBNetFriends or 0) > 0 then return relationColors.bnet end
+        if result.isFriend or (result.numCharFriends or 0) > 0 then return relationColors.friend end
+        if result.isGuildMate or (result.numGuildMates or 0) > 0 then return relationColors.guild end
+    end
 end
 
 local function SetSafeTitle(ctx, label, result)
@@ -91,6 +92,19 @@ end
 local function ReadSavedApplyRoles(group)
     local canTank, canHealer, canDPS = UI:GetAvailableRoles()
     local fallback = group and group.GetRoles and group:GetRoles() or nil
+    if group and group.isGuideSandbox then
+        local roles = {
+            tank = canTank and fallback and fallback.tank == true or false,
+            healer = canHealer and fallback and fallback.healer == true or false,
+            dps = canDPS and fallback and fallback.dps == true or false,
+        }
+        if not (roles.tank or roles.healer or roles.dps) then
+            if canDPS then roles.dps = true
+            elseif canHealer then roles.healer = true
+            elseif canTank then roles.tank = true end
+        end
+        return roles, canTank, canHealer, canDPS
+    end
     local roles = {
         tank = canTank and (A:GetSetting("applyRoleTank") == true or (fallback and fallback.tank == true and A:GetSetting("applyRoleTank") == nil)) or false,
         healer = canHealer and (A:GetSetting("applyRoleHealer") == true or (fallback and fallback.healer == true and A:GetSetting("applyRoleHealer") == nil)) or false,
@@ -105,6 +119,11 @@ local function ReadSavedApplyRoles(group)
 end
 
 local function SaveApplyPreferences(group, roles, note)
+    if group and group.isGuideSandbox then
+        if type(note) == "string" then group.sandboxApplyNote = note end
+        if group.SetRoles then group:SetRoles(roles) end
+        return
+    end
     A:SetSetting("applyRoleTank", roles.tank == true)
     A:SetSetting("applyRoleHealer", roles.healer == true)
     A:SetSetting("applyRoleDps", roles.dps == true)
@@ -119,6 +138,7 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
     local scrim = CreateFrame("Button", nil, parent)
     scrim:SetAllPoints(parent)
     scrim:SetFrameStrata("DIALOG")
+    scrim:SetFrameLevel(parent:GetFrameLevel() + 60)
     C.Fill(scrim, "modalScrim")
     scrim:SetScript("OnClick", function() dialog:Close() end)
     scrim:Hide()
@@ -179,6 +199,12 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
     noteEdit.box:SetScript("OnEnterPressed", function() dialog:Confirm() end)
 
     local autoCheck = C.Checkbox(frame, function(value)
+        local group = host:GetGroup()
+        if group and group.isGuideSandbox then
+            group.sandboxAutoApply = value == true
+            if onSaveSettings then onSaveSettings() end
+            return
+        end
         A:SetSetting("autoApply", value == true)
         if onSaveSettings then onSaveSettings() end
     end, { size = 32, boxSize = 18, radius = 5 })
@@ -190,6 +216,8 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
     local submit = C.Button(frame, UI:T("apply"), 108, function() dialog:Confirm() end,
         { variant = "primary", height = 40, radius = 20 })
     submit:SetPoint("BOTTOMRIGHT", -24, 20)
+    dialog.frame = frame
+    dialog.submit = submit
     local cancel = C.Button(frame, UI:T("cancel"), 88, function() dialog:Close() end,
         { variant = "tonal", height = 40, radius = 20 })
     cancel:SetPoint("RIGHT", submit, "LEFT", -8, 0)
@@ -232,7 +260,9 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
             elseif canTank then self.roles.tank = true end
         end
         SyncRoleButtons()
-        autoCheck:SetValue(A:GetSetting("autoApply") == true)
+        local group = host:GetGroup()
+        local isSandbox = group and group.isGuideSandbox == true
+        autoCheck:SetValue(isSandbox and (group.sandboxAutoApply == true) or (A:GetSetting("autoApply") == true))
         if self.mode == "settings" then
             ctx:SetText(title, UI:T("applySettingsTitle"))
             ctx:SetText(subtitle, UI:T("applySettingsHint"))
@@ -242,7 +272,7 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
             ctx:SetText(subtitle, (result.activityName or UI:T("unknown")) .. " · " .. (result.leaderName or ""))
             ctx:SetText(submit.label, UI:T("apply"))
         end
-        noteEdit.box:SetText(A:GetSetting("applyNote") or "")
+        noteEdit.box:SetText(isSandbox and (group.sandboxApplyNote or "") or (A:GetSetting("applyNote") or ""))
         overlays:Show("find.apply")
         ctx.Motion:Reveal(frame, "CENTER", parent, "CENTER", 0, 0, 0, 12, theme.windowPageMotionDuration or 0.16)
         noteEdit.box:SetFocus()
@@ -254,7 +284,7 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
     end
 
     overlays:Register("find.apply", scrim, {
-        modal = true, escape = true,
+        modal = true, escape = true, content = frame,
         onClose = function()
             ctx.Motion:FinishPlacement(frame)
             noteEdit.box:ClearFocus()
@@ -262,6 +292,163 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
         end,
     })
     return dialog
+end
+
+local function CreateFavoritesPicker(host, ctx, onPick, onRemove)
+    local C, theme = ctx.C, ctx.Theme
+    local parent, overlays = host.frame, host.overlays
+    local overlayKey = "find.favoritesPicker"
+    local fp = { byKey = {} }
+    local scrim = CreateFrame("Button", nil, parent)
+    scrim:SetAllPoints(parent)
+    scrim:SetFrameStrata("DIALOG")
+    scrim:SetFrameLevel(parent:GetFrameLevel() + 60)
+    C.Fill(scrim, "modalScrim")
+    scrim:SetScript("OnClick", function() fp:Close() end)
+    scrim:Hide()
+    local frame = CreateFrame("Frame", nil, scrim)
+    fp.frame = frame
+    frame:SetPoint("CENTER", parent, "CENTER")
+    frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
+    frame:EnableMouse(true)
+    C.Shadow(frame, 28)
+    C.Panel(frame, "surface", 28)
+    frame.title = C.Text(frame, UI:T("favorites"), "font24", "text")
+    frame.title:SetPoint("TOPLEFT", 20, -20)
+    frame.title:SetWordWrap(false)
+    local close = C.IconButton(frame, "close", 36, function() fp:Close() end)
+    close:SetPoint("TOPRIGHT", -12, -12)
+    local panel = CreateFrame("Frame", nil, frame)
+    panel:SetPoint("TOPLEFT", 20, -64)
+    panel:SetPoint("BOTTOMRIGHT", -20, 20)
+    C.Panel(panel, "surfaceLow", 12)
+    local list = C.List(panel, 316, 340, 44, function(key, button)
+        local fav = fp.byKey[key]
+        if not fav then return end
+        if button == "RightButton" then
+            onRemove(fav.key)
+            return
+        end
+        fp:Close()
+        onPick(fav)
+    end)
+    list:SetPoint("TOPLEFT", 4, -4)
+    list:SetStyle({ singleLine = true, selectionFill = false, selectionMark = false, alternateRows = false, radius = 8 })
+    local emptyText = C.Text(panel, UI:T("favoritesEmpty"), "font14", "muted")
+    emptyText:SetPoint("CENTER", panel, "CENTER", 0, 0)
+    emptyText:SetJustifyH("CENTER")
+    emptyText:SetWordWrap(true)
+
+    local function LayoutRow(row)
+        row.title:SetPoint("LEFT", 44, 0)
+        row.title:SetWidth(math.max(1, row:GetWidth() - 44 - 110))
+    end
+
+    list:SetRowInitializer(function(row)
+        row.art = C.GameIcon(row, 24)
+        row.art:SetPoint("LEFT", 12, 0)
+        row.catText = C.Text(row, "", "font12", "dim")
+        row.catText:SetJustifyH("RIGHT")
+        row.catText:SetWidth(64)
+        row.star = C.IconButton(row, nil, 26, function()
+            local fav = fp.byKey[row.key]
+            if fav then onRemove(fav.key) end
+        end, { variant = "text", selectionFill = false, iconSize = 16, radius = 13 })
+        row.star.icon:SetTexture(A.UIMedia("favorite-on.tga"))
+        row.star:SetPoint("RIGHT", -6, 0)
+        row.catText:SetPoint("RIGHT", row.star, "LEFT", -6, 0)
+        row:HookScript("OnSizeChanged", LayoutRow)
+    end)
+
+    local function Render(row, key)
+        local fav = fp.byKey[key]
+        if not fav then return end
+        local group = UI:GetGroup()
+        local sample = fav.activityID and group and group:GetActivity(fav.activityID)
+        if sample then
+            UI:SetActivityIcon(row.art, sample)
+        else
+            local _, catIcon = UI:PageCategory(fav.category)
+            row.art:SetTexture(catIcon)
+            row.art:SetTexCoord(0, 1, 0, 1)
+        end
+        ctx:SetText(row.title, fav.label)
+        ctx:SetText(row.catText, UI:PageCategory(fav.category))
+        LayoutRow(row)
+    end
+
+    function fp:Refresh()
+        local items = A.FindPreferences:GetFavorites()
+        local keys, byKey = {}, {}
+        for index, fav in ipairs(items) do
+            keys[index], byKey[fav.key] = fav.key, fav
+        end
+        self.byKey = byKey
+        list:SetItems(keys, Render)
+        emptyText:SetShown(#keys == 0)
+    end
+
+    function fp:Reflow(animate)
+        if not self:IsOpen() then return end
+        local width = math.min(364, math.max(240, parent:GetWidth() - 24))
+        local height = math.min(464, math.max(220, parent:GetHeight() - 16))
+        if self.width ~= width or self.height ~= height then
+            self.width, self.height = width, height
+            frame:SetSize(width, height)
+            frame.title:SetWidth(width - 80)
+            emptyText:SetWidth(width - 72)
+            list:SetWidth(width - 48)
+            list:SetViewport(math.max(48, height - 92))
+        end
+        local x, y
+        if self.anchor and parent:GetTop() and parent:GetLeft() and self.anchor:GetTop() and self.anchor:GetLeft() then
+            y = math.min(math.max(parent:GetTop() - self.anchor:GetTop(), 12), math.max(12, parent:GetHeight() - height - 12))
+            x = math.min(math.max(self.anchor:GetRight() - parent:GetLeft() + 8, 12), math.max(12, parent:GetWidth() - width - 12))
+        else
+            x = math.floor((parent:GetWidth() - width) * 0.5)
+            y = math.floor((parent:GetHeight() - height) * 0.5)
+        end
+        if animate then
+            self.x, self.y = x, y
+            local offset = theme.findPickerMotionOffset or 8
+            local duration = theme.findPickerMotionDuration or 0.16
+            ctx.Motion:Reveal(frame, "TOPLEFT", parent, "TOPLEFT", x, -y, -offset, 0, duration)
+        elseif x ~= self.x or y ~= self.y then
+            self.x, self.y = x, y
+            frame:ClearAllPoints()
+            frame:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
+        end
+    end
+
+    function fp:Open(anchor)
+        self.anchor = anchor
+        ctx:SetText(frame.title, UI:T("favorites"))
+        ctx:SetText(emptyText, UI:T("favoritesEmpty"))
+        self:Refresh()
+        list:SetPixelOffset(0, false)
+        overlays:Show(overlayKey)
+        self:Reflow(true)
+    end
+
+    function fp:Close()
+        overlays:Close(overlayKey, "dismissed")
+    end
+
+    function fp:IsOpen() return scrim:IsShown() end
+
+    overlays:Register(overlayKey, scrim, {
+        modal = true,
+        escape = true,
+        content = frame,
+        reflow = function() fp:Reflow(false) end,
+        onClose = function()
+            ctx.Motion:FinishPlacement(frame)
+            list:Clear()
+            fp.anchor = nil
+        end,
+    })
+
+    return fp
 end
 
 UI.Pages.find = function(host, container, ctx)
@@ -274,15 +461,23 @@ UI.Pages.find = function(host, container, ctx)
     local mainSurface = C.Panel(main, "surfaceLow", 24)
     host:Element(main, "find.surface", "find", { root = main, surface = mainSurface })
 
-    local picker, drawer, applyDialog
+    local picker, favPicker, drawer, applyDialog
     local toggle = C.IconButton(rail, nil, 40, function()
         page:SetRailCollapsed(not page.collapsed, true)
-        A.Appearance:SaveRailCollapsed(page.collapsed)
+        if not (page.group and page.group.isGuideSandbox) then
+            A.Appearance:SaveRailCollapsed(page.collapsed)
+        end
     end, { variant = "text", selectionFill = false, radius = 8 })
     toggle.icon:SetTexture(A.UIMedia("sidebar-toggle.tga"))
     toggle:SetPoint("BOTTOMLEFT", 4, 8)
     toggle.label:ClearAllPoints()
     toggle.label:SetPoint("LEFT", 44, 0)
+
+    local favNav = C.Navigation(rail, UI:T("favorites"), 200, function(control)
+        page:OpenFavorites(control)
+    end, "plus", { height = 48, radius = 8 })
+    favNav.icon:SetSize(22, 22)
+    favNav.icon:SetTexture(A.UIMedia("favorite-on.tga"))
 
     local refresh = C.IconButton(main, "refresh", 48, function() page:Search() end,
         { iconSize = 22, radius = 24, surfaceColors = { "selected", "refreshHover" } })
@@ -343,19 +538,38 @@ UI.Pages.find = function(host, container, ctx)
         page:Search()
     end)
 
+    local appColumns = {
+        { key = "title", labelKey = "groupTitle", width = 220, min = 120 },
+        { key = "activity", labelKey = "activity", width = 160, min = 100 },
+        { key = "leader", width = 120, min = 90 },
+        { key = "status", labelKey = "status", width = 84, min = 72, align = "CENTER" },
+        { key = "actions", labelKey = "actions", width = 80, min = 76, align = "RIGHT" },
+    }
     local appBar = CreateFrame("Frame", nil, main)
     appBar:SetHeight(44)
     appBar:SetPoint("TOPLEFT", 24, -84)
     appBar:SetPoint("TOPRIGHT", -24, -84)
     C.Panel(appBar, "surfaceContainer", 12)
-    local appButton = C.Button(appBar, UI:T("applications") .. "  0 / 5", 136, function(button)
-        page:OpenApplicationsMenu(button)
-    end, { variant = "text", selectionFill = false, height = 32 })
-    appButton:SetTextColors("text", "brand", "brand")
-    appButton:SetPoint("LEFT", 12, 0)
-    local appSummary = Text(ctx, appBar, UI:T("noActiveApplications"), "font13", "dim")
-    appSummary:SetPoint("LEFT", appButton, "RIGHT", 6, 0)
-    local autoAccept = C.Check(appBar, UI:T("autoAcceptInvite"), function(value)
+    local appHeaderBar = CreateFrame("Frame", nil, appBar)
+    appHeaderBar:SetHeight(44)
+    appHeaderBar:SetPoint("TOPLEFT", 0, 0)
+    appHeaderBar:SetPoint("TOPRIGHT", 0, 0)
+    local appsTitle = Text(ctx, appHeaderBar, UI:T("applications"), "font14", "text")
+    appsTitle:SetPoint("LEFT", 16, 0)
+    local appsBadge = CreateFrame("Frame", nil, appHeaderBar)
+    appsBadge:SetSize(46, 22)
+    appsBadge:SetPoint("LEFT", appsTitle, "RIGHT", 8, 0)
+    C.Panel(appsBadge, "surfaceHigh", 11)
+    local appsCount = Text(ctx, appsBadge, "0 / 5", "font12", "text")
+    appsCount:SetPoint("CENTER")
+    local appSummary = Text(ctx, appHeaderBar, UI:T("noActiveApplications"), "font13", "dim")
+    appSummary:SetPoint("LEFT", appsBadge, "RIGHT", 10, 0)
+
+    local autoAccept = C.Check(appHeaderBar, UI:T("autoAcceptInvite"), function(value)
+        if page.group and page.group.isGuideSandbox then
+            page.group.sandboxAutoAccept = value == true
+            return
+        end
         A:SetSetting("autoAcceptInvite", value == true)
     end)
     autoAccept:SetHeight(26)
@@ -366,7 +580,11 @@ UI.Pages.find = function(host, container, ctx)
     autoAccept:SetWidth(math.ceil(C.MeasureTextWidth(autoAccept.label)) + (ctx.Theme.switchWidth or 44) + 10)
     autoAccept:SetPoint("RIGHT", -14, 0)
 
-    local autoApply = C.Check(appBar, "", function(value)
+    local autoApply = C.Check(appHeaderBar, "", function(value)
+        if page.group and page.group.isGuideSandbox then
+            page.group.sandboxAutoApply = value == true
+            return
+        end
         A:SetSetting("autoApply", value == true)
     end)
     autoApply:SetSize(ctx.Theme.switchWidth or 44, 26)
@@ -374,7 +592,7 @@ UI.Pages.find = function(host, container, ctx)
     autoApply.track:SetPoint("CENTER")
     autoApply:SetPoint("RIGHT", autoAccept, "LEFT", -12, 0)
 
-    local applyRoleButton = C.Button(appBar, UI:T("autoApply"), 96, function()
+    local applyRoleButton = C.Button(appHeaderBar, UI:T("autoApply"), 96, function()
         page:OpenApplySettings()
     end, { variant = "text", selectionFill = false, height = 28 })
     applyRoleButton:SetTextColors("muted", "text", "brand")
@@ -388,20 +606,148 @@ UI.Pages.find = function(host, container, ctx)
         applyRoleButton.roleIcons[entry[1]] = icon
     end
     applyRoleButton:SetPoint("RIGHT", autoApply, "LEFT", -4, 0)
+    appSummary:SetPoint("RIGHT", applyRoleButton, "LEFT", -10, 0)
 
-    local lycheeToggle = C.Button(appBar, UI:T("lycheeOnly"), 112, function()
-        local current = page.group:GetFilters()
-        page:Apply({ lycheeOnly = not current.lycheeOnly })
-    end, { variant = "compact", height = 28, radius = 8, surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
-    lycheeToggle:SetWidth(math.max(96, math.ceil(C.MeasureTextWidth(lycheeToggle.label)) + 24))
-    lycheeToggle:SetPoint("RIGHT", applyRoleButton, "LEFT", -10, 0)
-    appSummary:SetPoint("RIGHT", lycheeToggle, "LEFT", -10, 0)
+    local appDefs = {}
+    for index, entry in ipairs(appColumns) do
+        local labelText = entry.key == "status" and (A:GetLocale() == "enUS" and "Status" or "状态")
+            or entry.key == "actions" and (A:GetLocale() == "enUS" and "Action" or "操作")
+            or UI:T(entry.labelKey or entry.key)
+        appDefs[index] = {
+            key = entry.key, label = labelText, width = entry.width, min = entry.min, align = entry.align,
+        }
+    end
+    local appList
+    local appHeader = C.TableHeader(appBar, appDefs, {
+        onLayout = function()
+            if appList then
+                for _, row in ipairs(appList.rows) do page:LayoutAppRow(row) end
+            end
+        end,
+    })
+    appHeader:SetPoint("TOPLEFT", 12, -44)
+    appHeader:Hide()
+    appList = C.List(appBar, 600, 1, 44, function() end)
+    appList:SetGutter(10)
+    appList:SetPoint("TOPLEFT", appHeader, "BOTTOMLEFT", 0, -2)
+    appList:SetStyle({ singleLine = true, alternateRows = true, selectionFill = false, selectionMark = false, radius = 8 })
+    appList:Hide()
+    page.appByGUID, page.appIDs, page.appsHeight = {}, {}, 0
+
+    function page:LayoutAppRow(row)
+        if not row.titleCell then return end
+        local cols = appHeader.columns
+        if not cols or not cols.title then return end
+        row.titleCell:ClearAllPoints()
+        row.titleCell:SetPoint("LEFT", row, "LEFT", cols.title.x + 8, 0)
+        row.titleCell:SetWidth(math.max(1, cols.title.width - 14))
+        row.actIcon:ClearAllPoints()
+        row.actIcon:SetPoint("LEFT", row, "LEFT", cols.activity.x + 4, 0)
+        row.actLabel:ClearAllPoints()
+        row.actLabel:SetPoint("LEFT", row.actIcon, "RIGHT", 6, 0)
+        row.actLabel:SetWidth(math.max(1, cols.activity.width - 32))
+        row.leaderCell:ClearAllPoints()
+        row.leaderCell:SetPoint("LEFT", row, "LEFT", cols.leader.x + 6, 0)
+        row.leaderCell:SetWidth(math.max(1, cols.leader.width - 12))
+        row.statusCell:ClearAllPoints()
+        row.statusCell:SetPoint("LEFT", row, "LEFT", cols.status.x + 2, 0)
+        row.statusCell:SetWidth(math.max(1, cols.status.width - 4))
+        row.cancelBtn:ClearAllPoints()
+        row.cancelBtn:SetPoint("RIGHT", row, "LEFT", cols.actions.x + cols.actions.width - 4, 0)
+    end
+
+    appList:SetRowInitializer(function(row)
+        row.title:Hide()
+        row.meta:Hide()
+        row.titleCell = Text(ctx, row, "", "font14", "text")
+        row.actIcon = C.GameIcon(row, 20)
+        row.actLabel = Text(ctx, row, "", "font14", "muted")
+        row.leaderCell = Text(ctx, row, "", "font14", "text")
+        row.statusCell = Text(ctx, row, "", "font13", "muted")
+        row.statusCell:SetJustifyH("CENTER")
+        row.cancelBtn = C.Button(row, UI:T("cancel"), 64, function(btn)
+            if not btn.partyGUID then return end
+            local ok, err = page.group:CancelApplication(btn.partyGUID)
+            if not ok and err then UI:ShowNotice(err) end
+            page:SyncApplications()
+        end, { variant = "tonal", height = 28, radius = 14 })
+        page:LayoutAppRow(row)
+    end)
+
+    local function RenderAppRow(row, guid)
+        local app = page.appByGUID[guid]
+        if not app then return end
+        local titleText = (app.comment and app.comment ~= "") and app.comment
+            or (app.activityName and app.activityName ~= "" and app.activityName)
+            or UI:T("unknown")
+        ctx:SetText(row.titleCell, titleText)
+        UI:SetActivityIcon(row.actIcon, app)
+        ctx:SetText(row.actLabel, (app.activityName and app.activityName ~= "") and app.activityName or UI:T("unknown"))
+        ctx:SetText(row.leaderCell, app.leaderName or UI:T("unknown"))
+        ctx:Color(row.leaderCell, ClassColorTable(app.leaderClass, theme.text))
+        ctx:SetText(row.statusCell, UI:T(app.status))
+        ctx:Color(row.statusCell, UI:StatusColor(app.status))
+        row.cancelBtn.partyGUID = guid
+        local canCancel = app.status == "applied" or app.status == "invited"
+        row.cancelBtn:SetShown(canCancel)
+    end
 
     local activity = Text(ctx, main, "", "font24", "text")
     activity:SetPoint("TOPLEFT", 24, -144)
     local count = Text(ctx, main, "", "font16", "dim")
     count:SetPoint("TOPRIGHT", -24, -147)
-    activity:SetPoint("RIGHT", count, "LEFT", -16, 0)
+
+    local lycheeToggle, favButton
+    local function ShowLycheeTooltip(btn)
+        local on = page.cachedFilters and page.cachedFilters.lycheeOnly == true
+        UI:ShowHintTooltip(btn, UI:T("lycheeOnlyTitle"), UI:T("lycheeOnlyDesc"), {
+            width = 272,
+            status = UI:T(on and "lycheeOnlyOn" or "lycheeOnlyOff"),
+            statusColor = on and theme.good or theme.dim,
+            rev = on and "on" or "off",
+        })
+    end
+    lycheeToggle = C.Button(main, UI:T("lycheeOnly"), 120, function(btn)
+        local current = page.group:GetFilters()
+        page:Apply({ lycheeOnly = not current.lycheeOnly })
+        if btn:IsMouseOver() then ShowLycheeTooltip(btn) end
+    end, { variant = "compact", height = 28, radius = 14, surfaceColors = { "surfaceContainer", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
+    local lycheeIcon = C.Icon(lycheeToggle, 16)
+    lycheeIcon:SetTexture(A.Media("lychee-logo.tga"))
+    lycheeIcon:SetPoint("LEFT", 10, 0)
+    lycheeToggle.lycheeIcon = lycheeIcon
+    lycheeToggle.label:ClearAllPoints()
+    lycheeToggle.label:SetPoint("LEFT", lycheeIcon, "RIGHT", 6, 0)
+    lycheeToggle:SetWidth(math.max(108, math.ceil(C.MeasureTextWidth(lycheeToggle.label)) + 44))
+    lycheeToggle:SetPoint("RIGHT", count, "LEFT", -12, 0)
+    lycheeToggle:HookScript("OnEnter", ShowLycheeTooltip)
+    lycheeToggle:HookScript("OnLeave", function(btn)
+        if UI.Tooltip and UI.Tooltip:IsOwned(btn) then UI:HideTooltip(true) end
+    end)
+
+    favButton = C.IconButton(main, nil, 28, function()
+        if page.group and page.group.isGuideSandbox then return end
+        local current = page.group:GetFilters()
+        local label = activity:GetText()
+        if not label or label == "" then label = UI:PageCategory(page.category) end
+        A.FindPreferences:ToggleFavorite({
+            category = page.category,
+            label = label,
+            activityID = page.scopeSampleID,
+            selectedActivities = current.selectedActivities,
+            selectedGroups = current.selectedGroups,
+        })
+        page:RefreshFavorites()
+    end, { variant = "text", selectionFill = false, iconSize = 18, radius = 14 })
+    favButton.icon:SetTexture(A.UIMedia("favorite-off.tga"))
+    favButton:HookScript("OnEnter", function(btn)
+        if not page.currentFavorite then btn.icon:SetAlpha(0.95) end
+    end)
+    favButton:HookScript("OnLeave", function(btn)
+        if not page.currentFavorite then btn.icon:SetAlpha(0.55) end
+    end)
+    activity:SetPoint("RIGHT", lycheeToggle, "LEFT", -42, 0)
+    page.favNav, page.favButton, page.lycheeToggle = favNav, favButton, lycheeToggle
 
     local definitions = {}
     for index, entry in ipairs(columns) do
@@ -412,7 +758,10 @@ UI.Pages.find = function(host, container, ctx)
     end
     local list
     local header = C.TableHeader(main, definitions, {
-        onPreferenceChanged = function(control, changes) A.Appearance:SaveTableState(control, changes) end,
+        onPreferenceChanged = function(control, changes)
+            if page.group and page.group.isGuideSandbox then return end
+            A.Appearance:SaveTableState(control, changes)
+        end,
         onSort = function(key, descending)
             if key == "age" then
                 page:Apply({ sort = descending and "oldest" or "newest", sortDescending = descending })
@@ -555,24 +904,46 @@ UI.Pages.find = function(host, container, ctx)
         end
     end
 
+    local function LayoutLeaderAndMarks(row)
+        local leaderCell = header.columns.leader
+        local label = row.cells and row.cells.leader
+        if not leaderCell or not label then return end
+        local inset = 6
+        local avail = math.max(1, leaderCell.width - inset - 6)
+        local marks = row.marks
+        local marksW = marks and marks:IsShown() and (marks.markWidth or 0) or 0
+        if marksW > 0 then
+            local naturalW = math.ceil((label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth()) or 0) + 2
+            local maxLabelW = math.max(24, avail - marksW - 5)
+            local labelW = math.min(naturalW, maxLabelW)
+            label:SetWidth(labelW)
+            marks:ClearAllPoints()
+            marks:SetPoint("LEFT", row, "LEFT", leaderCell.x + inset + labelW + 5, 0)
+        else
+            label:SetWidth(avail)
+        end
+    end
+
     function page:LayoutRow(row)
         for _, entry in ipairs(columns) do
             local cell, label = header.columns[entry.key], row.cells[entry.key]
             if label then
                 local inset, reserved = 6, 6
                 if entry.key == "title" then inset = 12 end
-                if entry.key == "leader" then reserved = 22 end
                 label:ClearAllPoints()
                 label:SetPoint("LEFT", row, "LEFT", cell.x + inset, 0)
-                label:SetWidth(math.max(1, cell.width - inset - reserved))
+                if entry.key ~= "leader" then
+                    label:SetWidth(math.max(1, cell.width - inset - reserved))
+                end
             end
         end
+        LayoutLeaderAndMarks(row)
         if row.actPairs and row.key and self.rows[row.key] then
             RenderActivityCell(row, self.rows[row.key])
         end
         local memberCell = header.columns.members
         row.squad:ClearAllPoints()
-        row.squad:SetPoint("LEFT", row, "LEFT", memberCell.x + 6, -3)
+        row.squad:SetPoint("LEFT", row, "LEFT", memberCell.x + 5, -3)
         row.squad:SetAvailableWidth(math.max(40, memberCell.width - 10))
     end
 
@@ -600,8 +971,7 @@ UI.Pages.find = function(host, container, ctx)
         end
         row.activityMore = Text(ctx, row, "", "font12", "muted")
         row.activityMore:Hide()
-        row.badge = C.Icon(row, 8)
-        row.badge:SetPoint("LEFT", row.cells.leader, "RIGHT", 5, 0)
+        row.marks = UI.Members:CreateMarks(row)
         row.squad = UI.Members:CreateRoster(row, 23, 4)
         self:LayoutRow(row)
         row:HookScript("OnLeave", function()
@@ -609,6 +979,7 @@ UI.Pages.find = function(host, container, ctx)
             if self.clickRow == row then self.clickRow = nil end
         end)
         row:HookScript("OnHide", function()
+            UI.Members:ClearMarks(row.marks)
             if self.tooltipRow == row then self:HideTooltip() end
             if self.clickRow == row then self.clickRow = nil end
         end)
@@ -617,7 +988,7 @@ UI.Pages.find = function(host, container, ctx)
             local result = self.rows[control.key]
             if result and result.id == self.clickID and result.partyGUID == self.clickGUID and result.leaderName == self.clickName then
                 if result.isLychee then
-                    if A:GetSetting("autoApply") == true then
+                    if A:GetSetting("autoApply") == true and not (self.group and self.group.isGuideSandbox) then
                         local saved = ReadSavedApplyRoles(self.group)
                         if saved.tank or saved.healer or saved.dps then
                             self:SubmitApply(result, saved, A:GetSetting("applyNote") or "")
@@ -659,25 +1030,8 @@ UI.Pages.find = function(host, container, ctx)
             or ClassColorTable(result.leaderClass, theme.text)
         ctx:Color(row.cells.leader, leaderColor)
 
-        local dotColor
-        if result.blocked then
-            dotColor = relationColors.blocked
-        elseif result.noteType and noteColors[result.noteType] then
-            dotColor = theme[noteColors[result.noteType]]
-        elseif (result.numBNetFriends or 0) > 0 then
-            dotColor = relationColors.bnet
-        elseif result.isFriend or (result.numCharFriends or 0) > 0 then
-            dotColor = relationColors.friend
-        elseif result.isGuildMate or (result.numGuildMates or 0) > 0 then
-            dotColor = relationColors.guild
-        elseif result.isLychee then
-            dotColor = theme.brand or theme.accent
-        end
-        row.badge:SetShown(dotColor ~= nil)
-        if dotColor then
-            row.badge:SetTexture(theme.media .. "circle.tga")
-            row.badge:SetVertexColor(unpack(dotColor))
-        end
+        UI.Members:BindGroupMarks(row.marks, result)
+        LayoutLeaderAndMarks(row)
     end
 
     function page:EnsureApplyDialog()
@@ -715,35 +1069,44 @@ UI.Pages.find = function(host, container, ctx)
         self:EnsureApplyDialog():Open(nil, saved, "settings")
     end
 
-    function page:OpenApplicationsMenu(anchor)
-        local apps = self.group:GetApplications(self.category)
-        if #apps == 0 then
-            UI:ShowNotice(UI:T("noActiveApplications"))
-            return
+    function page:PositionFavButton()
+        local isSandbox = self.group and self.group.isGuideSandbox == true
+        favButton:SetShown(not isSandbox)
+        if isSandbox then return end
+        local maxW = (lycheeToggle:GetLeft() and activity:GetLeft())
+            and math.max(40, lycheeToggle:GetLeft() - activity:GetLeft() - 40)
+            or 260
+        local textW = math.min(maxW, math.ceil(C.MeasureTextWidth(activity)))
+        favButton:ClearAllPoints()
+        favButton:SetPoint("LEFT", activity, "LEFT", textW + 6, 0)
+    end
+
+    function page:LayoutResultsArea()
+        local appsH = self.appsHeight or 0
+        appBar:SetHeight(44 + appsH)
+        activity:ClearAllPoints()
+        activity:SetPoint("TOPLEFT", 24, -(144 + appsH))
+        count:ClearAllPoints()
+        count:SetPoint("TOPRIGHT", -24, -(147 + appsH))
+        lycheeToggle:ClearAllPoints()
+        lycheeToggle:SetPoint("RIGHT", count, "LEFT", -12, 0)
+        activity:SetPoint("RIGHT", lycheeToggle, "LEFT", -42, 0)
+    page.favNav, page.favButton, page.lycheeToggle = favNav, favButton, lycheeToggle
+        self:PositionFavButton()
+        header:ClearAllPoints()
+        header:SetPoint("TOPLEFT", 24, -(184 + appsH))
+        if self.height then
+            list:SetViewport(math.max(1, self.height - 236 - appsH))
         end
-        local items = {}
-        for _, app in ipairs(apps) do
-            local active = app.status == "applied" or app.status == "invited"
-            items[#items + 1] = {
-                value = app.partyGUID,
-                label = (app.activityName ~= "" and app.activityName or UI:T("unknown"))
-                    .. " · " .. (app.leaderName or "") .. " (" .. UI:T(app.status) .. ")",
-                disabled = not active,
-            }
-        end
-        ctx:OpenMenu(anchor, items, function(guid)
-            local ok, err = self.group:CancelApplication(guid)
-            if not ok and err then UI:ShowNotice(err) end
-            self:SyncApplications()
-        end)
     end
 
     function page:SyncApplications()
         local active = self.group:GetActiveApplicationCount()
-        ctx:SetText(appButton.label, UI:T("applications") .. "  " .. active .. " / 5")
-        appButton:SetWidth(math.ceil(appButton.label:GetStringWidth()) + 20)
-        autoAccept:SetValue(A:GetSetting("autoAcceptInvite") == true)
-        autoApply:SetValue(A:GetSetting("autoApply") == true)
+        ctx:SetText(appsCount, active .. " / 5")
+        ctx:Color(appsCount, active >= 5 and theme.warning or theme.text)
+        local isSandbox = self.group and self.group.isGuideSandbox == true
+        autoAccept:SetValue(isSandbox and (self.group.sandboxAutoAccept == true) or (A:GetSetting("autoAcceptInvite") == true))
+        autoApply:SetValue(isSandbox and (self.group.sandboxAutoApply == true) or (A:GetSetting("autoApply") == true))
         local savedRoles = ReadSavedApplyRoles(self.group)
         local shownRoles = {}
         for _, entry in ipairs(roleSpecs) do
@@ -763,21 +1126,37 @@ UI.Pages.find = function(host, container, ctx)
         end
         local labelW = math.ceil(C.MeasureTextWidth(applyRoleButton.label))
         applyRoleButton:SetWidth(iconSpan + labelW + 12)
+
         local apps = self.group:GetApplications(self.category)
-        if #apps == 0 then
-            ctx:SetText(appSummary, UI:T("noActiveApplications"))
-        else
-            local parts = {}
-            for index = 1, math.min(#apps, 3) do
-                local app = apps[index]
-                parts[index] = (app.activityName ~= "" and app.activityName or app.leaderName or "")
-                    .. " (" .. UI:T(app.status) .. ")"
+        local ids, byGUID = self.appIDs, self.appByGUID
+        wipe(byGUID)
+        local n = 0
+        for _, app in ipairs(apps) do
+            if app.status == "applied" or app.status == "invited" then
+                n = n + 1
+                ids[n] = app.partyGUID
+                byGUID[app.partyGUID] = app
             end
-            ctx:SetText(appSummary, table.concat(parts, " · "))
+        end
+        for index = n + 1, #ids do ids[index] = nil end
+
+        local showList = n > 0
+        appSummary:SetShown(not showList)
+        appHeader:SetShown(showList)
+        appList:SetShown(showList)
+        local visibleRows = math.min(3, n)
+        local listH = visibleRows * 44
+        appList:SetViewport(math.max(1, listH))
+        appList:SetItems(ids, RenderAppRow)
+        local nextH = showList and (28 + listH + 10) or 0
+        if self.appsHeight ~= nextH then
+            self.appsHeight = nextH
+            self:LayoutResultsArea()
         end
     end
 
     function page:OpenPicker(anchor, category)
+        if favPicker and favPicker:IsOpen() then favPicker:Close() end
         local catInfo = self.group:GetCategory(category)
         local activities = self.group:GetActivities(category)
         if category == 120 or (catInfo and catInfo.autoChooseActivity) or #activities <= 1 then
@@ -796,6 +1175,82 @@ UI.Pages.find = function(host, container, ctx)
         end
         local current = self.group:GetFilters(category)
         picker:Open(anchor, category, current.selectedActivities, current.selectedGroups)
+    end
+
+    local function CopyKeySet(source)
+        local copy = {}
+        for k, v in pairs(source or {}) do if v == true then copy[k] = true end end
+        return copy
+    end
+
+    function page:ApplyFavorite(fav)
+        if not fav then return end
+        if picker and picker:IsOpen() then picker:Close() end
+        local cat = fav.category
+        local acts = CopyKeySet(fav.selectedActivities)
+        local grps = CopyKeySet(fav.selectedGroups)
+        self:SetCategory(cat)
+        local ids
+        if next(acts) or next(grps) then
+            ids = {}
+            for _, entry in ipairs(self.group:GetActivityGroups(cat)) do
+                for _, item in ipairs(entry.variants) do
+                    if acts[item.id] or grps[item.groupKey] or (item.areaKey and grps[item.areaKey]) then
+                        ids[#ids + 1] = item.id
+                    end
+                end
+            end
+            if #ids == 0 then ids = nil end
+        end
+        if self:Apply({ selectedActivities = acts, selectedGroups = grps }) then
+            self:Search(ids, true)
+        end
+    end
+
+    function page:OpenFavorites(anchor)
+        if self.group and self.group.isGuideSandbox then return end
+        if picker and picker:IsOpen() then picker:Close() end
+        if not favPicker then
+            favPicker = CreateFavoritesPicker(host, ctx, function(fav)
+                self:ApplyFavorite(fav)
+            end, function(key)
+                A.FindPreferences:RemoveFavorite(key)
+                self:RefreshFavorites()
+            end)
+        end
+        favPicker:Open(anchor)
+    end
+
+    function page:SyncFavoriteState()
+        local isSandbox = self.group and self.group.isGuideSandbox == true
+        local current = self.group:GetFilters()
+        local isFav = not isSandbox and A.FindPreferences:IsFavorite(self.category, current.selectedActivities, current.selectedGroups)
+        self.currentFavorite = isFav == true
+        favButton.icon:SetTexture(A.UIMedia(self.currentFavorite and "favorite-on.tga" or "favorite-off.tga"))
+        favButton.icon:SetAlpha(self.currentFavorite and 1 or (favButton:IsMouseOver() and 0.95 or 0.55))
+        favNav:SetShown(not isSandbox)
+    end
+
+    function page:LayoutFavorites(width)
+        local labelAlpha = math.max(0, math.min(1, (width - 52) / 96))
+        local catCount = 0
+        for _, btn in ipairs(self.categoryButtons) do
+            if btn:IsShown() then catCount = catCount + 1 end
+        end
+        favNav:ClearAllPoints()
+        favNav:SetPoint("TOPLEFT", 4, -(8 + catCount * 48))
+        favNav:SetWidth(width - 8)
+        favNav.label:SetShown(labelAlpha > 0)
+        favNav.label:SetAlpha(labelAlpha)
+        favNav.label:SetWidth(math.max(1, width - 58))
+        favNav.icon:SetPoint("LEFT", 9 + 4 * labelAlpha, 0)
+    end
+
+    function page:RefreshFavorites()
+        ctx:SetText(favNav.label, UI:T("favorites"))
+        self:SyncFavoriteState()
+        self:LayoutFavorites(self.railWidth or rail:GetWidth())
+        if favPicker and favPicker:IsOpen() then favPicker:Refresh() end
     end
 
     function page:LayoutRail(width)
@@ -817,8 +1272,11 @@ UI.Pages.find = function(host, container, ctx)
             button.label:SetWidth(math.max(1, width - 58))
             button.icon:SetPoint("LEFT", 8 + 4 * labelAlpha, 0)
         end
+        self:LayoutFavorites(width)
         if self.width then self:LayoutColumns(self.width) end
+        self:PositionFavButton()
         if picker then picker:Reflow() end
+        if favPicker then favPicker:Reflow() end
     end
 
     function page:SetRailCollapsed(collapsed, animate)
@@ -856,24 +1314,32 @@ UI.Pages.find = function(host, container, ctx)
         if self.scopeCategory == self.category and EqualKeys(self.scopeActivities, current.selectedActivities)
             and EqualKeys(self.scopeGroups, current.selectedGroups) then return end
         self.scopeCategory, self.scopeActivities, self.scopeGroups = self.category, current.selectedActivities, current.selectedGroups
-        local names = {}
+        local names, sampleID = {}, nil
         if next(current.selectedActivities) or next(current.selectedGroups) then
             for _, entry in ipairs(self.group:GetActivityGroups(self.category)) do
                 if current.selectedGroups[entry.key] then
                     names[#names + 1] = entry.name
+                    sampleID = sampleID or (entry.activity and entry.activity.id)
                 else
                     for _, area in ipairs(entry.children or {}) do
-                        if current.selectedGroups[area.key] then names[#names + 1] = area.name end
+                        if current.selectedGroups[area.key] then
+                            names[#names + 1] = area.name
+                            sampleID = sampleID or (area.activity and area.activity.id)
+                        end
                     end
                     for _, item in ipairs(entry.variants) do
                         if current.selectedActivities[item.id] and not current.selectedGroups[item.areaKey] then
                             names[#names + 1] = item.shortName or item.name
+                            sampleID = sampleID or item.id
                         end
                     end
                 end
             end
         end
+        self.scopeSampleID = sampleID
         ctx:SetText(activity, #names > 0 and table.concat(names, " · ") or UI:PageCategory(self.category))
+        self:PositionFavButton()
+        self:SyncFavoriteState()
     end
 
     local function CountActiveFilters(current, category)
@@ -908,6 +1374,7 @@ UI.Pages.find = function(host, container, ctx)
         local lycheeActive = current.lycheeOnly == true
         lycheeToggle:SetActive(lycheeActive)
         lycheeToggle:SetPrimary(lycheeActive)
+        if lycheeToggle.lycheeIcon then lycheeToggle.lycheeIcon:SetAlpha(lycheeActive and 1 or 0.78) end
         self:SyncScope(current)
         if drawer and drawer:IsOpen() then drawer:Sync(self.category, current, self.visible) end
     end
@@ -966,10 +1433,10 @@ UI.Pages.find = function(host, container, ctx)
         for index = countRows + 1, #ids do ids[index] = nil end
         changedKeys = changedKeys or view.changedKeys
         self.rows, self.visible, self.total = view.byID, countRows, view.total
+        self:UpdateStatus()
         if full then list:SetItems(ids, Render) else list:SetItems(ids, Render, changedKeys) end
         ctx:SetText(count, UI:PageText("resultCount", self.visible, self.total or 0))
         if drawer and drawer:IsOpen() then drawer:Sync(self.category, self.group:GetFilters(), self.visible) end
-        self:UpdateStatus()
         if self.tooltipRow then
             local row = self.tooltipRow
             if self.tooltipID ~= row.key or not view.byID[row.key] then self:HideTooltip()
@@ -1007,7 +1474,8 @@ UI.Pages.find = function(host, container, ctx)
         self.clickRow = nil
         self:HideTooltip()
         local identity = LeaderIdentity(result)
-        local canNote = result.leaderKey and A:GetSetting("notesEnabled")
+        local isSandbox = self.group and self.group.isGuideSandbox == true
+        local canNote = result.leaderKey and (isSandbox or A:GetSetting("notesEnabled"))
         local app = self.group:GetApplicationForGUID(result.partyGUID)
         local isApplied = app and (app.status == "applied" or app.status == "invited")
         local menu = {}
@@ -1055,7 +1523,7 @@ UI.Pages.find = function(host, container, ctx)
         if self.active then return end
         self.active = true
         self.group = UI:GetGroup()
-        self.category = tonumber(A.FindPreferences:InitialCategory())
+        self.category = (self.group and self.group.isGuideSandbox) and 2 or tonumber(A.FindPreferences:InitialCategory())
         self:SetRailCollapsed(A.Appearance:GetRailCollapsed(), false)
         self.group:Attach(self, "search")
         self.group:SetCategory(self.category)
@@ -1074,6 +1542,7 @@ UI.Pages.find = function(host, container, ctx)
             end
         end, self)
         self:RefreshCategories()
+        self:RefreshFavorites()
         self:SyncPreferences()
         self:SyncApplications()
         self:UpdateResults(nil, true)
@@ -1088,12 +1557,16 @@ UI.Pages.find = function(host, container, ctx)
         if ctx.Motion and ctx.Motion.Spin then ctx.Motion:Spin(refresh.icon, false) end
         input.box:ClearFocus()
         if picker then picker:Close() end
+        if favPicker then favPicker:Close() end
         if drawer then drawer:Close() end
         if applyDialog then applyDialog:Close() end
         self:HideTooltip()
         self.clickRow = nil
         self.rows = {}
         self.ids = {}
+        wipe(self.appByGUID)
+        wipe(self.appIDs)
+        appList:Clear()
         list:Clear()
     end
 
@@ -1104,6 +1577,10 @@ UI.Pages.find = function(host, container, ctx)
         self.tableWidth = tableWidth
         header:Layout(tableWidth)
         list:SetWidth(tableWidth + 14)
+        local appTableW = math.max(1, mainWidth - 48 - 24 - 10)
+        appHeader:Layout(appTableW)
+        appList:SetWidth(appTableW + 10)
+        self:PositionFavButton()
     end
 
     function page:Reflow(width, height)
@@ -1113,18 +1590,24 @@ UI.Pages.find = function(host, container, ctx)
         self.width, self.height = width, height
         if heightChanged then
             self:SetRailCollapsed(self.collapsed, false)
-            list:SetViewport(math.max(1, height - 236))
+            self:LayoutResultsArea()
         end
         self:LayoutColumns(width)
         if picker then picker:Reflow() end
+        if favPicker then favPicker:Reflow() end
         if drawer then drawer:Reflow() end
     end
 
     function page:OnPreferencesChanged(changes)
         if not self.active then return end
         if changes["settings.font"] or changes["settings.fontScale"] then
+            lycheeToggle:SetWidth(math.max(108, math.ceil(C.MeasureTextWidth(lycheeToggle.label)) + 44))
             self.tableWidth = nil
             if self.width then self:LayoutColumns(self.width) end
+            self:PositionFavButton()
+        end
+        if changes["settings.find.favorites"] then
+            self:RefreshFavorites()
         end
         if changes["settings.autoAcceptInvite"] then
             self:SyncApplications()
@@ -1144,6 +1627,55 @@ UI.Pages.find = function(host, container, ctx)
         if changes["layout.find.railCollapsed"] then
             local collapsed = A.Appearance:GetRailCollapsed()
             if self.collapsed ~= collapsed then self:SetRailCollapsed(collapsed, true) end
+        end
+    end
+
+    function page:CloseFilterDrawer()
+        if drawer and drawer:IsOpen() then drawer:Close() end
+    end
+
+    function page:FinishGuideMotion()
+        ctx.Motion:FinishRect(rail)
+        if picker and picker.frame then ctx.Motion:FinishPlacement(picker.frame) end
+        if drawer and drawer.frame then ctx.Motion:FinishPlacement(drawer.frame) end
+        if applyDialog and applyDialog.frame then ctx.Motion:FinishPlacement(applyDialog.frame) end
+    end
+
+    function page:GetGuideTarget(key)
+        if key == "category" then return self.categoryButtons[1] end
+        if key == "railToggle" then return toggle end
+        if key == "searchBar" then return input end
+        if key == "filterBtn" then return filters end
+        if key == "filterDrawer" then return drawer and drawer:IsOpen() and drawer.frame or nil end
+        if key == "filterHealer" then return drawer and drawer:IsOpen() and drawer.healerBtn or nil end
+        if key == "lycheeToggle" then return lycheeToggle end
+        if key == "appBar" then return appBar end
+        if key == "resultsList" then return list end
+        if key == "applyRoleBtn" then return applyRoleButton end
+        if key == "applyDialog" then return applyDialog and applyDialog.frame and applyDialog.frame:IsVisible() and applyDialog.frame or nil end
+        if key == "applySubmit" then return applyDialog and applyDialog.frame and applyDialog.frame:IsVisible() and applyDialog.submit or nil end
+        if key == "picker" then return picker and picker:IsOpen() and picker.frame or nil end
+        if key == "pickerConfirm" then return picker and picker:IsOpen() and picker.confirm or nil end
+        if key == "pickerFirstRow" then
+            if picker and picker:IsOpen() and picker.list and picker.list.rows then
+                for _, row in ipairs(picker.list.rows) do
+                    if row:IsVisible() and row.key then return row end
+                end
+            end
+            return nil
+        end
+        if key == "header" then return header end
+        if key == "firstRow" or key == "lycheeRow" or key == "raidRow" then
+            for _, row in ipairs(list.rows) do
+                if row:IsVisible() and row.key and self.rows[row.key] then
+                    local rec = self.rows[row.key]
+                    if key == "firstRow"
+                        or (key == "lycheeRow" and rec.isLychee == true)
+                        or (key == "raidRow" and (rec.maxNumPlayers or 5) > 5) then
+                        return row
+                    end
+                end
+            end
         end
     end
 

@@ -94,7 +94,7 @@ local function IntegrationStatus()
     local api, adapters = A.API.Floating, A.Adapters
     local suite, broker = adapters and adapters.Rurutia, adapters and adapters.DataBroker
     if not api:IsAvailable() then return S("Disabled", "已关闭") end
-    if suite and suite.record then return S("Connected to Rurutia Suite", "已接入露露缇雅套件") end
+    if suite and suite.record then return S("Connected to Rurutia Suite", "已接入露露缇娅套件") end
     if broker and broker.object then return S("Data Broker available", "Data Broker 已就绪") end
     return S("Ready for a compatible bar", "等待兼容的工具栏")
 end
@@ -203,7 +203,7 @@ local function EnsureBuiltInSections()
     })
 
     Register("credits", 80, Local("Credits", "鸣谢"), {
-        { kind = "links", portrait = true, label = "@露露缇雅", icon = "credits-rurutia.tga", links = {
+        { kind = "links", portrait = true, label = "@露露缇娅", icon = "credits-rurutia.tga", links = {
             { "Bilibili", "https://space.bilibili.com/455259", "credits-bilibili.tga" },
             { S("Douyin", "抖音"), "https://v.douyin.com/U6Jk7GPitmk/", "credits-douyin.tga" },
         } },
@@ -251,7 +251,7 @@ function Page:ApplyBinding(key, confirmed)
         UI:ShowNotice(A:T("bindingFailed"))
     else
         local removed = not previous or SetBinding(previous, nil, context)
-        if not removed or SaveBindings(GetCurrentBindingSet()) == false then
+        if not removed or not A.Platform.Compat.SaveBindings() then
             SetBinding(key, occupied ~= "" and occupied or nil, context)
             if previous then SetBinding(previous, bindingAction, context) end
             UI:ShowNotice(A:T("bindingFailed"))
@@ -432,7 +432,7 @@ function Page:BuildAboutHeader(row)
     row.meta = C.Text(row, "", "font13", "muted")
     row.meta:SetWordWrap(true)
     C.SetFont(row.label, "font20")
-    C.SetLineHeight(row.label, "line26", true)
+    C.SetLineHeight(row.label, "line28", true)
 end
 
 function Page:BuildLinks(row, definition)

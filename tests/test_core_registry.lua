@@ -347,4 +347,26 @@ return function(eq, fixture)
     eq(roster:Release(consumer1), true)
     eq(callback, nil)
     eq(next(frames[2].events), nil)
+
+    local savedScopes = {}
+    local currentBindingSet = 0
+    env.GetCurrentBindingSet = function() return currentBindingSet end
+    env.SaveBindings = function(scope)
+        if scope ~= 1 and scope ~= 2 then error("Usage: SaveBindings(1||2)") end
+        savedScopes[#savedScopes + 1] = scope
+        return true
+    end
+    local compat = addon.Platform.Compat
+    eq(compat.GetWritableBindingSet(), nil)
+    eq(compat.SaveBindings(), false)
+    eq(compat.SaveBindings(0), false)
+    eq(#savedScopes, 0)
+    currentBindingSet = 1
+    eq(compat.GetWritableBindingSet(), 1)
+    eq(compat.SaveBindings(), true)
+    eq(savedScopes[1], 1)
+    currentBindingSet = 2
+    eq(compat.GetWritableBindingSet(), 2)
+    eq(compat.SaveBindings(), true)
+    eq(savedScopes[2], 2)
 end

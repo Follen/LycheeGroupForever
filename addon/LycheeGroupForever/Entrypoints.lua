@@ -21,13 +21,19 @@ local function BindDefault()
         return
     end
     events:UnregisterEvent("PLAYER_REGEN_ENABLED")
-    local scope = GetCurrentBindingSet()
+    local compat = A.Platform.Compat
+    local scope = compat.GetWritableBindingSet()
+    if not scope then
+        events:RegisterEvent("UPDATE_BINDINGS")
+        return
+    end
+    events:UnregisterEvent("UPDATE_BINDINGS")
     local setting = scope == Enum.BindingSet.Character and "defaultCharacterBindingSet" or "defaultAccountBindingSet"
     if A:GetSetting(setting) then return end
     local context = C_KeyBindings.GetBindingContextForAction(action)
     if not GetBindingKey(action, nil, context) and GetBindingAction(defaultKey, nil, context) == "" then
         if not SetBinding(defaultKey, action, context) then return end
-        if SaveBindings(scope) == false then
+        if not compat.SaveBindings(scope) then
             SetBinding(defaultKey, nil, context)
             return
         end
@@ -221,7 +227,7 @@ function Entry:Initialize()
 end
 
 events:SetScript("OnEvent", function(_, event, ...)
-    if event == "PLAYER_REGEN_ENABLED" then
+    if event == "PLAYER_REGEN_ENABLED" or event == "UPDATE_BINDINGS" then
         BindDefault()
     elseif event == "ADDON_LOADED" then
         if (...) == "Blizzard_QueueStatusFrame" or (...) == "Blizzard_EditMode" then SyncEye() end

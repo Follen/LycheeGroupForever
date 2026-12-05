@@ -29,11 +29,13 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
     local scrim = CreateFrame("Button", nil, parent)
     scrim:SetAllPoints(parent)
     scrim:SetFrameStrata("DIALOG")
+    scrim:SetFrameLevel(parent:GetFrameLevel() + 60)
     C.Fill(scrim, { 0, 0, 0, 0.18 })
     scrim:SetScript("OnClick", function() drawer:Close() end)
     scrim:Hide()
 
     local frame = CreateFrame("Frame", nil, scrim)
+    drawer.frame = frame
     frame:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -20, -76)
     frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
     frame:EnableMouse(true)
@@ -109,6 +111,9 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         button.label:SetPoint("LEFT", icon, "RIGHT", 6, 0)
         roleButtons[index] = button
     end
+    drawer.roleButtons = roleButtons
+    drawer.healerBtn = roleButtons[2]
+    drawer.lycheeOnly = lycheeOnly
     for _, section in ipairs(sections) do
         Label(section.key)
         for _, key in ipairs(section.options) do Check(key) end
@@ -249,7 +254,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
     end
 
     overlays:Register("find.filters", scrim, {
-        modal = true, escape = true, reflow = function() drawer:Reflow() end,
+        modal = true, escape = true, content = frame, reflow = function() drawer:Reflow() end,
         onClose = function()
             ctx.Motion:FinishPlacement(frame)
             ctx:CloseMenu()

@@ -2,6 +2,7 @@ local function Frame(parent, shown)
     local frame = {
         parent = parent, shown = shown ~= false, width = 64, height = 48, level = 4, strata = "HIGH",
         path = "stock.ttf", fontSize = 12, flags = "OUTLINE", enabled = true,
+        color = { 0.2, 0.2, 0.2, 1 }, shadow = { 0, 0, 0, 1 },
         points = {}, scripts = {}, hooks = {}, text = "",
     }
     function frame:GetParent() return self.parent end
@@ -29,6 +30,10 @@ local function Frame(parent, shown)
     function frame:Hide() self:SetShown(false) end
     function frame:GetFont() return self.path, self.fontSize, self.flags end
     function frame:SetFont(path, size, flags) self.path, self.fontSize, self.flags = path, size, flags end
+    function frame:GetTextColor() return unpack(self.color, 1, 4) end
+    function frame:SetTextColor(r, g, b, a) self.color = { r, g, b, a or 1 } end
+    function frame:GetShadowColor() return unpack(self.shadow, 1, 4) end
+    function frame:SetShadowColor(r, g, b, a) self.shadow = { r, g, b, a or 1 } end
     function frame:GetText() return self.text end
     function frame:SetText(value) self.text = value end
     function frame:HasText() return self.text ~= "" end
@@ -228,6 +233,11 @@ local function Test(Equal, Fixture)
     Equal(native:GetLeaseState(), "idle")
     Equal(comment:GetParent(), view)
     Equal(box:GetFont(), "stock.ttf")
+    local ir, ig, ib, ia = box.Instructions:GetTextColor()
+    Equal(ir, 0.2, "instructions text color restored")
+    Equal(ia, 1, "instructions text alpha restored")
+    local _, _, _, sa = box.Instructions:GetShadowColor()
+    Equal(sa, 1, "instructions shadow alpha restored")
 end
 
 if arg and arg[0] and arg[0]:match("test_native_lease%.lua$") then

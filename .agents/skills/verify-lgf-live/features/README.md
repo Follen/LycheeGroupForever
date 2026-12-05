@@ -22,7 +22,8 @@ Run [the verification skill](../SKILL.md) to exercise the supported addon journe
 
 ## Features
 
-- [Find activities and whisper](find-and-whisper.md) covers the supported category picker and the entry points for whispering.
+- [Find activities and whisper](find-and-whisper.md) covers the supported category picker, title reverse sort, `仅看荔枝队` pill, Search Favorites flyout, and whisper entry points.
 - [Create and native comment](create-and-comment-lease.md) covers the stock edit box on the Create page and its return to Blizzard ownership.
 - [Notes and Forever identity](notes-and-identity.md) covers full-name lookup, disambiguation, persistence and removal.
-- [Theme and performance gates](theme-and-performance-gates.md) covers built-in themes, font scale, window resize, memory, idle work and responsive layout.
+- [Guide sandbox](guide-sandbox.md) covers the 6-step interactive walkthrough, sandbox provider isolation, reentrancy safety, and clean restoration.
+- [Theme and performance gates](theme-and-performance-gates.md) covers built-in themes, About tab rendering, font scale, window resize, memory, idle work and responsive layout.

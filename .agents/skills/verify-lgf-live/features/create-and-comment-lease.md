@@ -4,7 +4,7 @@ Create borrows Blizzard's VanillaStyle comment editor while the listing form is 
 
 ## Sub-features
 
-- `create-open` displays the listing form (with a fixed 288px right rail for collapsible Presets + vertical Roster list and a solo role bar gated by `UnitGetAvailableRoles("player")`), borrows the native comment edit box, and hides stock border/NineSlice/CharCount art while leased.
+- `create-open` displays the listing form (with a flat activity picker and a fixed 288px right rail for collapsible Presets + vertical Roster list), borrows the native comment edit box, and hides stock border/NineSlice/CharCount art while leased.
 - `create-release` returns the widget to Blizzard with its original parent, anchors, visibility, art regions, and scripts.
 
 ## How to get to it (user POV)

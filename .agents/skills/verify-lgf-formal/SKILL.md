@@ -1,11 +1,11 @@
 ---
 name: verify-lgf-formal
-description: "Model-check LycheeGroupForever's load-on-demand lifecycle, native comment lease, player identity, search/listing, P2P apply, and results object-pooling state machines after changes to those Lua paths. Run TLC, replay counterexamples in Lua, and keep the models synchronized with the addon."
+description: "Model-check LycheeGroupForever's load-on-demand lifecycle, native comment lease, player identity, search/listing, P2P apply, results object-pooling, and guide sandbox state machines after changes to those Lua paths. Run TLC, replay counterexamples in Lua, and keep the models synchronized with the addon."
 ---
 
 # Verify LycheeGroupForever state machines
 
-The models in `formal/` describe the Forever 16001 addon. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all six.
+The models in `formal/` describe the Forever 16001 addon. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all seven.
 
 ## Run
 
@@ -19,7 +19,9 @@ The runner checks each baseline with one TLC worker and uses temporary configs t
 
 ### Verified status
 
-All **six** baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 11,664 distinct states, `P2PApplyFsm` 234,048 distinct states, `ResultsPoolFsm` 15,018 distinct states) and all **37/37** negative mutation controls trigger their named safety invariant (`exit 0`, `baseline findings=0, unexpected results=0`).
+All **seven** baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 11,664 distinct states, `P2PApplyFsm` 234,048 distinct states, `ResultsPoolFsm` 15,018 distinct states, `GuideSandboxFsm` 93 distinct states) and all **45/45** negative mutation controls trigger their named safety invariant (`exit 0`, `baseline findings=0, unexpected results=0`).
+
+The initial `GuideSandboxFsm` check against `addon/LycheeGroupForever_Guide/Guide.lua` surfaced a real reentrancy bug in `Guide:Start()` (`Guide.lua:291`): `Start()` only checked `if not self.active then return end`, so a second `Start()` call while `self.sandbox` was already active overwrote `self.returnPage` and `self.savedWindowW/H` and replaced `self.sandbox`. Fixed by guarding `if not self.active or self.sandbox or self.index then return end`, verified with a Lua 5.1 regression test in `tests/test_guide_sandbox.lua`, and guarded by the `skip-start-reentry-guard` mutation.
 
 The initial `ResultsPoolFsm` check against `b9fc5de` surfaced two real bugs in `addon/LycheeGroupForever_Group/Results.lua` (both reproduced in Lua 5.1):
 1. **`CountsPoolNoLeak`** (`Results.lua:256-265,343`): When a role filter populated `row.memberCounts` on a 5-man row (`rosterCounts == nil`), a subsequent full `Flush()` hitting `canReuseRoster == true` skipped recycling `row.memberCounts` before clearing it to `nil`. Fixed by pushing `prevMemberCounts` to `countsPool` when `prevMemberCounts ~= existing.rosterCounts`, verified with a Lua 5.1 regression test in `tests/test_perf_invariants.lua`, and guarded by the `leak-counts-on-reuse` mutation.
@@ -75,10 +77,21 @@ The initial check against `79a03e0` surfaced a real bug where `Search.lua:EndBro
 - `NoDoubleFree` checks no pooled row, member, counts, or leader-set table is pushed twice (guards `row.memberCounts ~= row.rosterCounts` aliasing). `NoAliasedOwnership` checks no table is simultaneously live and pooled or owned by two live listings. `PoolCapsBounded` checks each free pool respects its cap. `CountsPoolNoLeak` checks every discarded `memberCounts` table is returned to `countsPool`. `LeaderIndexExact` checks `leaderIDs` exactly mirrors live `records` and recycles empty sets. `NoStaleRosterReuse` checks `canReuseRoster` never reuses roster data across party, leader, mode, or `forceRoster` transitions.
 - The bound is two listing IDs, two leaders, two party GUIDs, compact (5-man) and raid (>5) modes, two table tokens per pool, and pool caps `MaxRowPool = 1`, `MaxMemberPool = 1`, `MaxSetPool = 1`, `MaxCountsPool = 2` (so both cap eviction and double-free aliasing are reachable). Individual multi-member array shrinkage beyond one slot, string formatting, and Lua GC timing are outside the model and verified by `tests/test_perf_invariants.lua` and live probes.
 
+### GuideSandboxFsm
+
+- `addon/LycheeGroupForever_Guide/Guide.lua` functions `Open`, `Start`, `Move`, `OnSandboxAction`, `RestoreSandbox`, `Finish`, `Stop`, and `BindHost`; `addon/LycheeGroupForever_Guide/Sandbox.lua` mock `group` and `notes` providers; `addon/LycheeGroupForever_UI/Host.lua` `SetGuideProviders`, `GetGroup`, and `GetNotes`.
+- `NoSandboxLeakToLive` checks that sandbox actions never mutate real LFG listings, applications, notes, or SavedVariables while `hostProviders` is swapped to the sandbox.
+- `InactiveCleanResources` checks that leaving the guide clears `sandboxActive`, `hostProviders`, `activeGuideBound`, `eventsRegistered`, `timersArmed`, `viewMode`, and `step`.
+- `ProvidersMatchSandbox` checks that `Host.guideGroup` and `Host.guideNotes` remain swapped if and only if `Guide.sandbox` is active, including across `Finish()` to the completion card.
+- `NoDoubleStartCorruption` checks that a reentrant `Guide:Start()` while a sandbox is active cannot overwrite `returnPage` or replace the active sandbox.
+- `CombatTerminatesGuide` checks that entering combat (`PLAYER_REGEN_DISABLED`) terminates an active guide session and restores real providers.
+- `ClosedHostTerminatesSandbox` checks that hiding `Host.frame` (`OnHide` hook) terminates the active sandbox synchronously so the next normal `/lg` open starts on live providers.
+- The bound is one guide controller, one host window, three pages (`find`, `create`, `notes`), six ordered guide steps (`1..6`), combat toggle, and a single timer-armed flag. Visual spotlight geometry, tooltip avoidance, and animation timing are outside the model and verified by `tests/test_guide_sandbox.lua` and `tests/live/probe_e2e_features.lua`.
+
 ## Update the verification
 
-1. Compare changes to the covered functions against the sync commit. Confirm each modeled phase and transition against the real callback or return path. For an intentional behavior change, update the model and the expected negative controls together with the contract.
-2. For a broken rule, follow the `/statechart` path and replay it with the same initial inputs. Use `tests/test_core_registry.lua` for loader behavior, `tests/test_native_lease.lua` for frame behavior, `tests/test_identity.lua` and `tests/test_notes_domain.lua` for names, `tests/test_group_domain.lua` for search and listings, and `tests/test_perf_invariants.lua` for results pooling and hot-path allocation bounds. For a changed invariant, make a temporary Lua edit that breaks the promised behavior and replay the path. Revert the edit and rerun the formal runner and `pwsh -NoProfile -File tools/Check-Repo.ps1`.
+1. Compare changes to the covered functions against the sync commit (last synchronized on the `1.0.1` Guide Sandbox + BindingCompat wave). Confirm each modeled phase and transition against the real callback or return path. For an intentional behavior change, update the model and the expected negative controls together with the contract.
+2. For a broken rule, follow the `/statechart` path and replay it with the same initial inputs. Use `tests/test_core_registry.lua` for loader and binding behavior, `tests/test_native_lease.lua` for frame behavior, `tests/test_identity.lua` and `tests/test_notes_domain.lua` for names, `tests/test_group_domain.lua` for search and listings, `tests/test_perf_invariants.lua` for results pooling and hot-path allocation bounds, and `tests/test_guide_sandbox.lua` for guide sandbox isolation and reentrancy. For a changed invariant, make a temporary Lua edit that breaks the promised behavior and replay the path. Revert the edit and rerun the formal runner and `pwsh -NoProfile -File tools/Check-Repo.ps1`.
 3. Move the sync commit forward only after confirming agreement with source and recording any real counterexample. Use `/maintain-formal-verification-skill` after source changes that were made without rechecking the models.
 
 The verification covers safety at the modeled action boundaries. External engine failures, taint, API or FrameXML contract validation, arbitrary name strings, Notes GUIDs and import/export, indefinite callback progress, timer durations, late native events after the drain deadline, and live performance are outside the model. The Lua fixture replays and the repository checks provide separate evidence.

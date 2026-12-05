@@ -139,9 +139,15 @@ function App:ApplyToResult(id, guid, leader, roles, note)
         partyGUID = guid,
         resultID = id,
         categoryID = row.categoryID,
+        activityID = row.activityID,
+        mapID = row.mapID,
         activityName = row.activityName,
+        comment = row.comment,
         leaderName = leader,
         leaderKey = I.CanonicalKey(leader),
+        leaderClass = row.leaderClass,
+        maxNumPlayers = row.maxNumPlayers,
+        numMembers = row.numMembers,
         roles = roles,
         note = note,
     }, now)
@@ -295,14 +301,31 @@ function App:GetApplicants()
 end
 
 function App:GetFloatingSummary()
-    local active = self:GetActiveApplicationCount()
+    local apps = self:GetApplications()
+    local active = 0
+    local invitedApp, firstApp
+    for _, app in ipairs(apps) do
+        if app.status == "applied" or app.status == "invited" then
+            active = active + 1
+            if not firstApp then firstApp = app end
+            if app.status == "invited" and not invitedApp then invitedApp = app end
+        end
+    end
     if active <= 0 then return end
+    local focus = invitedApp or firstApp
+    local actName = (focus.activityName and focus.activityName ~= "") and focus.activityName or A:T("applications")
+    local detail = focus.leaderName and (actName .. " · " .. focus.leaderName) or actName
+    if active > 1 then detail = detail .. " (+" .. (active - 1) .. ")" end
+    local zh = A:GetLocale() ~= "enUS"
     return {
         active = true,
+        count = active,
+        attention = invitedApp ~= nil,
+        waiting = invitedApp == nil,
         page = "find",
-        pillText = A:T("applications") .. " " .. active .. "/" .. Proto.MAX_APPLICATIONS,
-        title = A:T("applications"),
-        detail = active .. " / " .. Proto.MAX_APPLICATIONS,
+        pillText = invitedApp and A:T("invited") or (zh and ("申请%d个"):format(active) or ("Applied: %d"):format(active)),
+        title = invitedApp and A:T("invited") or (A:T("applications") .. " " .. active .. " / " .. Proto.MAX_APPLICATIONS),
+        detail = detail,
     }
 end
 

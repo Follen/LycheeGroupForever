@@ -21,15 +21,54 @@ local function SuggestedLevel(activity)
     return math.huge
 end
 
+local function DungeonBounds(activity)
+    local minL = (activity.minLevelSuggestion or 0) > 0 and activity.minLevelSuggestion
+        or ((activity.minLevel or 0) > 0 and activity.minLevel or 0)
+    local maxL = (activity.maxLevelSuggestion or 0) > 0 and activity.maxLevelSuggestion or minL
+    if minL > maxL then maxL = minL end
+    return minL, maxL
+end
+
+local function CurrentPlayerLevel()
+    local level = UnitLevel and C.CleanValue(UnitLevel("player"))
+    if type(level) == "number" and level > 0 then return level end
+end
+
 local function ActivityOrder(left, right)
     if left.orderIndex ~= right.orderIndex then return left.orderIndex < right.orderIndex end
     return left.id < right.id
 end
 
-local function DungeonOrder(left, right)
-    local a, b = SuggestedLevel(left), SuggestedLevel(right)
-    if a ~= b then return a < b end
-    return ActivityOrder(left, right)
+local function DungeonMetrics(activity, playerLevel)
+    local minL, maxL = DungeonBounds(activity)
+    if minL <= 0 then return 2, math.huge, math.huge, 0, 0 end
+    local mid = (minL + maxL) * 0.5
+    if playerLevel >= minL and playerLevel <= maxL then
+        return 0, math.abs(playerLevel - mid), 0, maxL, minL
+    end
+    local dist = playerLevel < minL and (minL - playerLevel) or (playerLevel - maxL)
+    return 1, dist, math.abs(playerLevel - mid), maxL, minL
+end
+
+local function MakeDungeonComparator(playerLevel)
+    if not playerLevel then
+        return function(left, right)
+            local a, b = SuggestedLevel(left), SuggestedLevel(right)
+            if a ~= b then return a < b end
+            return ActivityOrder(left, right)
+        end
+    end
+    return function(left, right)
+        local tA, dA, mA, maxA, minA = DungeonMetrics(left, playerLevel)
+        local tB, dB, mB, maxB, minB = DungeonMetrics(right, playerLevel)
+        if tA ~= tB then return tA < tB end
+        if dA ~= dB then return dA < dB end
+        if mA ~= mB then return mA < mB end
+        if maxA ~= maxB then return maxA > maxB end
+        if minA ~= minB then return minA > minB end
+        if left.orderIndex ~= right.orderIndex then return left.orderIndex > right.orderIndex end
+        return left.id < right.id
+    end
 end
 
 function Catalog:GetActivity(id)
@@ -87,7 +126,11 @@ end
 function Catalog:GetActivities(key)
     local category = self:GetCategory(key)
     if not category then return {} end
-    if category.activities then return category.activities end
+    local playerLevel = category.id == 2 and CurrentPlayerLevel() or nil
+    if category.activities then
+        if category.id ~= 2 or category.sortedLevel == playerLevel then return category.activities end
+        category.activities, category.activitySet, groups[2], groupIndex[2] = nil, nil, nil, nil
+    end
 
     local result, activitySet, queried = {}, {}, {}
     local function Add(ids)
@@ -111,14 +154,16 @@ function Catalog:GetActivities(key)
         for _, id in ipairs(PublicTable(C_LFGList.GetAvailableActivityGroups(category.id)) or {}) do AddGroup(id) end
         for index = 1, initial do AddGroup(result[index].groupID) end
     end
-    table.sort(result, category.id == 2 and DungeonOrder or ActivityOrder)
+    local dungeonOrder = category.id == 2 and MakeDungeonComparator(playerLevel) or nil
+    table.sort(result, dungeonOrder or ActivityOrder)
     if category.id == 2 then
         local first = {}
         for _, activity in ipairs(result) do first[activity.groupKey] = first[activity.groupKey] or activity end
         table.sort(result, function(left, right)
-            if left.groupKey == right.groupKey then return DungeonOrder(left, right) end
-            return DungeonOrder(first[left.groupKey], first[right.groupKey])
+            if left.groupKey == right.groupKey then return dungeonOrder(left, right) end
+            return dungeonOrder(first[left.groupKey], first[right.groupKey])
         end)
+        category.sortedLevel = playerLevel
     end
     category.activities, category.activitySet = result, activitySet
     return result
@@ -154,9 +199,10 @@ end
 function Catalog:GetGroups(key)
     local id = P.CategoryID(key)
     if not id then return {} end
+    local activitiesList = self:GetActivities(id)
     if groups[id] then return groups[id] end
     local list, index = {}, {}
-    for _, activity in ipairs(self:GetActivities(id)) do
+    for _, activity in ipairs(activitiesList) do
         local groupKey = activity.groupKey
         local group = index[groupKey]
         if not group then

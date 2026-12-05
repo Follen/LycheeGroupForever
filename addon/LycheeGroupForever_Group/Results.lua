@@ -103,7 +103,7 @@ local function CaptureMember(info)
         specName = specName, specID = specName and W.FindSpec(class, specName) or nil,
         level = level and level > 0 and level or nil, areaName = PublicString(info.areaName),
         assignedRole = PublicString(info.assignedRole), isLeader = C.CleanValue(info.isLeader) == true,
-        isLeaver = C.CleanValue(info.isLeaver) == true,
+        isLeaver = C.CleanValue(info.isLeaver) == true, factionGroup = PublicNumber(info.factionGroup),
     }
 end
 

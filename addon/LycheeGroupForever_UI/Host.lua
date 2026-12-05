@@ -61,14 +61,47 @@ function UI:OpenMenu(anchor, items, onPick, options)
     return self:GetContext():OpenMenu(anchor, items, onPick, options)
 end
 
+function UI:SetGuideProviders(groupProvider, notesProvider)
+    if self.guideGroup == groupProvider and self.guideNotes == notesProvider then return end
+    self.guideGroup = groupProvider
+    self.guideNotes = notesProvider
+    local current = self.current
+    if current and current.controller and current.controller.active then
+        current.controller:Leave()
+        current.controller:Enter()
+        self:LayoutPage(true)
+    end
+end
+
+function UI:SetGuideGroup(provider)
+    return self:SetGuideProviders(provider, nil)
+end
+
 function UI:GetGroup()
-    return Registry:GetService("group")
+    return self.guideGroup or Registry:GetService("group")
 end
 
 function UI:GetNotes()
+    if self.guideNotes then return self.guideNotes end
     local notes = Registry:GetService("notes")
     if notes then return notes end
     return Loader:EnsureModule("notes")
+end
+
+function UI:OpenGuide(opts)
+    if InCombatLockdown() then
+        local err = A:GetLocale() == "enUS" and "Start the guide after combat." or "请在战斗结束后开始引导。"
+        if not self:ShowNotice(err) then A:Print(err) end
+        return false, err
+    end
+    local guide, reason = Loader:EnsureModule("guide")
+    if guide and guide.Open then
+        local ok, err = guide:Open(opts)
+        if not ok and err and not self:ShowNotice(err) then A:Print(err) end
+        return ok, err
+    end
+    if reason and not self:ShowNotice(reason) then A:Print(reason) end
+    return false, reason
 end
 
 local function CreateNav(host, parent, entry, primary)
@@ -161,6 +194,11 @@ function UI:LayoutHeader()
         button:SetPoint("RIGHT", previous, "LEFT", -8, 0)
         right, previous = right - button:GetWidth() - 8, button
     end
+    if self.guideButton then
+        self.guideButton:ClearAllPoints()
+        self.guideButton:SetPoint("RIGHT", previous, "LEFT", -8, 0)
+        right, previous = right - self.guideButton:GetWidth() - 8, self.guideButton
+    end
     local brandRight = theme.pageInset + 8 + theme.logoSize + 6 + self.brandWidth
     local first = math.min(baseX, right - self.primaryWidth - math.max(0, #self.primaryPages - 1) * gap)
     if first < brandRight + 12 then
@@ -204,6 +242,11 @@ function UI:RefreshNavigation()
             end
         end
     end
+    if self.guideButton then
+        ctx:SetText(self.guideButton.label, self:T("guideNav"))
+        local reserve = theme.hostSettingsTextReserve or 52
+        self.guideButton:SetWidth(math.ceil(self.guideButton.label:GetStringWidth()) + reserve)
+    end
     local brand = ctx:Hex(theme.brand) .. self:T("brandName") .. "|r" .. self:T("brandSuffix")
     ctx:SetText(self.brandTitle, brand)
     self.brandWidth = math.ceil(self.brandTitle:GetStringWidth())
@@ -243,6 +286,10 @@ function UI:HandleEscape()
     if controller and controller.CancelBindingCapture and controller:CancelBindingCapture() then return end
     if self:GetContext():IsMenuOpen() then self:CloseMenu(); return end
     if self.overlays:CloseTop("escape") then return end
+    if self.activeGuide and self.activeGuide.active then
+        self.activeGuide:Stop()
+        return
+    end
     if controller and controller.OnEscape and controller:OnEscape() then return end
     self:Hide()
 end
@@ -255,7 +302,8 @@ function UI:Build()
     local frame = CreateFrame("Frame", nil, UIParent)
     self.frame, self.navItems, self.controllers = frame, {}, {}
     frame:Hide()
-    frame:SetFrameStrata("HIGH")
+    frame:SetFrameStrata("DIALOG")
+    frame:SetToplevel(true)
     frame:SetScale(Appearance:GetUIScale())
     frame:SetSize(Resize:Fit(self, self.desiredWidth, self.desiredHeight))
     frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -287,6 +335,26 @@ function UI:Build()
     close:SetPoint("TOPRIGHT", -theme.pageInset, -(theme.headerHeight - 40) / 2)
     self.closeButton = close
     self:Element(close, "host.closeButton", "host")
+
+    local guideBtn = C.Button(frame, "", 40, function() self:OpenGuide() end,
+        { variant = "text", selectionFill = false, height = 40 })
+    guideBtn:SetTextColors("muted", "text", "onSecondaryContainer")
+    guideBtn.icon = C.Glyph(guideBtn, "settings", theme.hostSettingsIconWidth or 20)
+    guideBtn.icon:SetTexture(A.UIMedia("guide.tga"))
+    guideBtn.icon:SetPoint("LEFT", theme.hostSettingsIconLeftX or 12, 0)
+    guideBtn.icon:SetSelected(false, false)
+    guideBtn.label:ClearAllPoints()
+    guideBtn.label:SetPoint("LEFT", theme.hostSettingsLabelLeftX or 40, 0)
+    guideBtn:HookScript("OnEnter", function(btn)
+        if btn.icon then btn.icon:SetSelected(false, true) end
+        self:ShowHintTooltip(btn, self:T("quickTour"), self:T("quickTourTip"), { width = 264 })
+    end)
+    guideBtn:HookScript("OnLeave", function(btn)
+        if btn.icon then btn.icon:SetSelected(false, false) end
+        if self.Tooltip and self.Tooltip:IsOwned(btn) then self:HideTooltip(true) end
+    end)
+    self.guideButton = guideBtn
+    self:Element(guideBtn, "host.guideButton", "host")
 
     local nav = CreateFrame("Frame", nil, frame)
     nav:SetHeight(theme.headerHeight)
@@ -399,10 +467,23 @@ function UI:Open(pageId, params)
     page.controller:Enter(params)
     self:RefreshWindowSize()
     self:LayoutPage(previous ~= page)
-    if previous ~= page then self:RevealPage(page.container, self.content, previous and previous.order, page.order) end
+    if previous ~= page then
+        self:RevealPage(page.container, self.content, previous and previous.order, page.order)
+        Events:Emit("ui:pageChanged", pageId)
+    end
     if not shown or reopening then
         ctx.Motion:Presence(true, function() self:ClampPosition() end)
         self.brandMotion:Play()
+        if not self.guideGroup and not self.firstRunChecked and not InCombatLockdown()
+            and A:GetSetting("guideSeen") ~= true and not (params and params.skipFirstRunGuide) then
+            self.firstRunChecked = true
+            C_Timer.After(0.18, function()
+                if self:IsOpen() and not self.guideGroup and not (self.activeGuide and self.activeGuide.active)
+                    and not InCombatLockdown() and A:GetSetting("guideSeen") ~= true then
+                    self:OpenGuide({ firstRun = true })
+                end
+            end)
+        end
     end
     if A.Floating and A.Floating.Dismiss then A.Floating:Dismiss() end
     return true
@@ -418,6 +499,7 @@ function UI:Hide()
     self:GetContext():ClearFocus()
     self.Native:ClearFocus()
     self.hiding = true
+    self.blocker:SetFrameLevel(frame:GetFrameLevel() + 100)
     self.blocker:Show()
     self:GetMotion():Presence(false, function() frame:Hide() end)
     return true
@@ -430,6 +512,17 @@ end
 
 function UI:ShowTooltip(anchor, data, opts)
     return self.Tooltip:Show(self, anchor, data, opts)
+end
+
+function UI:ShowHintTooltip(anchor, title, body, opts)
+    return self.Tooltip:Show(self, anchor, {
+        kind = "hint", title = title, body = body,
+        status = opts and opts.status, statusColor = opts and opts.statusColor, rev = opts and opts.rev,
+    }, {
+        width = opts and opts.width or 268,
+        preferBelow = not opts or opts.preferBelow ~= false,
+        allowModal = opts and opts.allowModal == true,
+    })
 end
 
 function UI:HideTooltip(immediate)
@@ -460,6 +553,7 @@ function UI:ShowNotice(message, duration)
         local notice = self.C.Notice(self.frame, 440, function() self.overlays:Close("notice", "dismissed") end)
         notice:SetPoint("BOTTOM", self.frame, "BOTTOM", 0, 24)
         notice:SetFrameStrata("DIALOG")
+        notice:SetFrameLevel(self.frame:GetFrameLevel() + 80)
         self.overlays:Register("notice", notice, {
             reflow = function()
                 notice:SetWidth(math.min(440, self.frame:GetWidth() - 48))

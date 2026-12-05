@@ -170,3 +170,17 @@ function C.GetGuildClubMembers()
     local ok, members = pcall(ReadGuild)
     if ok then return members end
 end
+
+function C.GetWritableBindingSet()
+    local scope = GetCurrentBindingSet and C.CleanValue(GetCurrentBindingSet())
+    if scope == 1 or scope == 2 then return scope end
+    return nil
+end
+
+function C.SaveBindings(scope)
+    if scope == nil then scope = C.GetWritableBindingSet() end
+    if scope ~= 1 and scope ~= 2 then return false end
+    if type(SaveBindings) ~= "function" then return false end
+    local ok, result = pcall(SaveBindings, scope)
+    return ok and result ~= false
+end

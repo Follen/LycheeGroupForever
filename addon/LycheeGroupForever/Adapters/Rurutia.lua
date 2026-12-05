@@ -33,9 +33,15 @@ local function MeasureLabel(label)
     return math.max(36, math.ceil(w))
 end
 
-local function LogoSize(record)
-    local raw = math.max(record.icon:GetWidth() or 22, record.icon:GetHeight() or 22)
-    return math.max(18, math.min(24, raw))
+local function LogoSize(record, view)
+    local qg = view and view.records and view.records.questguide
+    local refIcon = qg and qg.active and qg.icon
+    if refIcon then
+        local ref = math.max(refIcon:GetWidth() or 23, refIcon:GetHeight() or 23)
+        return math.max(26, math.min(36, math.floor(ref * 1.42 + 0.5)))
+    end
+    local raw = math.max(record.icon:GetWidth() or 32, record.icon:GetHeight() or 32)
+    return math.max(26, math.min(34, raw))
 end
 
 local function AddNearbyFrame(frame, top, bottom)
@@ -49,7 +55,7 @@ local function AddNearbyFrame(frame, top, bottom)
 end
 
 function R:RefreshPopupBounds(view)
-    if not (self.record and view) then return end
+    if not (self.record and view and view.records) then return end
     local frame = self.record.frame
     local frameTop = frame:GetTop()
     if not frameTop then return end
@@ -73,18 +79,34 @@ end
 function R:ApplyLayout(view)
     local record = self.record
     if not (record and view) then return end
-    local logo = LogoSize(record)
-    local textWidth = MeasureLabel(record.text)
-    local width = math.max(77, logo + 8 + textWidth + 6)
-    record.frame:SetWidth(width)
-    record.text:ClearAllPoints()
-    record.text:SetPoint("RIGHT", record.frame, "RIGHT", -4, 0)
-    record.text:SetJustifyH("RIGHT")
-
     local qg = view.records and view.records.questguide
     local hb = view.records and view.records.handbook
     local qgActive = qg and qg.active and qg.frame and qg.frame:IsVisible()
     local hbActive = hb and hb.active and hb.frame and hb.frame:IsVisible()
+    local ref = (qgActive and qg) or (hbActive and hb) or nil
+
+    if ref and ref.frame then
+        local refH = ref.frame:GetHeight()
+        if refH and refH > 0 and record.frame:GetHeight() ~= refH then
+            record.frame:SetHeight(refH)
+        end
+    end
+    if ref and ref.text and ref.text.GetFont then
+        local fp, fs, ff = ref.text:GetFont()
+        if fp and fs then record.text:SetFont(fp, fs, ff) end
+    end
+
+    local logo = LogoSize(record, view)
+    API:Refresh(self, logo)
+    local textWidth = MeasureLabel(record.text)
+    local visualLogo = math.ceil(logo * 0.72)
+    local width = math.max(77, visualLogo + textWidth + 10)
+    record.frame:SetWidth(width)
+    record.text:SetWidth(textWidth + 2)
+    record.text:SetWordWrap(false)
+    record.text:ClearAllPoints()
+    record.text:SetPoint("RIGHT", record.frame, "RIGHT", -2, 0)
+    record.text:SetJustifyH("RIGHT")
 
     if qgActive then
         if hbActive then
@@ -128,9 +150,11 @@ function R:Restore()
     end
     self.qgRecord, self.qgPoints = nil, nil
     if self.originalWidth then record.frame:SetWidth(self.originalWidth) end
+    if self.originalHeight then record.frame:SetHeight(self.originalHeight) end
+    if self.originalTextWidth then record.text:SetWidth(self.originalTextWidth) end
     if self.originalPoints then RestorePoints(record.frame, self.originalPoints) end
     if self.originalTextPoints then RestorePoints(record.text, self.originalTextPoints) end
-    self.originalWidth, self.originalPoints, self.originalTextPoints = nil, nil, nil
+    self.originalWidth, self.originalHeight, self.originalTextWidth, self.originalPoints, self.originalTextPoints = nil, nil, nil, nil, nil
     record.icon:SetShown(self.iconShown)
     record.text:SetText(self.originalText)
     self.iconShown, self.originalText = nil, nil
@@ -158,16 +182,17 @@ function R:Sync(view)
         self.record, self.view = record, view
         self.iconShown, self.originalText = record.icon:IsShown(), record.text:GetText()
         self.originalWidth = record.frame:GetWidth()
+        self.originalHeight = record.frame:GetHeight()
+        self.originalTextWidth = record.text:GetWidth()
         self.originalPoints = SavePoints(record.frame)
         self.originalTextPoints = SavePoints(record.text)
-        local attached = API:Attach(self, record.frame, LogoSize(record), record.text, function() R:Restore() end)
+        local attached = API:Attach(self, record.frame, LogoSize(record, view), record.text, function() R:Restore() end)
         if not attached then self:Restore(); return end
-        self.font = suite.Font
+        self.font = suite and suite.Font
         if self.font then
             self.font:Subscribe(self, function(_, font, role, name, path)
                 if role == "interface" then
                     font:ApplyFontString(record.text, path)
-                    API:Refresh(R, LogoSize(record))
                     R:ApplyLayout(R.view)
                 end
             end)
@@ -196,7 +221,6 @@ function R:Sync(view)
         end)
     end
     record.icon:Hide()
-    API:Refresh(self, LogoSize(record))
     self:ApplyLayout(view)
     self:RefreshPopupBounds(view)
 end

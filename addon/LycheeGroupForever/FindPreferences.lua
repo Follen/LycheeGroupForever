@@ -46,6 +46,126 @@ local function Selection(source)
     return result
 end
 
+local MAX_FAVORITES = 20
+
+local function SortedKeys(set)
+    local out = {}
+    for key, value in pairs(set or {}) do
+        if value == true then
+            local id = tonumber(key)
+            if id and id > 0 and id % 1 == 0 then out[#out + 1] = id end
+        end
+    end
+    table.sort(out)
+    for index = 1, #out do out[index] = tostring(out[index]) end
+    return table.concat(out, ",")
+end
+
+function F:FavoriteKey(category, selectedActivities, selectedGroups)
+    local cat = tonumber(self:NormalizeCategory(category)) or 2
+    return cat .. ":a=" .. SortedKeys(selectedActivities) .. ":g=" .. SortedKeys(selectedGroups)
+end
+
+local function NormalizeFavorite(entry)
+    if type(entry) ~= "table" then return nil end
+    local cat = tonumber(F:NormalizeCategory(entry.category))
+    if not cat or type(entry.label) ~= "string" then return nil end
+    local label = entry.label:match("^%s*(.-)%s*$")
+    if not label or label == "" then return nil end
+    local activities = Selection(entry.selectedActivities)
+    local groups = Selection(entry.selectedGroups)
+    local actID = tonumber(entry.activityID)
+    if not (actID and actID > 0 and actID % 1 == 0) then actID = nil end
+    return {
+        key = F:FavoriteKey(cat, activities, groups),
+        category = cat,
+        label = label:sub(1, 80),
+        activityID = actID,
+        selectedActivities = activities,
+        selectedGroups = groups,
+    }
+end
+
+local function NormalizeFavorites(source)
+    local out, seen = {}, {}
+    if type(source) ~= "table" then return out end
+    for _, entry in ipairs(source) do
+        local clean = NormalizeFavorite(entry)
+        if clean and not seen[clean.key] then
+            seen[clean.key] = true
+            out[#out + 1] = clean
+            if #out >= MAX_FAVORITES then break end
+        end
+    end
+    return out
+end
+
+function F:ValidateFavorites(list)
+    if type(list) ~= "table" or #list > MAX_FAVORITES then return false end
+    for index, entry in ipairs(list) do
+        if type(index) ~= "number" or type(entry) ~= "table" then return false end
+        local cat = tonumber(entry.category)
+        if not cat or not categorySet[tostring(cat)] then return false end
+        if type(entry.label) ~= "string" or entry.label == "" then return false end
+        if entry.activityID ~= nil and (type(entry.activityID) ~= "number" or entry.activityID <= 0 or entry.activityID % 1 ~= 0) then
+            return false
+        end
+        for _, field in ipairs({ "selectedActivities", "selectedGroups" }) do
+            local set = entry[field]
+            if set ~= nil then
+                if type(set) ~= "table" then return false end
+                for id, selected in pairs(set) do
+                    if type(id) ~= "number" or id <= 0 or id % 1 ~= 0 or selected ~= true then return false end
+                end
+            end
+        end
+    end
+    return true
+end
+
+function F:GetFavorites()
+    return NormalizeFavorites(C:Get(base .. "favorites"))
+end
+
+function F:IsFavorite(category, selectedActivities, selectedGroups)
+    local key = self:FavoriteKey(category, selectedActivities, selectedGroups)
+    local list = self:GetFavorites()
+    for index, item in ipairs(list) do
+        if item.key == key then return true, index, key end
+    end
+    return false, nil, key
+end
+
+function F:ToggleFavorite(entry)
+    local clean = NormalizeFavorite(entry)
+    if not clean then return nil end
+    local list = self:GetFavorites()
+    for index, item in ipairs(list) do
+        if item.key == clean.key then
+            table.remove(list, index)
+            C:Set({ [base .. "favorites"] = list })
+            return false
+        end
+    end
+    if #list >= MAX_FAVORITES then table.remove(list, 1) end
+    list[#list + 1] = clean
+    C:Set({ [base .. "favorites"] = list })
+    return true
+end
+
+function F:RemoveFavorite(key)
+    if type(key) ~= "string" then return false end
+    local list = self:GetFavorites()
+    for index, item in ipairs(list) do
+        if item.key == key then
+            table.remove(list, index)
+            C:Set({ [base .. "favorites"] = list })
+            return true
+        end
+    end
+    return false
+end
+
 function F:NormalizeFilters(source)
     if type(source) ~= "table" then source = {} end
     local filters = {
@@ -130,6 +250,10 @@ end
 
 local definitions = {
     [base .. "category"] = { default = F.defaultCategory, storage = "character", enum = F.categories },
+    [base .. "favorites"] = {
+        default = {}, storage = "account",
+        validate = function(value) return F:ValidateFavorites(value) end,
+    },
 }
 for _, category in ipairs(F.categories) do
     definitions[CategoryPath(category)] = {

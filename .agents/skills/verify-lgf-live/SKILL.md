@@ -7,7 +7,7 @@ description: Verify the LycheeGroupForever addon in the live WoW Forever 16001 c
 
 ## Launch
 
-Run from the repository root on Windows with PowerShell 7, Lua 5.1, and `lycheedev 4.0.1` on `PATH`. The default installation is `D:\Game\World of Warcraft\_forever_`, whose `.flavor.info` identifies it as `wowf` and whose interface is `16001` (`camelot`).
+Run from the repository root on Windows with PowerShell 7, Lua 5.1, and `lycheedev 4.0.3` on `PATH`. The default installation is `D:\Game\World of Warcraft\_forever_`, whose `.flavor.info` identifies it as `wowf` and whose interface is `16001` (`camelot`).
 
 ```powershell
 pwsh -NoProfile -File tools/Deploy-Forever.ps1
@@ -24,7 +24,7 @@ lycheedev live doctor --installation 'D:\Game\World of Warcraft\_forever_' --pro
 lycheedev live status --installation 'D:\Game\World of Warcraft\_forever_'
 ```
 
-Doctor must report one matching window, no blocking checks, and a ready mailbox. Status must report `product: forever`, release `4.0.1`, `running: false` and `inCombat: false`. A missing window yields `BLOCKED: start_client` in the orchestrator. For a running window with a missing mailbox, ensure Lychee Dev is enabled and the character has entered the world. Follow the doctor’s recovery instruction when present, then check doctor and status again. With a retained ticket, use `live recover` in Cleanup before issuing another command.
+Doctor must report one matching window, no blocking checks, and a ready mailbox. Status must report `product: forever`, release `4.0.3`, `running: false` and `inCombat: false`. If `lycheedev` was upgraded on disk while Forever stayed open, doctor reports `addon_missing_or_outdated` and `manual_reload_required`. Run `lycheedev live doctor --fix --installation 'D:\Game\World of Warcraft\_forever_' --probe-processes` and then trigger one manual `/reload` in the game client before running `Verify-Live.ps1`. A missing window yields `BLOCKED: start_client` in the orchestrator. For a running window with a missing mailbox, ensure Lychee Dev is enabled and the character has entered the world. Follow the doctor’s recovery instruction when present, then check doctor and status again. With a retained ticket, use `live recover` in Cleanup before issuing another command.
 
 ## Drive
 
@@ -42,7 +42,7 @@ When running from an Antigravity shell that cannot observe interactive Windows H
 
 Read `.audit/verify-lgf-live-<timestamp>.json` and the runner's JSON summary. The artifact records the checkout revision, CLI version, deployed packages, PID, commands, exit codes and Live replies. Inspect the executed probe's receipt for `report.ok`, `report.resourcesReleased`, and matching runtime. A transport success alone does not establish probe success. Successful receipts contain the observed navigation, UI changes, memory samples and timings. Failure receipts retain the probe error and logs emitted before failure. `BLOCKED: start_client` is a clean exit with a retained report. Other blocked or failed phases exit nonzero. The runner rereads the artifact after releasing its lock.
 
-The functional probe drives the registered slash handler and addon button and slider widgets. The Notes query feeds the real edit box and calls the list refresh used by its user-input hook. The resize test applies new frame bounds through the host and observes native reflow. These runs establish handler behavior in the game. Hardware input, pointer hit-testing, server search and whisper delivery need separate interactive proof.
+The functional probe drives the registered slash handler and real addon buttons and sliders, including Find category pickers, ActivityPicker title reverse sort, `仅看荔枝队` pill toggle, Search Favorites save/flyout/delete, Create native edit-box lease, Notes full-name CRUD, Settings Display/About tabs (`line28`), font scale reflow, native window resize, and the 6-step Guide Sandbox open/step/stop lifecycle. The Notes query feeds the real edit box and calls the list refresh used by its user-input hook. The resize test applies new frame bounds through the host and observes native reflow. These runs establish handler behavior in the game. Hardware input, pointer hit-testing, server search and whisper delivery need separate interactive proof.
 
 ## Performance Gates
 

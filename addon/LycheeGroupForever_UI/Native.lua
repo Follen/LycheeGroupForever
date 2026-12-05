@@ -46,6 +46,12 @@ local function Restore(lease)
     box:SetEnabled(lease.enabled)
     if lease.instructions then
         box.Instructions:SetFont(unpack(lease.instructions.font, 1, 3))
+        if lease.instructions.color and box.Instructions.SetTextColor then
+            box.Instructions:SetTextColor(unpack(lease.instructions.color, 1, 4))
+        end
+        if lease.instructions.shadow and box.Instructions.SetShadowColor then
+            box.Instructions:SetShadowColor(unpack(lease.instructions.shadow, 1, 4))
+        end
         box.Instructions:SetText(lease.instructions.text)
         box.Instructions:SetWidth(lease.instructions.width)
         box.Instructions:SetShown(lease.instructions.shown)
@@ -125,7 +131,16 @@ function Native:SyncFont(path, size)
     path = path or (context and context.fontPath) or A.Fonts:GetPath()
     size = size or (context and context:GetFontSize("nativeFontSize")) or 14 * A.Fonts:GetScale()
     lease.box:SetFont(path, size, "")
-    if lease.instructions then lease.box.Instructions:SetFont(path, size, "") end
+    if lease.instructions then
+        lease.box.Instructions:SetFont(path, size, "")
+        local dim = context and context.Theme and (context.Theme.dim or context.Theme.muted)
+        if dim and lease.box.Instructions.SetTextColor then
+            lease.box.Instructions:SetTextColor(dim[1], dim[2], dim[3], dim[4] or 1)
+        end
+        if lease.box.Instructions.SetShadowColor then
+            lease.box.Instructions:SetShadowColor(0, 0, 0, 0)
+        end
+    end
     return true
 end
 
@@ -218,6 +233,8 @@ function Native:AcquireComment(shell, categoryID, opts)
     if box.Instructions then
         lease.instructions = {
             font = { box.Instructions:GetFont() },
+            color = box.Instructions.GetTextColor and { box.Instructions:GetTextColor() } or nil,
+            shadow = box.Instructions.GetShadowColor and { box.Instructions:GetShadowColor() } or nil,
             text = box.Instructions:GetText(), shown = box.Instructions:IsShown(), width = box.Instructions:GetWidth(),
         }
     end

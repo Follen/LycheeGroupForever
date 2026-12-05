@@ -118,7 +118,7 @@ function UI:SetActivityIcon(icon, activity)
         if icon._lgfTex ~= art or icon._lgfWide ~= wideFlag then
             icon._lgfTex, icon._lgfWide = art, wideFlag
             if wideFlag then
-                context:SetGameTexture(icon, art, 0.22, 0.78, 0.06, 0.94)
+                context:SetGameTexture(icon, art, 0.31, 0.69, 0.16, 0.84)
             else
                 context:SetGameTexture(icon, art)
             end

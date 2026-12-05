@@ -123,7 +123,7 @@ function Resize:Stop(host, save)
     handle:SetScript("OnUpdate", nil)
     Paint(handle)
     local width, height = host.frame:GetSize()
-    if save and (width ~= drag.width or height ~= drag.height) then
+    if save and not host.guideGroup and (width ~= drag.width or height ~= drag.height) then
         host.desiredWidth, host.desiredHeight = width, height
         A.Appearance:SaveWindowSize(width, height)
     end

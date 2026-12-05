@@ -65,6 +65,16 @@ $mutations = [ordered]@{
         'skip-prev-leader-capture' = 'LeaderIndexExact'
         'reuse-stale-roster' = 'NoStaleRosterReuse'
     }
+    GuideSandboxFsm = [ordered]@{
+        'leak-sandbox-write' = 'NoSandboxLeakToLive'
+        'omit-timer-cancel-on-stop' = 'InactiveCleanResources'
+        'omit-event-cleanup-on-stop' = 'InactiveCleanResources'
+        'omit-provider-restore-on-stop' = 'InactiveCleanResources'
+        'omit-finish-provider-restore' = 'ProvidersMatchSandbox'
+        'skip-start-reentry-guard' = 'NoDoubleStartCorruption'
+        'ignore-combat-stop' = 'CombatTerminatesGuide'
+        'skip-host-onhide-stop' = 'ClosedHostTerminatesSandbox'
+    }
 }
 $knownFindings = [ordered]@{
     SearchListingFsm = @('BrowseExitClearsBackoff')

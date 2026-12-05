@@ -119,4 +119,32 @@ return function(eq, fixture)
     eq(other.FindPreferences:Category("2").lycheeOnly, false)
     eq(otherEnv.LycheeGroupForeverPrefsDB.settings["settings.find.category"], "invalid")
     eq(otherEnv.LycheeGroupForeverPrefsDB.settings["settings.find.categories.2"].lycheeOnly, "invalid")
+
+    eq(#F:GetFavorites(), 0)
+    local added = F:ToggleFavorite({
+        category = 2, label = "UBRS", activityID = 827,
+        selectedActivities = { [827] = true }, selectedGroups = {},
+    })
+    eq(added, true)
+    eq(#F:GetFavorites(), 1)
+    eq(F:IsFavorite(2, { [827] = true }, {}), true)
+    eq(F:IsFavorite(2, { [805] = true }, {}), false)
+    local addedBG = F:ToggleFavorite({
+        category = 118, label = "Alterac Valley", activityID = 932,
+        selectedActivities = {}, selectedGroups = { [1000932] = true },
+    })
+    eq(addedBG, true)
+    eq(#F:GetFavorites(), 2)
+    eq(F:ToggleFavorite({
+        category = 2, label = "UBRS", activityID = 827,
+        selectedActivities = { [827] = true }, selectedGroups = {},
+    }), false)
+    eq(#F:GetFavorites(), 1)
+    eq(F:IsFavorite(2, { [827] = true }, {}), false)
+    local bgKey = F:FavoriteKey(118, {}, { [1000932] = true })
+    eq(F:RemoveFavorite(bgKey), true)
+    eq(#F:GetFavorites(), 0)
+    eq(F:ValidateFavorites({ { category = 2, label = "Test", selectedActivities = { [10] = true }, selectedGroups = {} } }), true)
+    eq(F:ValidateFavorites({ { category = 999, label = "Bad" } }), false)
+    eq(F:ValidateFavorites("not-a-table"), false)
 end

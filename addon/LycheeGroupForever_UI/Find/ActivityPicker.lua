@@ -22,7 +22,6 @@ local text = {
     presetName = { "Preset name", "预设名称", "預設名稱" },
     savePreset = { "Save preset", "保存预设", "儲存預設" },
     noPresets = { "No presets yet", "暂无预设", "暫無預設" },
-    chooseRoles = { "Your listing roles", "招募职责", "招募職責" },
     currentRaid = { "Current raid", "当前团队", "目前團隊" },
     applySubmit = { "Apply to group", "申请加入队伍", "申請加入隊伍" },
     applySent = { "Application sent", "已提交申请", "已送出申請" },
@@ -59,14 +58,13 @@ local function SelectionState(option, activities, groups)
     return count == #option.variants, count > 0
 end
 
-local function LevelText(activity)
-    if not activity then return "" end
-    local minL, maxL = activity.minLevel, activity.maxLevelSuggestion or activity.maxLevel
-    if minL and minL > 0 and maxL and maxL >= minL then
-        return minL == maxL and tostring(minL) or (minL .. "-" .. maxL)
+local function FavoriteSelection(option, multi)
+    if multi and option.groupKey then
+        return {}, { [option.groupKey] = true }
     end
-    if minL and minL > 0 then return tostring(minL) .. "+" end
-    return ""
+    local acts = {}
+    for _, activity in ipairs(option.variants or {}) do acts[activity.id] = true end
+    return acts, {}
 end
 
 function UI:NewActivityPicker(host, ctx, onConfirm, creating)
@@ -77,10 +75,12 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     local scrim = CreateFrame("Button", nil, parent)
     scrim:SetAllPoints(parent)
     scrim:SetFrameStrata("DIALOG")
+    scrim:SetFrameLevel(parent:GetFrameLevel() + 60)
     C.Fill(scrim, "modalScrim")
     scrim:SetScript("OnClick", function() picker:Close() end)
     scrim:Hide()
     local frame = CreateFrame("Frame", nil, scrim)
+    picker.frame = frame
     frame:SetPoint("CENTER", parent, "CENTER")
     frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
     frame:EnableMouse(true)
@@ -89,9 +89,38 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     C.Element(frame, creating and "create.picker" or "find.picker", {
         scope = creating and "create" or "find", slots = { root = frame, surface = surface },
     })
-    frame.title = C.Text(frame, "", "font24", "text")
-    frame.title:SetPoint("TOPLEFT", 20, -20)
+    local titleBtn = CreateFrame("Button", nil, frame)
+    picker.titleBtn = titleBtn
+    titleBtn:SetPoint("TOPLEFT", 20, -16)
+    titleBtn:SetHeight(36)
+    titleBtn:RegisterForClicks("LeftButtonUp")
+    frame.title = C.Text(titleBtn, "", "font24", "text")
+    frame.title:SetPoint("LEFT", 0, 0)
     frame.title:SetWordWrap(false)
+    local sortIcon = C.Icon(titleBtn, 12)
+    sortIcon:SetTexture(theme.media .. "chevron.tga")
+    sortIcon:SetVertexColor(unpack(theme.muted))
+    sortIcon:SetRotation(-math.pi / 2)
+    sortIcon:SetPoint("LEFT", frame.title, "RIGHT", 8, -1)
+    local function SyncTitleSort()
+        local maxW = math.max(48, (picker.width or 364) - 96)
+        local w = math.min(maxW, math.ceil(C.MeasureTextWidth(frame.title)))
+        frame.title:SetWidth(math.max(1, w))
+        titleBtn:SetWidth(math.max(48, w + 24))
+        sortIcon:SetRotation(picker.reversed and (math.pi / 2) or (-math.pi / 2))
+        local c = (picker.reversed or titleBtn:IsMouseOver()) and theme.text or theme.muted
+        sortIcon:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
+    end
+    titleBtn:SetScript("OnEnter", function()
+        sortIcon:SetVertexColor(theme.text[1], theme.text[2], theme.text[3], 1)
+    end)
+    titleBtn:SetScript("OnLeave", SyncTitleSort)
+    titleBtn:SetScript("OnClick", function()
+        picker.reversed = not picker.reversed
+        SyncTitleSort()
+        picker:Refresh()
+        if picker.list then picker.list:SetPixelOffset(0, false) end
+    end)
     local close = C.IconButton(frame, "close", 36, function() picker:Close() end)
     close:SetPoint("TOPRIGHT", -12, -12)
     local body = CreateFrame("Frame", nil, frame)
@@ -115,32 +144,58 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     local confirm = C.Button(body, UI:T(creating and "save" or "search"), 136, function() picker:Commit() end,
         { variant = "primary", height = 40 })
     confirm:SetPoint("BOTTOMRIGHT")
+    picker.confirm = confirm
+    picker.all = all
+    picker.list = list
     local categoryButtons = {}
 
     local function LayoutRow(row)
-        local left = (row.indent or 12) + 32
-        local right = picker.hasExpandable and (picker.multi and 118 or 84) or (picker.multi and 94 or 58)
+        local left = 44
+        local starW = (not creating and not (UI:GetGroup() and UI:GetGroup().isGuideSandbox)) and 30 or 0
+        local right = (picker.multi and 44 or 12) + starW
         row.title:SetPoint("LEFT", left, 0)
         row.title:SetWidth(math.max(1, row:GetWidth() - left - right))
     end
 
+    local function UpdateStarVisual(row, fav)
+        if not row.star then return end
+        row.star.icon:SetTexture(A.UIMedia(fav and "favorite-on.tga" or "favorite-off.tga"))
+        row.star.icon:SetAlpha(fav and 1 or (row.star:IsMouseOver() and 0.9 or 0.45))
+    end
+
     list:SetRowInitializer(function(row)
-        row.toggle = C.IconButton(row, "chevron", 24, function()
-            local option = picker.options[row.key]
-            if option and option.children then
-                picker.expanded[row.key] = not picker.expanded[row.key]
-                picker:Refresh()
-            end
-        end, { variant = "text", selectionFill = false, iconSize = 12 })
-        row.toggle:SetPoint("RIGHT", -4, 0)
         row.art = C.GameIcon(row, 24)
         row.art:SetPoint("LEFT", 12, 0)
-        row.levelText = C.Text(row, "", "font12", "muted")
-        row.levelText:SetJustifyH("RIGHT")
-        row.levelText:SetWidth(48)
         row.check = C.Checkbox(row, function() picker:Choose(row.key) end, { size = 32, boxSize = 18, radius = 5 })
         row.check:SetPoint("RIGHT", -6, 0)
-        row.levelText:SetPoint("RIGHT", row.check, "LEFT", -4, 0)
+        if not creating then
+            row.star = C.IconButton(row, nil, 26, function()
+                local option = picker.options[row.key]
+                if not option or (UI:GetGroup() and UI:GetGroup().isGuideSandbox) then return end
+                local acts, grps = FavoriteSelection(option, picker.multi)
+                local added = A.FindPreferences:ToggleFavorite({
+                    category = picker.category,
+                    label = option.name,
+                    activityID = option.sampleActivity and option.sampleActivity.id or nil,
+                    selectedActivities = acts,
+                    selectedGroups = grps,
+                })
+                UpdateStarVisual(row, added == true)
+            end, { variant = "text", selectionFill = false, iconSize = 16, radius = 13 })
+            row.star:HookScript("OnEnter", function()
+                local option = picker.options[row.key]
+                if not option then return end
+                local acts, grps = FavoriteSelection(option, picker.multi)
+                UpdateStarVisual(row, A.FindPreferences:IsFavorite(picker.category, acts, grps))
+            end)
+            row.star:HookScript("OnLeave", function()
+                local option = picker.options[row.key]
+                if option then
+                    local acts, grps = FavoriteSelection(option, picker.multi)
+                    UpdateStarVisual(row, A.FindPreferences:IsFavorite(picker.category, acts, grps))
+                end
+            end)
+        end
         row.partial = C.Text(row, "−", "font14", "onPrimary")
         row.partial:SetPoint("CENTER", row.check, "CENTER")
         row.partial:SetDrawLayer("OVERLAY", 6)
@@ -150,80 +205,61 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     local function Render(row, key)
         local option = picker.options[key]
         local checked, partial = SelectionState(option, picker.activities, picker.groups)
-        local indent = option.indent
-        if row.indent ~= indent then
-            row.indent = indent
-            row.art:SetPoint("LEFT", indent, 0)
-            LayoutRow(row)
-        end
         UI:SetActivityIcon(row.art, option.sampleActivity)
         ctx:SetText(row.title, option.name)
-        ctx:SetText(row.levelText, option.levelText or "")
-        local checkRight = picker.hasExpandable and -30 or -6
-        row.check:ClearAllPoints()
-        row.check:SetPoint("RIGHT", row, "RIGHT", checkRight, 0)
-        row.levelText:ClearAllPoints()
-        if picker.multi then
-            row.levelText:SetPoint("RIGHT", row.check, "LEFT", -6, 0)
-        elseif picker.hasExpandable then
-            row.levelText:SetPoint("RIGHT", row.toggle, "LEFT", -6, 0)
-        else
-            row.levelText:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+        LayoutRow(row)
+        if row.star then
+            local showStar = not (UI:GetGroup() and UI:GetGroup().isGuideSandbox)
+            row.star:SetShown(showStar)
+            if showStar then
+                row.star:ClearAllPoints()
+                if picker.multi then
+                    row.star:SetPoint("RIGHT", row.check, "LEFT", -4, 0)
+                else
+                    row.star:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+                end
+                local acts, grps = FavoriteSelection(option, picker.multi)
+                UpdateStarVisual(row, A.FindPreferences:IsFavorite(picker.category, acts, grps))
+            end
         end
         row.check:SetShown(picker.multi)
         row.check:SetValue(checked or partial)
         row.check.mark:SetShown(picker.multi and checked)
         row.partial:SetShown(picker.multi and partial and not checked)
-        row.toggle:SetShown(option.children ~= nil)
-        if option.children then row.toggle.icon.texture:SetRotation(picker.expanded[key] and -math.pi / 2 or 0) end
     end
 
     function picker:Refresh()
         local ids, options = {}, {}
-        local flattenSingle = #self.catalog == 1 and self.catalog[1].children ~= nil
-        self.hasExpandable = false
-        local function Add(key, name, variants, children, groupKey, indent)
+        local function Add(key, name, variants, groupKey)
             local sample = variants and variants[1]
-            if children ~= nil then self.hasExpandable = true end
             ids[#ids + 1] = key
             options[key] = {
-                name = name, variants = variants, children = children, groupKey = groupKey, indent = indent,
-                sampleActivity = sample, levelText = LevelText(sample),
+                name = name, variants = variants, groupKey = groupKey, sampleActivity = sample,
             }
         end
         for _, group in ipairs(self.catalog) do
             local children = group.children
-            if flattenSingle then
+            if children and #children > 0 then
                 for _, area in ipairs(children) do
                     if self.multi then
-                        Add(-area.activity.id, area.name, area.variants, nil, area.key, 12)
+                        Add(-area.activity.id, area.name, area.variants, area.key)
                     else
-                        Add(-area.activity.id, area.name, { area.activity }, nil, nil, 12)
+                        Add(area.activity.id, area.name, { area.activity }, nil)
                     end
                 end
             elseif self.multi then
-                Add(group.key, group.name, group.variants, children, group.key, 12)
-                if children and self.expanded[group.key] then
-                    for _, area in ipairs(children) do
-                        Add(-area.activity.id, area.name, area.variants, nil, area.key, 28)
-                    end
-                end
-            elseif children then
-                Add(group.key, group.name, group.variants, children, nil, 12)
-                if self.expanded[group.key] then
-                    for _, area in ipairs(children) do
-                        Add(-area.activity.id, area.name, { area.activity }, nil, nil, 28)
-                    end
-                end
+                Add(group.key, group.name, group.variants, group.key)
             else
-                if #group.variants > 1 then
-                    Add(-group.key, group.name, group.variants, group.variants, nil, 12)
+                for _, activity in ipairs(group.variants) do
+                    Add(activity.id, activity.shortName or activity.name or group.name, { activity }, nil)
                 end
-                if #group.variants == 1 or self.expanded[-group.key] then
-                    for _, activity in ipairs(group.variants) do
-                        Add(activity.id, activity.name or group.name, { activity }, nil, nil, #group.variants == 1 and 12 or 28)
-                    end
-                end
+            end
+        end
+        if self.reversed then
+            local left, right = 1, #ids
+            while left < right do
+                ids[left], ids[right] = ids[right], ids[left]
+                left, right = left + 1, right - 1
             end
         end
         self.options = options
@@ -232,6 +268,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         if all then all:SetEnabled(#ids > 0) end
         confirm:SetShown(self.multi)
         confirm:SetEnabled(next(self.activities) ~= nil or next(self.groups) ~= nil)
+        A.Events:Emit("picker:changed")
     end
 
     function picker:Commit(everything)
@@ -254,11 +291,6 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         local option = self.options[key]
         if not option then return end
         if not self.multi then
-            if option.children then
-                self.expanded[key] = not self.expanded[key]
-                self:Refresh()
-                return
-            end
             self.activities, self.groups = { [option.variants[1].id] = true }, {}
             self:Commit()
             return
@@ -292,19 +324,10 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         self.catalog = UI:GetGroup():GetActivityGroups(category)
         self.multi = not creating and (category == 2 or category == 116 or category == 118)
         self.activities, self.groups = CopySet(activities), CopySet(groups)
-        self.expanded = {}
-        local singleGroup = #self.catalog == 1
-        for _, group in ipairs(self.catalog) do
-            if group.children then
-                local checked, partial = SelectionState(group, self.activities, self.groups)
-                self.expanded[group.key] = singleGroup or (partial and (not self.multi or not checked))
-            elseif not self.multi and #group.variants > 1 then
-                local _, partial = SelectionState(group, self.activities, self.groups)
-                self.expanded[-group.key] = singleGroup or partial
-            end
-        end
+        self.reversed = false
         local name = UI:PageCategory(category)
         ctx:SetText(frame.title, name)
+        SyncTitleSort()
         ctx:SetText(message, UI:PageText("noActivities"))
         if all then ctx:SetText(all.label, UI:PageText("allActivities", name)) end
         for _, button in ipairs(categoryButtons) do button:SetActive(button.category == category) end
@@ -319,7 +342,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         if self.width ~= width or self.height ~= height then
             self.width, self.height = width, height
             frame:SetSize(width, height)
-            frame.title:SetWidth(width - 80)
+            SyncTitleSort()
             list:SetWidth(width - 40 - listLeft - 8)
             list:SetViewport(math.max(48, height - 84 - (creating and 8 or 58)))
         end
@@ -394,6 +417,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     overlays:Register(overlayKey, scrim, {
         modal = true,
         escape = true,
+        content = frame,
         reflow = function() picker:Reflow(false) end,
         onClose = function()
             ctx.Motion:FinishPlacement(frame)

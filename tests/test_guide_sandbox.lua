@@ -1,0 +1,208 @@
+local function Test(eq, Fixture)
+    local env, Load = Fixture()
+    local locale = "zhCN"
+    env.GetLocale = function() return locale end
+    Load("Locale", "Core/Events", "Core/Registry", "Platform/Compat")
+
+    local guidePrivate = {}
+    setfenv(assert(loadfile("addon/LycheeGroupForever_Guide/Locale.lua")), env)("LycheeGroupForever_Guide", guidePrivate)
+    setfenv(assert(loadfile("addon/LycheeGroupForever_Guide/Sandbox.lua")), env)("LycheeGroupForever_Guide", guidePrivate)
+
+    local copyKeys = {
+        "search", "searchRow", "searchConfirm",
+        "filter", "filterPick", "filterDone",
+        "applyToggle", "applyDouble", "applySubmit", "applyTracker",
+        "notesMark", "notesNav", "notesPreview",
+        "createNav", "publish", "invite",
+    }
+    local singleKeys = {
+        "welcomeTitle", "welcomeBody", "start", "skip", "skipStep", "prev", "next", "finish",
+        "doneTitle", "doneBody", "doneTips", "doneStart", "demoBanner",
+    }
+    for _, loc in ipairs({ "zhCN", "enUS" }) do
+        locale = loc
+        env.LycheeGroupForever.GetLocale = function() return loc end
+        for _, key in ipairs(singleKeys) do
+            local value = guidePrivate.Text(key)
+            eq(type(value), "string", loc .. " key " .. key)
+            eq(value ~= key, true, loc .. " localized " .. key)
+        end
+        for _, key in ipairs(copyKeys) do
+            local title = guidePrivate.Text(key .. "Title")
+            local body = guidePrivate.Text(key .. "Body")
+            eq(title ~= (key .. "Title"), true, loc .. " title for " .. key)
+            eq(body ~= (key .. "Body"), true, loc .. " body for " .. key)
+        end
+    end
+
+    locale = "zhCN"
+    env.LycheeGroupForever.GetLocale = function() return "zhCN" end
+    local actions = {}
+    local sandbox = guidePrivate.Sandbox:New(nil, function(action)
+        actions[#actions + 1] = action
+    end)
+    eq(sandbox.isGuideSandbox, true)
+    eq(#sandbox:GetResultsView().rows, 4, "4 initial demo rows")
+    eq(sandbox:GetResultsView().rows[1].leaderKey, "苏野 六十", "localized leaderKey matches leaderName")
+    eq(#sandbox:GetCategories(), 2)
+    eq(#sandbox:GetActivities(2), 4)
+
+    sandbox:SetFilters({ healer = true })
+    eq(#sandbox:GetResultsView().rows, 3, "healer filter narrows 4 rows to 3")
+    eq(actions[#actions], "roleFilter")
+
+    sandbox:SetFilters({ healer = false, lycheeOnly = true })
+    eq(#sandbox:GetResultsView().rows, 2, "lycheeOnly filters to 2 demo rows")
+    eq(actions[#actions], "lycheeOnly")
+
+    sandbox:SetFilters({ lycheeOnly = false, friendsOnly = true })
+    eq(#sandbox:GetResultsView().rows, 2, "friendsOnly matches bnet + char friend rows")
+
+    sandbox:SetFilters({ friendsOnly = false, guildOnly = true })
+    eq(#sandbox:GetResultsView().rows, 1, "guildOnly matches 1 guild raid row")
+
+    sandbox:SetFilters({ guildOnly = false })
+    eq(#sandbox:GetResultsView().rows, 4)
+
+    eq(sandbox:ApplyToResult(90001, "Guide-Party-1", "苏野 六十"), true)
+    eq(sandbox:GetActiveApplicationCount(), 1)
+    eq(sandbox:GetApplicationForGUID("Guide-Party-1").status, "applied")
+    eq(actions[#actions], "apply")
+
+    eq(sandbox:CancelApplication("Guide-Party-1"), true)
+    eq(sandbox:GetActiveApplicationCount(), 0)
+    eq(actions[#actions], "cancelApp")
+
+    local notes = sandbox:GetNotesSandbox()
+    eq(notes.isGuideSandbox, true)
+    eq(#notes:List(), 2, "2 seeded sandbox notes")
+    eq(#notes:List({ rating = "recommended" }), 1)
+    eq(#notes:List({ rating = "blocked" }), 1)
+
+    local saved = notes:Save({ name = "苏野 六十", nameKey = "苏野 六十", classFile = "WARRIOR" }, { rating = "blocked", note = "测试拉黑" })
+    eq(saved ~= nil, true)
+    eq(saved.rating, "blocked")
+    eq(actions[#actions], "noteSaved")
+    eq(sandbox:GetResult(90001).noteType, "caution", "saving blocked note updates Find row mark live")
+    eq(sandbox:GetResult(90001).blocked, true)
+
+    eq(notes:Remove("苏野 六十"), true)
+    eq(sandbox:GetResult(90001).noteType, nil)
+    eq(sandbox:GetResult(90001).blocked, false)
+
+    eq(sandbox:GetListing(), nil)
+    eq(#sandbox:GetApplicants(), 0)
+    eq(sandbox:Publish({ activityIDs = sandbox:GetSandboxActivities() }), true)
+    eq(sandbox:GetListing() ~= nil, true)
+    eq(#sandbox:GetApplicants(), 2, "publishing spawns 2 demo applicants")
+    eq(actions[#actions], "publish")
+
+    eq(sandbox:InviteApplicant("guide-app-1"), true)
+    eq(sandbox:GetApplicants()[1].status, "invited")
+    eq(actions[#actions], "invite")
+
+    eq(sandbox:RemoveListing(), true)
+    eq(sandbox:GetListing(), nil)
+    eq(#sandbox:GetApplicants(), 0)
+
+    local providerHistory = {}
+    local shownMode
+    local hostFrame = {
+        GetWidth = function() return 980 end,
+        GetHeight = function() return 700 end,
+        HookScript = function() end,
+    }
+    local fakeUI = {
+        frame = hostFrame,
+        pageID = "notes",
+        IsOpen = function() return true end,
+        SetGuideProviders = function(self, grp, nts)
+            self.guideGroup = grp
+            self.guideNotes = nts
+            providerHistory[#providerHistory + 1] = { group = grp, notes = nts }
+        end,
+        SetWindowSize = function() end,
+        LayoutPage = function() end,
+    }
+    local fakeEvents = {
+        On = function() end,
+        OffOwner = function() end,
+        Emit = function() end,
+        CONFIGURATION_CHANGED = "cfg",
+    }
+    local lifecyclePrivate = {
+        Text = function(k) return tostring(k) end,
+        Sandbox = guidePrivate.Sandbox,
+        View = {
+            New = function()
+                return {
+                    ctx = { SetFont = function() end },
+                    ShowWelcome = function(self) self.mode = "welcome"; shownMode = "welcome" end,
+                    ShowStep = function(self) self.mode = "step"; shownMode = "step" end,
+                    ShowComplete = function(self) self.mode = "complete"; shownMode = "complete" end,
+                    Hide = function(self) self.mode = nil; shownMode = nil end,
+                    LayoutWelcome = function() end,
+                    LayoutComplete = function() end,
+                }
+            end,
+        },
+    }
+    local guideEnv = setmetatable({
+        InCombatLockdown = function() return false end,
+        CreateFrame = function()
+            return {
+                SetScript = function() end,
+                RegisterEvent = function() end,
+                UnregisterAllEvents = function() end,
+            }
+        end,
+        C_Timer = { NewTimer = function() return { Cancel = function() end } end },
+        UISpecialFrames = {},
+    }, { __index = _G })
+    guideEnv._G = guideEnv
+    guideEnv.LycheeGroupForever = {
+        Events = fakeEvents,
+        Fonts = { GetPath = function() return "font" end, GetScale = function() return 1 end },
+        Registry = {
+            GetService = function() return nil end,
+            RegisterSlashCommand = function() end,
+        },
+        Loader = { MarkReady = function(_, _, mod) lifecyclePrivate.module = mod end },
+        EnsureModule = function() return nil end,
+        GetLocale = function() return "zhCN" end,
+        GetSetting = function() return false end,
+        SetSetting = function() end,
+        Print = function() end,
+        Open = function(_, page) fakeUI.pageID = page; return true end,
+        UI = fakeUI,
+        Platform = env.LycheeGroupForever.Platform,
+    }
+    local guideChunk = assert(loadfile("addon/LycheeGroupForever_Guide/Guide.lua"))
+    setfenv(guideChunk, guideEnv)
+    guideChunk("LycheeGroupForever_Guide", lifecyclePrivate)
+    local guide = assert(lifecyclePrivate.module, "Guide module registered")
+
+    eq(guide:Open(), true)
+    eq(shownMode, "welcome")
+    guide:Start()
+    local firstSandbox = guide.sandbox
+    eq(firstSandbox ~= nil, true)
+    eq(guide.returnPage, "notes")
+    eq(fakeUI.pageID, "find")
+    eq(guide.index, 1)
+
+    guide:Start()
+    eq(guide.sandbox, firstSandbox, "reentrant Guide:Start must not overwrite active sandbox")
+    eq(guide.returnPage, "notes", "reentrant Guide:Start must preserve pre-guide returnPage")
+    eq(#providerHistory, 1, "reentrant Guide:Start must not rebind host providers")
+
+    guide:Stop()
+    eq(guide.active, nil)
+    eq(guide.sandbox, nil)
+    eq(fakeUI.guideGroup, nil)
+    eq(fakeUI.guideNotes, nil)
+    eq(fakeUI.activeGuide, nil)
+    eq(fakeUI.pageID, "notes", "Guide:Stop restores pre-guide page")
+end
+
+return Test

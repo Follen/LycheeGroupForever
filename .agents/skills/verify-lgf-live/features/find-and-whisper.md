@@ -5,8 +5,9 @@ Find lets players choose activities by category, filter and sort listings, apply
 ## Sub-features
 
 - `find-open` opens Find on a solo character with no listing.
-- `find-categories` opens and dismisses the activity picker for categories `2`, `114`, `116`, `118` and `120` (with `120` Custom auto-searching directly).
-- `find-search` submits an activity search, supports `副本名` / `队长` search mode switching, Forever-native filters (`仅荔枝预创建`, roles, level, social, class), and clickable header sorting.
+- `find-categories` opens and dismisses the flat activity picker for categories `2`, `114`, `116`, `118` and `120` (with `120` Custom auto-searching directly), sorts dungeons by player level relevance, and reverses order when clicking the picker title (`地下城 ∨` / `∧`).
+- `find-favorites` saves and removes search filters via the star button next to the activity title or per-row star inside the picker, and lists saved searches in the left-rail `★ 收藏` flyout.
+- `find-search` submits an activity search, supports `副本名` / `队长` search mode switching, exposes the `仅看荔枝队` pill with `ShowHintTooltip` next to the result counter, plus Forever-native filters (roles, level, social, class) and clickable header sorting.
 - `find-apply-roles` exposes `申请职责` + `自动申请` + `自动进组` in the application bar, gates selectable roles via `UnitGetAvailableRoles("player")`, and supports 1-click auto-apply on double-click for Lychee premades.
 - `find-raid-toggle` toggles raid rows between `[T][H][D]` role counts and `N / Max` total member count on click.
 - `find-whisper` opens chat addressed to the leader of a valid result.
@@ -21,7 +22,7 @@ Find lets players choose activities by category, filter and sort listings, apply
 
 Preconditions require a cold-login receipt and a solo character without an active listing.
 
-- **Open, browse, and protocol checks.** Run `lycheedev live exec --installation 'D:\Game\World of Warcraft\_forever_' --file tests/live/probe_e2e_features.lua --budget 30 --timeout-ms 45000`. The probe drives `/lgf`, intersects `{2, 114, 116, 118, 120}` with `C_LFGList.GetAvailableCategories()`, requires at least 4 available categories, opens and dismisses every available picker, validates Forever beacon/P2P burst cap (60) and art lookups, and records both `categoryIds` and `unavailableCategoryIds` in the receipt.
+- **Open, browse, reverse sort, favorites, and protocol checks.** Run `lycheedev live exec --installation 'D:\Game\World of Warcraft\_forever_' --file tests/live/probe_e2e_features.lua --budget 30 --timeout-ms 45000`. The probe drives `/lgf`, intersects `{2, 114, 116, 118, 120}` with `C_LFGList.GetAvailableCategories()`, requires at least 4 available categories, opens and dismisses every available picker, clicks `picker.titleBtn` twice on category `2` to prove reverse-sort toggles and restores row order, toggles `find.lycheeToggle`, saves and removes a favorite via `find.favButton` and opens/dismisses the `find.favNav` flyout, validates Forever beacon/P2P burst cap (60) and art lookups, and records `categoryIds`, `unavailableCategoryIds`, `pickerReverseSort`, and `favoritesAndPill` in the receipt.
 - **All-Dungeons 5× scroll + refresh stress.** `tests/live/probe_perf_gates.lua` opens Find on category `2` (All Dungeons, 190 rows), executes 5 consecutive rounds of full refresh (`QueueFull` + `Flush`) followed by scrolling from top to bottom (`SetPixelOffset` step-by-step), and records all-5-package memory per round plus `steadyDeltaBytes`.
 - **Check search and whisper interactively.** Use an eligible character and a cooperating listing leader. Select an activity, check the search outcome, and open the result's whisper action. Verify that the chat input shows the expected recipient. Avoid sending a message while checking the recipient.
 
