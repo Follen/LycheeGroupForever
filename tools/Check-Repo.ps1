@@ -83,6 +83,24 @@ foreach ($dirName in $ownedDirs) {
                         Add-Failure "Banned Retail/fork symbol '$banned' found in $rel"
                     }
                 }
+                if ($content -match 'groupfinder-icon-class-') {
+                    Add-Failure "Forever 16001 blank atlas 'groupfinder-icon-class-*' found in ${rel}; use verified classicon_*.blp FileDataIDs (625999-626008)"
+                }
+                if ($content -match 'C_LFGList\.GetAvailableRoles') {
+                    Add-Failure "C_LFGList.GetAvailableRoles does not exist in Forever 16001 (${rel}); use UnitGetAvailableRoles('player')"
+                }
+                if ($rel -eq "addon/LycheeGroupForever_Group/Group.lua" -and $content -match '\bF\.Copy\(') {
+                    Add-Failure "Hot-path deep clone 'F.Copy(' forbidden in ${rel}; return read-only cached catalog/filter tables instead"
+                }
+                if ($rel -eq "addon/LycheeGroupForever_UI/Find/Page.lua" -and $content -match ':(GetSnapshot|GetResults)\(') {
+                    Add-Failure "Full result array copy via GetSnapshot/GetResults forbidden in ${rel}; use page.group:GetResultsView() instead"
+                }
+                if ($rel -eq "addon/LycheeGroupForever_Group/Domain/FilterSort.lua" -and $content -match 'table\.sort\([^,]+,\s*function\(') {
+                    Add-Failure "Per-sort closure inside table.sort forbidden in ${rel}; use static comparator upvalues instead"
+                }
+                if ($rel -eq "addon/LycheeGroupForever_Group/Domain/FilterSort.lua" -and $content -match 'row\.\w+\s+or\s*\{\s*\}') {
+                    Add-Failure "Per-row empty table fallback 'row.<field> or {}' forbidden in ${rel}; guard nil or reuse emptyTable instead"
+                }
             }
         } elseif ($ext -eq ".ps1") {
             $tokens = $null

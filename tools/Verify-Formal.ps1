@@ -57,8 +57,19 @@ $mutations = [ordered]@{
         'ignore-decline-sender' = 'DeclineOnlyMatchingLeader'
         'skip-applicant-cap' = 'ApplicantCapBound'
     }
+    ResultsPoolFsm = [ordered]@{
+        'double-free-aliased-counts' = 'NoDoubleFree'
+        'recycle-without-clear' = 'NoAliasedOwnership'
+        'ignore-pool-cap' = 'PoolCapsBounded'
+        'leak-counts-on-reuse' = 'CountsPoolNoLeak'
+        'skip-prev-leader-capture' = 'LeaderIndexExact'
+        'reuse-stale-roster' = 'NoStaleRosterReuse'
+    }
 }
-$knownFinding = 'BrowseExitClearsBackoff'
+$knownFindings = [ordered]@{
+    SearchListingFsm = @('BrowseExitClearsBackoff')
+    ResultsPoolFsm = @('CountsPoolNoLeak', 'LeaderIndexExact')
+}
 
 function Invoke-Tlc {
     param([string]$Spec, [string]$Configuration, [string]$Label)
@@ -103,11 +114,23 @@ try {
         $baseline = Invoke-Tlc $spec $config "$spec-baseline"
         if ($baseline.Passed) {
             Write-Output "PASS $spec $($baseline.Counts)"
-        } elseif ($spec -eq 'SearchListingFsm' -and $baseline.ExitCode -eq 12 -and $baseline.Invariant -eq $knownFinding) {
-            $findings++
-            Write-Output "FINDING $spec $knownFinding $($baseline.Counts)"
-            Write-Output $baseline.Log
+        } elseif ($knownFindings.Contains($spec) -and $baseline.ExitCode -eq 12 -and ($baseline.Invariant -in $knownFindings[$spec])) {
+            $specFindings = $knownFindings[$spec]
+            $baseNoInv = $config -replace '(?m)^INVARIANT \w+\r?\n?', ''
+            foreach ($findingName in $specFindings) {
+                $singleCfg = $baseNoInv.TrimEnd() + "$([Environment]::NewLine)INVARIANT $findingName"
+                $singleRes = Invoke-Tlc $spec $singleCfg "$spec-finding-$findingName"
+                if ($singleRes.ExitCode -eq 12 -and $singleRes.Invariant -eq $findingName) {
+                    $findings++
+                    Write-Output "FINDING $spec $findingName $($singleRes.Counts)"
+                } else {
+                    $errors++
+                    Write-Output "FAIL $spec expected finding $findingName, got exit $($singleRes.ExitCode)"
+                }
+            }
             $repaired = $config -replace 'CONSTANT ResetBrowseBackoff = FALSE', 'CONSTANT ResetBrowseBackoff = TRUE'
+            $repaired = $repaired -replace 'CONSTANT RecycleMemberCountsOnReuse = FALSE', 'CONSTANT RecycleMemberCountsOnReuse = TRUE'
+            $repaired = $repaired -replace 'CONSTANT SavePrevLeaderBeforeCapture = FALSE', 'CONSTANT SavePrevLeaderBeforeCapture = TRUE'
             $control = Invoke-Tlc $spec $repaired "$spec-repair-control"
             if ($control.Passed) {
                 Write-Output "PASS $spec repair control (model only) $($control.Counts)"
@@ -115,7 +138,10 @@ try {
                 $errors++
                 Write-Output "FAIL $spec repair control $($control.Log)"
             }
-            $otherRules = $config -replace "(?m)^INVARIANT $knownFinding\r?\n?", ''
+            $otherRules = $config
+            foreach ($findingName in $specFindings) {
+                $otherRules = $otherRules -replace "(?m)^INVARIANT $findingName\r?\n?", ''
+            }
             $rest = Invoke-Tlc $spec $otherRules "$spec-other-invariants"
             if ($rest.Passed) {
                 Write-Output "PASS $spec remaining invariants on current code $($rest.Counts)"
@@ -136,6 +162,10 @@ try {
             $mutant = Set-Mutation $mutationBase $mutation
             if ($mutation -eq 'keep-backoff-on-exit') {
                 $mutant = $mutant -replace 'CONSTANT ResetBrowseBackoff = FALSE', 'CONSTANT ResetBrowseBackoff = TRUE'
+            }
+            if ($spec -eq 'ResultsPoolFsm') {
+                $mutant = $mutant -replace 'CONSTANT RecycleMemberCountsOnReuse = FALSE', 'CONSTANT RecycleMemberCountsOnReuse = TRUE'
+                $mutant = $mutant -replace 'CONSTANT SavePrevLeaderBeforeCapture = FALSE', 'CONSTANT SavePrevLeaderBeforeCapture = TRUE'
             }
             $mutant = $mutant.TrimEnd() + "$([Environment]::NewLine)INVARIANT $rule"
             $result = Invoke-Tlc $spec $mutant "$spec-$mutation"

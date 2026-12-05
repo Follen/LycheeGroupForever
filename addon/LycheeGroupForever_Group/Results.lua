@@ -254,6 +254,10 @@ local function Capture(id, existing, forceRoster)
     local leaderName, leaderKey, leaderClass, leaderSpecName, leaderSpecID, leaderLevel
     local rosterMembers, rosterCounts
     if canReuseRoster then
+        local prevMemberCounts = row.memberCounts
+        if prevMemberCounts and type(prevMemberCounts) == "table" and prevMemberCounts ~= existing.rosterCounts then
+            Push(countsPool, prevMemberCounts, MAX_ROW_POOL)
+        end
         leaderName = existing.leaderName
         leaderKey = existing.leaderKey
         leaderClass = existing.leaderClass
@@ -630,14 +634,15 @@ function R:Flush()
     elseif next(pending) or redraw then
         for id in pairs(pending) do
             local prev = records[id]
+            local prevLeaderKey = prev and prev.leaderKey
             local row, delistedGUID = Capture(id, prev, true)
             if not row then
                 local guid = delistedGUID or (prev and prev.partyGUID)
                 Store(id, nil)
                 if guid and G.Apply then G.Apply:OnListingDelisted(guid) end
             else
-                if prev and prev.leaderKey ~= row.leaderKey then
-                    TrackLeader(id, prev.leaderKey, false)
+                if prev and prevLeaderKey ~= row.leaderKey then
+                    TrackLeader(id, prevLeaderKey, false)
                     TrackLeader(id, row.leaderKey, true)
                 elseif not prev then
                     TrackLeader(id, row.leaderKey, true)

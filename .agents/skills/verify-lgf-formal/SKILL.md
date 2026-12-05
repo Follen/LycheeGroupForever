@@ -1,11 +1,11 @@
 ---
 name: verify-lgf-formal
-description: "Model-check LycheeGroupForever's load-on-demand lifecycle, native comment lease, player identity, and search/listing state machines after changes to those Lua paths. Run TLC, replay counterexamples in Lua, and keep the models synchronized with the addon."
+description: "Model-check LycheeGroupForever's load-on-demand lifecycle, native comment lease, player identity, search/listing, P2P apply, and results object-pooling state machines after changes to those Lua paths. Run TLC, replay counterexamples in Lua, and keep the models synchronized with the addon."
 ---
 
 # Verify LycheeGroupForever state machines
 
-The models in `formal/` describe the Forever 16001 addon. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all five.
+The models in `formal/` describe the Forever 16001 addon. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all six.
 
 ## Run
 
@@ -15,11 +15,15 @@ Use PowerShell 7, Java 21 on PATH, and [TLA+ Tools v1.7.4](https://github.com/tl
 pwsh -NoProfile -File tools/Verify-Formal.ps1
 ```
 
-The runner checks each baseline with one TLC worker and uses temporary configs to check each mutation against its named invariant. A mutation is caught only when TLC returns its invariant-violation exit code and names the expected rule. Exit 0 requires four passing baselines and every mutation caught. Exit 1 covers a baseline violation, a missed mutation, or a verification error. Read each result with `/statechart` to see the explored transitions or the shortest violation path. Reproduce that path with the Lua 5.1 fixtures before treating a model violation as a source bug.
+The runner checks each baseline with one TLC worker and uses temporary configs to check each mutation against its named invariant. A mutation is caught only when TLC returns its invariant-violation exit code and names the expected rule. Exit 0 requires all six baselines passing and every mutation caught. Exit 1 covers any active baseline finding, a missed mutation, or a verification error. Read each result with `/statechart` to see the explored transitions or the shortest violation path. Reproduce that path with the Lua 5.1 fixtures before treating a model violation as a source bug.
 
 ### Verified status
 
-All five baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 11,664 distinct states, `P2PApplyFsm` 234,048 distinct states) and all 31/31 negative mutation controls trigger their named safety invariant (`exit 0`).
+All **six** baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 11,664 distinct states, `P2PApplyFsm` 234,048 distinct states, `ResultsPoolFsm` 15,018 distinct states) and all **37/37** negative mutation controls trigger their named safety invariant (`exit 0`, `baseline findings=0, unexpected results=0`).
+
+The initial `ResultsPoolFsm` check against `b9fc5de` surfaced two real bugs in `addon/LycheeGroupForever_Group/Results.lua` (both reproduced in Lua 5.1):
+1. **`CountsPoolNoLeak`** (`Results.lua:256-265,343`): When a role filter populated `row.memberCounts` on a 5-man row (`rosterCounts == nil`), a subsequent full `Flush()` hitting `canReuseRoster == true` skipped recycling `row.memberCounts` before clearing it to `nil`. Fixed by pushing `prevMemberCounts` to `countsPool` when `prevMemberCounts ~= existing.rosterCounts`, verified with a Lua 5.1 regression test in `tests/test_perf_invariants.lua`, and guarded by the `leak-counts-on-reuse` mutation.
+2. **`LeaderIndexExact`** (`Results.lua:632-645`): On a single-row `QueueUpdate(id) -> Flush()` leader transfer, `Capture(id, prev, true)` mutated `prev.leaderKey` in place (`prev == row`) before `Flush` compared `prev.leaderKey ~= row.leaderKey`. Fixed by saving `prevLeaderKey` before `Capture`, verified in `tests/test_perf_invariants.lua`, and guarded by the `skip-prev-leader-capture` mutation.
 
 Maintenance audit after `f9d1ecc` verified all covered files: `LoaderLifecycle`, `ForeverIdentity` (fast-path `CanonicalKey` cache with regional/separator invalidation), `SearchListingFsm`, `P2PApplyFsm` (`Decode` scratch table reuse), and `NativeCommentLease` (`a1482ed` `HideArt` records `stockBorder`, `NineSlice`, `CharCount`, and `comment:GetRegions()` into `lease.art` and restores each region on release) all remain **in sync** with zero model drift and zero invariant violations.
 
@@ -65,10 +69,16 @@ The initial check against `79a03e0` surfaced a real bug where `Search.lua:EndBro
 - `addon/LycheeGroupForever_Group/Domain/ApplyProtocol.lua` and `addon/LycheeGroupForever_Group/Apply.lua` implement the three-way native beacon (`voiceMode = 2`, `newPlayerFriendly = true`, `generalPlaystyle = 4`) and fire-and-forget three-message P2P protocol (`APPLY`, `CANCEL`, `DECLINED` over `C_ChatInfo.SendAddonMessage("WHISPER")`, with native `PARTY_INVITE_REQUEST` for invite delivery and `isDelisted` / `ERR_CHAT_PLAYER_NOT_FOUND_S` for cleanup).
 - `AppSlotBound` checks active applications never exceed `MaxApps`. `LeaderZeroAckOnApply` checks incoming `APPLY` storms produce zero automatic outbound replies from the leader. `LeaderQueueRequiresActiveManagedListing` checks ending a listing or losing leader authority clears pending applicants. `BeaconExactMatch` checks partial beacons cannot enter P2P apply. `DeclineOnlyMatchingLeader` rejects spoofed decline senders. `ApplicantCapBound` enforces bounded leader applicant storage. Controls violate each rule individually.
 
+### ResultsPoolFsm
+
+- `addon/LycheeGroupForever_Group/Results.lua` functions `Pop`, `Push`, `RecycleMembers`, `RecycleRow`, `ReleaseLeaderIDs`, `ReadCounts`, `CaptureCompactRoster`, `Capture`, `TrackLeader`, `Store`, `DecorateRow`, `Reset`, and `Flush` (both full refresh and pending single-row update paths).
+- `NoDoubleFree` checks no pooled row, member, counts, or leader-set table is pushed twice (guards `row.memberCounts ~= row.rosterCounts` aliasing). `NoAliasedOwnership` checks no table is simultaneously live and pooled or owned by two live listings. `PoolCapsBounded` checks each free pool respects its cap. `CountsPoolNoLeak` checks every discarded `memberCounts` table is returned to `countsPool`. `LeaderIndexExact` checks `leaderIDs` exactly mirrors live `records` and recycles empty sets. `NoStaleRosterReuse` checks `canReuseRoster` never reuses roster data across party, leader, mode, or `forceRoster` transitions.
+- The bound is two listing IDs, two leaders, two party GUIDs, compact (5-man) and raid (>5) modes, two table tokens per pool, and pool caps `MaxRowPool = 1`, `MaxMemberPool = 1`, `MaxSetPool = 1`, `MaxCountsPool = 2` (so both cap eviction and double-free aliasing are reachable). Individual multi-member array shrinkage beyond one slot, string formatting, and Lua GC timing are outside the model and verified by `tests/test_perf_invariants.lua` and live probes.
+
 ## Update the verification
 
 1. Compare changes to the covered functions against the sync commit. Confirm each modeled phase and transition against the real callback or return path. For an intentional behavior change, update the model and the expected negative controls together with the contract.
-2. For a broken rule, follow the `/statechart` path and replay it with the same initial inputs. Use `tests/test_core_registry.lua` for loader behavior, `tests/test_native_lease.lua` for frame behavior, `tests/test_identity.lua` and `tests/test_notes_domain.lua` for names, and `tests/test_group_domain.lua` for search and listings. For a changed invariant, make a temporary Lua edit that breaks the promised behavior and replay the path. Revert the edit and rerun the formal runner and `pwsh -NoProfile -File tools/Check-Repo.ps1`.
+2. For a broken rule, follow the `/statechart` path and replay it with the same initial inputs. Use `tests/test_core_registry.lua` for loader behavior, `tests/test_native_lease.lua` for frame behavior, `tests/test_identity.lua` and `tests/test_notes_domain.lua` for names, `tests/test_group_domain.lua` for search and listings, and `tests/test_perf_invariants.lua` for results pooling and hot-path allocation bounds. For a changed invariant, make a temporary Lua edit that breaks the promised behavior and replay the path. Revert the edit and rerun the formal runner and `pwsh -NoProfile -File tools/Check-Repo.ps1`.
 3. Move the sync commit forward only after confirming agreement with source and recording any real counterexample. Use `/maintain-formal-verification-skill` after source changes that were made without rechecking the models.
 
 The verification covers safety at the modeled action boundaries. External engine failures, taint, API or FrameXML contract validation, arbitrary name strings, Notes GUIDs and import/export, indefinite callback progress, timer durations, late native events after the drain deadline, and live performance are outside the model. The Lua fixture replays and the repository checks provide separate evidence.

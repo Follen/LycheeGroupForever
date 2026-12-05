@@ -4,6 +4,7 @@ G.FilterSort = F
 
 local roles = { tank = "TANK", healer = "HEALER", dps = "DAMAGER" }
 local roleRemKeys = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
+local emptyTable = {}
 local Wipe = wipe or function(t)
     for k in pairs(t) do t[k] = nil end
     return t
@@ -22,7 +23,7 @@ local function MatchesText(row, keyword, mode)
         or (not row.commentSecret and Contains(row.comment, keyword)) then
         return true
     end
-    for _, activity in ipairs(row.activities or {}) do
+    for _, activity in ipairs(row.activities or emptyTable) do
         if Contains(activity.name, keyword) or Contains(activity.shortName, keyword) then return true end
     end
     return false
@@ -40,7 +41,7 @@ local function MatchesActivities(row, filters)
     local requireAll = filters.category == "2" and filters.onlySelectedDungeons
     if requireAll and row.activitiesComplete == false then return false end
     local matched = false
-    for _, activity in ipairs(row.activities or {}) do
+    for _, activity in ipairs(row.activities or emptyTable) do
         if F.ActivitySelected(activity, filters) then
             if not requireAll then return true end
             matched = true
@@ -56,15 +57,17 @@ local function IsAvailable(value)
 end
 
 local function MatchesRoles(row, filters)
+    if not filters.tank and not filters.healer and not filters.dps then return true end
+    local counts = row.memberCounts
+    if not counts then return false end
     local requested, matched = 0, 0
-    local counts = row.memberCounts or {}
     for key, role in pairs(roles) do
         if filters[key] then
             requested = requested + 1
             if IsAvailable(counts[roleRemKeys[role]]) then matched = matched + 1 end
         end
     end
-    return requested == 0 or (filters.rolesMode == "all" and matched == requested)
+    return (filters.rolesMode == "all" and matched == requested)
         or (filters.rolesMode == "any" and matched > 0)
 end
 
