@@ -21,7 +21,9 @@ local function LoadGroup(env, group, ...)
 end
 
 local function TestDomain(eq)
-    local group = LoadGroup(setmetatable({}, { __index = _G }), {}, "Domain/Preferences", "Domain/FilterSort")
+    local env, load = StandaloneFixture()
+    load("Locale", "Core/Events", "Platform/Compat", "Platform/WorldData", "Configuration", "FindPreferences")
+    local group = LoadGroup(env, {}, "Domain/Preferences", "Domain/FilterSort")
     local P, F = group.Preferences, group.FilterSort
     for _, category in ipairs({ 2, 114, 116, 118, 120 }) do
         eq(P.CategoryID(tostring(category)), category)
@@ -134,6 +136,21 @@ local function TestDomain(eq)
     Select("6,9", { bloodlust = true })
     Select("6,9", { sameClass = true }, { class = "MAGE" })
     Select("6,5,14", { sameSpec = true }, { specID = 105 })
+    rows[1].numMembers, rows[2].numMembers, rows[3].numMembers = 1, 5, 4
+    F.AddClassRole(rows[2].classes, "WARRIOR", "TANK")
+    F.AddClassRole(rows[2].classes, "SHAMAN", "DAMAGER")
+    F.AddClassRole(rows[3].classes, "WARRIOR", "DAMAGER")
+    F.AddClassRole(rows[3].classes, "WARRIOR", "HEALER")
+    F.AddClassRole(rows[3].classes, "WARRIOR", "DAMAGER")
+    Select("6,9,14", { sameClassRole = true }, { class = "WARRIOR", role = "DAMAGER" })
+    Select("6,5,14", { sameClassRole = true }, { class = "WARRIOR", role = "TANK" })
+    Select("6,9,14", { sameClassRole = true }, { class = "WARRIOR", role = "HEALER" })
+    Select("6,9,5,14", { sameClassRole = true }, { class = "WARRIOR" })
+    Select("6,9,5", { includedClasses = { WARRIOR = true, SHAMAN = true } })
+    Select("", { includedClasses = { PRIEST = true, WARLOCK = true } })
+    Select("9", { includedClasses = { WARRIOR = true, SHAMAN = true }, minMembers = 5, maxMembers = 5 })
+    Select("9,5", { minMembers = 4, maxMembers = 5 })
+    Select("14", { maxMembers = 1 })
     Select("9", { selectedActivities = { [827] = true } })
     Select("9,14", { selectedGroups = { [805] = true } })
     Select("14", { selectedGroups = { [805] = true }, onlySelectedDungeons = true })
@@ -168,7 +185,7 @@ local function TestAdapters(eq, fixture)
     local bulkReads, rowReads, friendReads, activityRequests = 0, 0, 0, 0
     local pending, active, grouped, authority, locked = nil, nil, false, true, false
     local voiceProvider, voiceChannel, voiceEnabled, writes = "10", nil, true, {}
-    local playerClass, secret = "MAGE", {}
+    local playerClass, playerRole, secret = "MAGE", "NONE", {}
     env.issecretvalue = function(value) return value == secret end
     env.RegionalUniqueNamesEnabled = function() return true end
     env.WOW_PROJECT_ID, env.BNET_CLIENT_WOW = 18, "WoW"
@@ -218,6 +235,7 @@ local function TestAdapters(eq, fixture)
     env.GetNumGroupMembers = function() return grouped and 3 or 0 end
     env.UnitLevel = function() return 60 end
     env.UnitClass = function() return "Mage", playerClass end
+    env.UnitGroupRolesAssigned = function(unit) eq(unit, "player"); return playerRole end
     env.C_SpecializationInfo = {
         GetSpecialization = function() return 1 end,
         GetSpecializationInfo = function() return 63, "Fire", nil, 1, "DAMAGER" end,
@@ -302,7 +320,9 @@ local function TestAdapters(eq, fixture)
         GetSearchResultInfo = function(id) rowReads = rowReads + 1; return nativeRows[id] end,
         GetSearchResultLeaderInfo = function(id) return nativeLeaders[id] end,
         GetSearchResultPlayerInfo = function(id, index) return nativeMembers[id] and nativeMembers[id][index] end,
-        GetSearchResultMemberCounts = function() return { LEADER_ROLE_DAMAGER = true, TANK_REMAINING = 0 } end,
+        GetSearchResultMemberCounts = function()
+            return { LEADER_ROLE_DAMAGER = true, LEADER_ROLE_HEALER = true, TANK_REMAINING = 0 }
+        end,
         GetSearchResultEncounterInfo = function() return { "Lucifron", secret, "Magmadar" } end,
     }
     local group = {}
@@ -645,6 +665,65 @@ local function TestAdapters(eq, fixture)
     eq(table.concat(calls[#calls][7], ","), "903,904")
     group.Search:EndBrowse()
     Emit("LFG_LIST_SEARCH_FAILED")
+
+    group:Attach(searchView, "search")
+    playerClass, playerRole = "WARRIOR", "DAMAGER"
+    local function Party(id, count, leaderRole, members)
+        local name = "Leader" .. id .. " Surname"
+        nativeRows[id] = { activityIDs = { 805 }, leaderName = name, partyGUID = "party" .. id,
+            numMembers = count, age = id, isDelisted = false }
+        nativeLeaders[id] = { name = name, classFilename = "WARRIOR", level = 60, assignedRole = leaderRole }
+        nativeMembers[id] = members
+    end
+    Party(71, 2, "TANK", { { classFilename = "ROGUE", assignedRole = "DAMAGER" } })
+    Party(72, 2, "DAMAGER", {})
+    Party(73, 1, "NONE", {})
+    Party(74, 2, "NONE", { { classFilename = "WARRIOR", assignedRole = secret } })
+    nativeIDs = { 71, 72, 73, 74 }
+    eq(group:SetCategory(2), true)
+    eq(group:SetFilters({ sameClassRole = true }), true)
+    eq(group:SearchFromClick(), true)
+    Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    Advance(0.21)
+    local function Visible(expected)
+        local ids = {}
+        for index, result in ipairs(group:GetResultsView().rows) do ids[index] = result.id end
+        eq(table.concat(ids, ","), expected)
+    end
+    Visible("71,74")
+
+    nativeLeaders[71].assignedRole = "DAMAGER"
+    nativeLeaders[72].assignedRole = "TANK"
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 71)
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 72)
+    nativeMembers[74][1].assignedRole = "NONE"
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 74)
+    Advance(0.21)
+    Visible("72,74")
+    eq(group:GetChangedResults()[74], true)
+
+    playerRole = "TANK"
+    Emit("PLAYER_ROLES_ASSIGNED")
+    Advance(0)
+    Visible("71,73,74")
+    playerRole, pending = "NONE", { tank = true, dps = true }
+    Emit("GROUP_ROSTER_UPDATE")
+    Advance(0)
+    Visible("71,72,73,74")
+    pending = nil
+    Emit("LFG_LIST_ROLE_UPDATE")
+    Advance(0)
+    Visible("71,72,74")
+    pending = { dps = true }
+    Emit("LFG_LIST_ROLE_UPDATE")
+    Advance(0)
+    Visible("72,74")
+
+    group:Detach(searchView)
+    eq(frame.events.PLAYER_ROLES_ASSIGNED, nil)
+    eq(frame.events.GROUP_ROSTER_UPDATE, nil)
+    eq(frame.events.LFG_LIST_ROLE_UPDATE, nil)
 end
 
 local function Suite(eq, fixture)

@@ -8,8 +8,17 @@ local roleDefs = {
     { key = "healer", role = "HEALER" },
     { key = "dps", role = "DAMAGER" },
 }
+local classIDs = A.Platform.WorldData.ClassIDs
+local classes = {}
+for class in pairs(classIDs) do classes[#classes + 1] = class end
+table.sort(classes, function(left, right) return classIDs[left] < classIDs[right] end)
+
+local numberSections = {
+    { label = "leaderLevel", min = "minLevel", max = "maxLevel", digits = 3 },
+    { label = "groupSize", min = "minMembers", max = "maxMembers", digits = 2 },
+}
 local sections = {
-    { key = "classFilter", options = { "sameClass" } },
+    { key = "classFilter", options = { "sameClass", "sameClassRole" } },
     { key = "socialFilter", options = { "friendsOnly", "guildOnly" } },
     { key = "notes", options = { "recommendedOnly", "hideBlocked" } },
 }
@@ -74,7 +83,12 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         return label
     end
     local function Check(key)
-        local check = C.Check(body, UI:T(key), function(value) apply({ [key] = value }) end)
+        local check = C.Check(body, UI:T(key), function(value)
+            local changes = { [key] = value }
+            if value and key == "sameClass" then changes.sameClassRole = false end
+            if value and key == "sameClassRole" then changes.sameClass = false end
+            apply(changes)
+        end)
         check:SetHeight(40)
         checks[key] = check
         return check
@@ -82,16 +96,20 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
 
     local lycheeOnly = Check("lycheeOnly")
     local dungeonOnly = Check("onlySelectedDungeons")
-    Label("leaderLevel")
-    for _, key in ipairs({ "minLevel", "maxLevel" }) do
+    local function NumberField(key, digits)
         local field = C.Number(body, 120, 44)
         field:SetPlaceholder(UI:T(key))
-        field.box:SetMaxLetters(3)
+        field.box:SetMaxLetters(digits)
         field.box:HookScript("OnEditFocusLost", function(box)
             if drawer:IsOpen() and not drawer.syncing then apply({ [key] = tonumber(box:GetText()) or false }) end
         end)
         field.box:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
         fields[key] = field
+    end
+    for _, section in ipairs(numberSections) do
+        Label(section.label)
+        NumberField(section.min, section.digits)
+        NumberField(section.max, section.digits)
     end
 
     Label("missingRoles")
@@ -118,6 +136,19 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         Label(section.key)
         for _, key in ipairs(section.options) do Check(key) end
     end
+    Label("includedClasses")
+    local classChecks, checkedClasses = {}, nil
+    local classNames = _G.LOCALIZED_CLASS_NAMES_MALE or {}
+    for index, class in ipairs(classes) do
+        local check = C.Check(body, classNames[class] or class, function(value)
+            local selected = {}
+            for chosen in pairs(checkedClasses or {}) do selected[chosen] = true end
+            selected[class] = value and true or nil
+            apply({ includedClasses = selected })
+        end)
+        check:SetHeight(40)
+        classChecks[index] = check
+    end
 
     local status = C.Text(frame, "", "font14", "muted")
     status:SetPoint("BOTTOMLEFT", 20, 32)
@@ -125,9 +156,12 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         { variant = "primary", height = 40 })
     done:SetPoint("BOTTOMRIGHT", -20, 20)
     local reset = C.Button(frame, UI:T("reset"), 88, function()
+        drawer.syncing = true
+        for _, field in pairs(fields) do field.box:ClearFocus() end
+        drawer.syncing = nil
         local changes = {
             minLevel = false, maxLevel = false, rolesMode = "any", sort = "default", sortDescending = false, notes = false,
-            bloodlust = false, sameSpec = false,
+            bloodlust = false, sameSpec = false, minMembers = false, maxMembers = false, includedClasses = {},
         }
         for key in pairs(checks) do changes[key] = false end
         for _, def in ipairs(roleDefs) do changes[def.key] = false end
@@ -171,10 +205,12 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
             end
         end
 
-        Put(labels.leaderLevel, 0, y)
-        Put(fields.minLevel, 0, y + 26, half)
-        Put(fields.maxLevel, half + 12, y + 26, half)
-        y = y + 84
+        for _, section in ipairs(numberSections) do
+            Put(labels[section.label], 0, y)
+            Put(fields[section.min], 0, y + 26, half)
+            Put(fields[section.max], half + 12, y + 26, half)
+            y = y + 84
+        end
 
         Put(labels.missingRoles, 0, y + 7)
         Put(roleMode, span - 120, y, 120)
@@ -194,6 +230,15 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         end
 
         y = Section(sections[1], 0, y, wide and 2 or 1, span)
+        Put(labels.includedClasses, 0, y)
+        local classColumns = span >= 376 and 3 or span >= 256 and 2 or 1
+        local classWidth = (span - (classColumns - 1) * 12) / classColumns
+        for index, check in ipairs(classChecks) do
+            local column = (index - 1) % classColumns
+            local line = math.floor((index - 1) / classColumns)
+            Put(check, column * (classWidth + 12), y + 26 + line * 42, classWidth)
+        end
+        y = y + 34 + math.ceil(#classChecks / classColumns) * 42
         if wide then
             local leftY = Section(sections[2], 0, y, 1, half)
             local rightY = Section(sections[3], half + 12, y, 1, half)
@@ -230,6 +275,9 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
             if not field.box:HasFocus() then field.box:SetText(filters[key] and tostring(filters[key]) or "") end
             if filters[key] then enabled = enabled + 1 end
         end
+        checkedClasses = filters.includedClasses
+        for index, class in ipairs(classes) do classChecks[index]:SetValue(checkedClasses and checkedClasses[class]) end
+        if checkedClasses and next(checkedClasses) then enabled = enabled + 1 end
         roleMode:SetValue(filters.rolesMode, UI:T(filters.rolesMode == "all" and "roleMatchAll" or "roleMatchAny"))
         ctx:SetText(status, UI:PageText("filterCount", enabled, count or 0))
         self.syncing = nil

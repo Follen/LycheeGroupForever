@@ -22,6 +22,8 @@ local total, category, filters = 0, nil, P.Normalize()
 local full, viewDirty = nil, nil
 local roles = { "TANK", "HEALER", "DAMAGER" }
 local roleRemKeys = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
+local soloRoleKeys = { TANK = "LEADER_ROLE_TANK", HEALER = "LEADER_ROLE_HEALER", DAMAGER = "LEADER_ROLE_DAMAGER" }
+local rolePrefsKeys = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
 local bulkInterval = 0.2
 local revisionCounter = 0
 
@@ -44,6 +46,15 @@ local function Push(pool, t, limit)
     if not t then return end
     Wipe(t)
     if #pool < limit then pool[#pool + 1] = t end
+end
+
+local function ReleasePartyFacts(id)
+    local facts = partyFacts[id]
+    if not facts then return end
+    partyFacts[id] = nil
+    Push(setPool, facts.classes, MAX_SET_POOL)
+    Push(setPool, facts.specs, MAX_SET_POOL)
+    Push(setPool, facts, MAX_SET_POOL)
 end
 
 local function RecycleMembers(list)
@@ -107,7 +118,7 @@ local function CaptureMember(info)
     }
 end
 
-local function ReadCounts(id, reuse)
+local function ReadCounts(id, reuse, solo)
     local counts = PublicTable(C_LFGList.GetSearchResultMemberCounts(id))
     if not counts then
         if reuse then Push(countsPool, reuse, MAX_ROW_POOL) end
@@ -118,6 +129,10 @@ local function ReadCounts(id, reuse)
         local remKey = roleRemKeys[role]
         result[role] = PublicNumber(counts[role])
         result[remKey] = PublicNumber(counts[remKey])
+        if solo then
+            local key = soloRoleKeys[role]
+            result[key] = C.CleanValue(counts[key]) == true
+        end
     end
     return result
 end
@@ -136,7 +151,7 @@ end
 local function CaptureCompactRoster(id, numMembers, maxNumPlayers, leaderKey, reuseMembers, reuseCounts)
     if (maxNumPlayers or 5) > 5 or (numMembers or 0) > 5 then
         if reuseMembers then RecycleMembers(reuseMembers) end
-        return nil, ReadCounts(id, reuseCounts)
+        return nil, ReadCounts(id, reuseCounts, numMembers == 1)
     end
     if reuseCounts then Push(countsPool, reuseCounts, MAX_ROW_POOL) end
     local members = reuseMembers or {}
@@ -251,7 +266,12 @@ local function Capture(id, existing, forceRoster)
         and existing.leaderClass ~= nil
         and (existing.rosterMembers ~= nil or existing.rosterCounts ~= nil)
 
-    local leaderName, leaderKey, leaderClass, leaderSpecName, leaderSpecID, leaderLevel
+    local facts = partyFacts[id]
+    if facts and (not canReuseRoster or not existing.rosterMembers or (members == 1 and facts.hasRoleFacts)) then
+        ReleasePartyFacts(id)
+    end
+
+    local leaderName, leaderKey, leaderClass, leaderSpecName, leaderSpecID, leaderLevel, leaderRole
     local rosterMembers, rosterCounts
     if canReuseRoster then
         local prevMemberCounts = row.memberCounts
@@ -264,6 +284,7 @@ local function Capture(id, existing, forceRoster)
         leaderSpecName = existing.leaderSpecName
         leaderSpecID = existing.leaderSpecID
         leaderLevel = existing.leaderLevel
+        leaderRole = existing.leaderRole
         rosterMembers = existing.rosterMembers
         rosterCounts = existing.rosterCounts
     else
@@ -275,6 +296,7 @@ local function Capture(id, existing, forceRoster)
         leaderSpecName = leader and PublicString(leader.specName)
         leaderSpecID = leaderSpecName and W.FindSpec(leaderClass, leaderSpecName) or nil
         leaderLevel = leader and PublicNumber(leader.level)
+        leaderRole = leader and PublicString(leader.assignedRole)
         local prevCounts = row.rosterCounts
         local prevMemberCounts = row.memberCounts
         if prevMemberCounts and type(prevMemberCounts) == "table" and prevMemberCounts ~= prevCounts then
@@ -339,6 +361,7 @@ local function Capture(id, existing, forceRoster)
     row.leaderLevel = cleanLevel
     row.leaderSpecName = leaderSpecName
     row.leaderSpecID = leaderSpecID
+    row.leaderRole = leaderRole
     row.leaderFactionGroup = PublicNumber(info.leaderFactionGroup)
     row.partyGUID = pGUID
     row.numMembers = members
@@ -388,19 +411,22 @@ local function Store(id, row)
     elseif previous == row and row then
         TrackLeader(id, row.leaderKey, false)
     end
-    records[id], partyFacts[id] = row, nil
+    ReleasePartyFacts(id)
+    records[id] = row
     if row then TrackLeader(id, row.leaderKey, true) end
 end
 
-local function CollectParty(row, readSpecs)
+local function CollectParty(row, readSpecs, readClassRoles)
     local facts = partyFacts[row.id]
-    if facts and (not readSpecs or facts.specs) then return facts end
-    local classes, specs = {}, readSpecs and {} or nil
-    if row.leaderClass then classes[row.leaderClass] = true end
+    if facts and (not readSpecs or facts.specs) and (not readClassRoles or facts.hasRoleFacts) then return facts end
+    ReleasePartyFacts(row.id)
+    local classes, specs = Pop(setPool), readSpecs and Pop(setPool) or nil
+    local readAssigned = readClassRoles and (row.numMembers or 0) > 1
+    F.AddClassRole(classes, row.leaderClass, readAssigned and row.leaderRole or nil)
     if specs and row.leaderSpecID then specs[row.leaderSpecID] = true end
     if row.rosterMembers then
         for _, member in ipairs(row.rosterMembers) do
-            if member.class then classes[member.class] = true end
+            F.AddClassRole(classes, member.class, readAssigned and member.assignedRole or nil)
             if specs and member.specID then specs[member.specID] = true end
         end
     else
@@ -408,14 +434,21 @@ local function CollectParty(row, readSpecs)
             local info = PublicTable(C_LFGList.GetSearchResultPlayerInfo(row.id, index))
             if info then
                 local class = PublicString(info.classFilename)
-                if class then classes[class] = true end
+                F.AddClassRole(classes, class, readAssigned and PublicString(info.assignedRole) or nil)
                 local specName = specs and PublicString(info.specName)
                 local specID = specName and W.FindSpec(class, specName)
                 if specID then specs[specID] = true end
             end
         end
     end
-    facts = { classes = classes, specs = specs }
+    if readClassRoles and row.numMembers == 1 and row.memberCounts then
+        local class = row.leaderClass or next(classes)
+        for _, role in ipairs(roles) do
+            if row.memberCounts[soloRoleKeys[role]] then F.AddClassRole(classes, class, role) end
+        end
+    end
+    facts = Pop(setPool)
+    facts.classes, facts.specs, facts.hasRoleFacts = classes, specs, readClassRoles
     partyFacts[row.id] = facts
     return facts
 end
@@ -461,7 +494,7 @@ local function NotesService()
     return A.Registry:GetService("notes")
 end
 
-local function DecorateRow(row, needRoles, needParty, level, notes)
+local function DecorateRow(row, needRoles, needParty, needClassRoles, level, notes)
     local bFriend, bGuild, bNote, bReason, bBlocked = row.isFriend, row.isGuildMate, row.noteType, row.noteReason, row.blocked
     G.Relations:Decorate(row, row.leaderKey)
     DecorateNote(row, row.leaderKey, notes)
@@ -470,13 +503,16 @@ local function DecorateRow(row, needRoles, needParty, level, notes)
         revisionCounter = revisionCounter + 1
         row.rev = revisionCounter
     end
-    if needRoles then
-        if row.memberCounts == nil then row.memberCounts = row.rosterCounts or ReadCounts(row.id) or false end
+    if needRoles or needClassRoles and row.numMembers == 1 then
+        if row.memberCounts == nil then
+            row.memberCounts = row.rosterCounts or ReadCounts(row.id, nil, row.numMembers == 1) or false
+        end
     end
     if needParty then
-        local facts = CollectParty(row, filters.sameSpec)
+        local facts = CollectParty(row, filters.sameSpec, needClassRoles)
         row.classes, row.specs = facts.classes, facts.specs
     else
+        ReleasePartyFacts(row.id)
         row.classes, row.specs = nil, nil
     end
     row.recommended = false
@@ -487,22 +523,40 @@ local function DecorateRow(row, needRoles, needParty, level, notes)
     end
 end
 
+local function PlayerRole()
+    local assigned = PublicString(UnitGroupRolesAssigned("player"))
+    if rolePrefsKeys[assigned] then return assigned end
+    local selected = G:GetRoles()
+    if not selected then return end
+    local chosen
+    for _, role in ipairs(roles) do
+        if selected[rolePrefsKeys[role]] then
+            if chosen then return end
+            chosen = role
+        end
+    end
+    return chosen
+end
+
 local function Rebuild(forcedChanged, onlyIDs)
-    local needParty = filters.bloodlust or filters.sameClass or filters.sameSpec
+    scratchPlayer.class = (filters.sameClass or filters.sameClassRole) and PublicString(select(2, UnitClass("player"))) or nil
+    scratchPlayer.role = filters.sameClassRole and scratchPlayer.class and PlayerRole() or nil
+    local needClassRoles = scratchPlayer.role ~= nil
+    local needParty = filters.bloodlust or filters.sameClass or filters.sameSpec or needClassRoles
+        or (filters.includedClasses and next(filters.includedClasses) ~= nil)
     local needRoles = filters.tank or filters.healer or filters.dps
     local level = filters.recommendedOnly and C.CleanValue(UnitLevel("player")) or nil
     local notes = NotesService()
-    scratchPlayer.class = filters.sameClass and C.CleanValue(select(2, UnitClass("player"))) or nil
     scratchPlayer.specID = filters.sameSpec and W.GetPlayerSpec() or nil
 
     if onlyIDs then
         for id in pairs(onlyIDs) do
             local row = records[id]
-            if row then DecorateRow(row, needRoles, needParty, level, notes) end
+            if row then DecorateRow(row, needRoles, needParty, needClassRoles, level, notes) end
         end
     else
         for _, row in pairs(records) do
-            DecorateRow(row, needRoles, needParty, level, notes)
+            DecorateRow(row, needRoles, needParty, needClassRoles, level, notes)
         end
     end
 
@@ -538,10 +592,10 @@ function R:Reset(nextCategory)
     total, category = 0, nextCategory
     if nextCategory then filters = P.Normalize(filters, nextCategory) end
     for id, row in pairs(records) do
+        ReleasePartyFacts(id)
         RecycleRow(row)
         records[id] = nil
     end
-    Wipe(partyFacts)
     ReleaseLeaderIDs()
     Wipe(dirtyIDs)
     full, viewDirty = nil, nil
@@ -565,21 +619,24 @@ end
 function R:QueueFull()
     if not category or full then return end
     full = true
-    Wipe(dirtyIDs)
     G.Game:Schedule("groupResults", bulkInterval)
 end
 
 function R:QueueUpdate(id)
     id = C.CleanValue(id)
-    if not category or full or not P.PositiveID(id) or not records[id] then return end
+    if not category or not P.PositiveID(id) or not records[id] then return end
     dirtyIDs[id] = true
-    G.Game:Schedule("groupResults", 0)
+    if not full then G.Game:Schedule("groupResults", 0) end
 end
 
 function R:InvalidateView()
     if not category then return end
     viewDirty = true
     if not full then G.Game:Schedule("groupResults", 0) end
+end
+
+function R:InvalidatePlayerRole()
+    if filters.sameClassRole then self:InvalidateView() end
 end
 
 function R:NoteChanged(key)
@@ -606,7 +663,6 @@ function R:Flush()
         local count, ids = C_LFGList.GetSearchResults()
         total = PublicNumber(count) or 0
         records, prevRecords = Wipe(prevRecords), records
-        Wipe(partyFacts)
         ReleaseLeaderIDs()
         G.Catalog:GetGroups(category)
         local idList = PublicTable(ids)
@@ -616,8 +672,11 @@ function R:Flush()
                 if P.PositiveID(id) and not records[id] then
                     local existing = prevRecords[id]
                     prevRecords[id] = nil
-                    local row, delistedGUID = Capture(id, existing)
-                    if not row and existing then RecycleRow(existing) end
+                    local row, delistedGUID = Capture(id, existing, pending[id])
+                    if not row and existing then
+                        ReleasePartyFacts(id)
+                        RecycleRow(existing)
+                    end
                     if row then
                         records[id] = row
                         TrackLeader(id, row.leaderKey, true)
@@ -627,10 +686,11 @@ function R:Flush()
             end
         end
         for id, old in pairs(prevRecords) do
+            ReleasePartyFacts(id)
             RecycleRow(old)
             prevRecords[id] = nil
         end
-        Rebuild(nil, nil)
+        Rebuild(pending, nil)
     elseif next(pending) or redraw then
         for id in pairs(pending) do
             local prev = records[id]
@@ -647,7 +707,7 @@ function R:Flush()
                 elseif not prev then
                     TrackLeader(id, row.leaderKey, true)
                 end
-                records[id], partyFacts[id] = row, nil
+                records[id] = row
             end
         end
         Rebuild(pending, not redraw and pending or nil)

@@ -1345,10 +1345,11 @@ UI.Pages.find = function(host, container, ctx)
     local function CountActiveFilters(current, category)
         local n = 0
         for _, key in ipairs({ "lycheeOnly", "recommendedOnly", "tank", "healer", "dps", "sameClass",
-            "friendsOnly", "guildOnly", "hideBlocked", "minLevel", "maxLevel" }) do
+            "sameClassRole", "friendsOnly", "guildOnly", "hideBlocked", "minLevel", "maxLevel", "minMembers", "maxMembers" }) do
             if current[key] then n = n + 1 end
         end
         if category == 2 and current.onlySelectedDungeons then n = n + 1 end
+        if current.includedClasses and next(current.includedClasses) then n = n + 1 end
         return n
     end
 

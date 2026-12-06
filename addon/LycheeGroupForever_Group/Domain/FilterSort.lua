@@ -4,6 +4,7 @@ G.FilterSort = F
 
 local roles = { tank = "TANK", healer = "HEALER", dps = "DAMAGER" }
 local roleRemKeys = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
+local roleBits = { TANK = 1, HEALER = 2, DAMAGER = 4 }
 local emptyTable = {}
 local Wipe = wipe or function(t)
     for k in pairs(t) do t[k] = nil end
@@ -71,11 +72,39 @@ local function MatchesRoles(row, filters)
         or (filters.rolesMode == "any" and matched > 0)
 end
 
-local function MatchesParty(row, filters, player)
+local function HasRole(mask, bit)
+    return type(mask) == "number" and bit and mask % (bit * 2) >= bit
+end
+
+function F.AddClassRole(classes, class, role)
+    if not class then return end
+    local bit, known = roleBits[role], classes[class]
+    if not bit then
+        classes[class] = known or true
+    elseif not HasRole(known, bit) then
+        classes[class] = (type(known) == "number" and known or 0) + bit
+    end
+end
+
+local function HasIncludedClass(row, classes, included)
+    if included[row.leaderClass] then return true end
+    if classes then
+        for class in pairs(included) do
+            if classes[class] then return true end
+        end
+    end
+    return false
+end
+
+local function MatchesParty(row, filters, player, included)
     local classes, specs = row.classes, row.specs
+    if included and not HasIncludedClass(row, classes, included) then return false end
     if filters.bloodlust and not (row.leaderClass == "SHAMAN" or (classes and classes.SHAMAN)) then return false end
     if filters.sameClass and player.class
         and (row.leaderClass == player.class or (classes and classes[player.class])) then return false end
+    if filters.sameClassRole and classes and player.class and HasRole(classes[player.class], roleBits[player.role]) then
+        return false
+    end
     if filters.sameSpec and player.specID
         and (row.leaderSpecID == player.specID or (specs and specs[player.specID])) then return false end
     return true
@@ -89,12 +118,15 @@ local function HasGuild(row)
     return row.isGuildMate == true or (row.numGuildMates or 0) > 0
 end
 
-local function Matches(row, filters, player, keyword)
+local function Matches(row, filters, player, keyword, included)
     if row.isDelisted or row.hasSelf or not MatchesActivities(row, filters) then return false end
     if filters.lycheeOnly and not row.isLychee then return false end
     local level = row.leaderLevel
     if filters.minLevel and (not level or level < filters.minLevel) then return false end
     if filters.maxLevel and (not level or level > filters.maxLevel) then return false end
+    local members = row.numMembers
+    if filters.minMembers and (not members or members < filters.minMembers) then return false end
+    if filters.maxMembers and (not members or members > filters.maxMembers) then return false end
     if filters.recommendedOnly and not row.recommended then return false end
     if filters.friendsOnly and not HasFriend(row) or filters.guildOnly and not HasGuild(row) then return false end
     local note = row.noteType
@@ -105,7 +137,7 @@ local function Matches(row, filters, player, keyword)
         return false
     end
     return MatchesText(row, keyword, filters.searchMode)
-        and MatchesRoles(row, filters) and MatchesParty(row, filters, player)
+        and MatchesRoles(row, filters) and MatchesParty(row, filters, player, included)
 end
 
 local function SortValue(row, order)
@@ -141,10 +173,11 @@ function F.Select(rows, filters, player, out)
     local selected = out and Wipe(out) or {}
     Wipe(sortValues)
     local keyword = filters.keyword:lower()
+    local included = filters.includedClasses and next(filters.includedClasses) and filters.includedClasses or nil
     sortOrder, sortDesc = filters.sort, filters.sortDescending == true
     local n = 0
     for _, row in pairs(rows) do
-        if Matches(row, filters, player, keyword) then
+        if Matches(row, filters, player, keyword, included) then
             n = n + 1
             selected[n] = row
             sortValues[row.id] = SortValue(row, sortOrder)

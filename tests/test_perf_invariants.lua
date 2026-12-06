@@ -95,7 +95,7 @@ local function TestResultsPooling(eq)
         GetSearchResultPlayerInfo = function(id, idx) return playersByID[id] and playersByID[id][idx] end,
         GetSearchResultMemberCounts = function(id) return countsByID[id] end,
     }
-    Load("Locale", "Core/Events", "Core/Registry", "Platform/Compat", "Platform/Identity", "Platform/WorldData")
+    Load("Locale", "Core/Events", "Core/Registry", "Platform/Compat", "Platform/Identity", "Platform/WorldData", "Configuration", "FindPreferences")
     local A = env.LycheeGroupForever
     A.GetSetting = function() return false end
     local actDungeon = { id = 805, categoryID = 2, name = "ZF", maxNumPlayers = 5, mapID = 209 }
@@ -226,7 +226,9 @@ local function TestResultsPooling(eq)
 end
 
 local function TestFilterSortZeroClosure(eq)
-    local group = LoadGroup(setmetatable({}, { __index = _G }), {}, "Domain/Preferences", "Domain/FilterSort")
+    local env, Load = StandaloneFixture()
+    Load("Locale", "Core/Events", "Platform/Compat", "Platform/WorldData", "Configuration", "FindPreferences")
+    local group = LoadGroup(env, {}, "Domain/Preferences", "Domain/FilterSort")
     local P, F = group.Preferences, group.FilterSort
     local records = {}
     local act = { id = 805, groupKey = 805, name = "ZF", shortName = "ZF" }

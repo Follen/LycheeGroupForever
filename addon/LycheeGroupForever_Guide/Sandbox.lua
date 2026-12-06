@@ -4,6 +4,9 @@ local Sandbox = {}
 Sandbox.__index = Sandbox
 private.Sandbox = Sandbox
 
+local demoClass, demoRole = "MAGE", "DAMAGER"
+local noMembers = {}
+
 local function CopyTable(src)
     if type(src) ~= "table" then return src end
     local out = {}
@@ -14,11 +17,12 @@ end
 local function DefaultFilters(cat)
     return {
         category = tostring(cat or 2),
-        minLevel = false, maxLevel = false,
+        minLevel = false, maxLevel = false, minMembers = false, maxMembers = false,
         onlySelectedDungeons = false, lycheeOnly = false,
         recommendedOnly = false, friendsOnly = false, guildOnly = false, hideBlocked = false,
         tank = false, healer = false, dps = false, rolesMode = "any",
-        bloodlust = false, sameClass = false, sameSpec = false,
+        bloodlust = false, sameClass = false, sameClassRole = false, sameSpec = false,
+        includedClasses = {},
         sort = "default", sortDescending = false,
         searchMode = "activity", notes = false, keyword = "",
         selectedActivities = {}, selectedGroups = {},
@@ -291,6 +295,8 @@ function Sandbox:RebuildView()
     local rows, byID, changed = {}, {}, {}
     local f = self.filters
     local kw = type(f.keyword) == "string" and f.keyword:lower() or ""
+    local classes = type(f.includedClasses) == "table" and f.includedClasses
+    local needsClass = classes and next(classes) ~= nil
     for _, row in ipairs(self.demoRows) do
         local keep = true
         if f.lycheeOnly and not row.isLychee then keep = false end
@@ -298,6 +304,19 @@ function Sandbox:RebuildView()
         if keep and f.guildOnly and not row.isGuildMate then keep = false end
         if keep and f.minLevel and (row.leaderLevel or 0) < f.minLevel then keep = false end
         if keep and f.maxLevel and (row.leaderLevel or 0) > f.maxLevel then keep = false end
+        if keep and f.minMembers and row.numMembers < f.minMembers then keep = false end
+        if keep and f.maxMembers and row.numMembers > f.maxMembers then keep = false end
+        if keep and (f.sameClassRole or needsClass) then
+            local hasClass = needsClass and classes[row.leaderClass] == true
+            for _, member in ipairs(row.rosterMembers or noMembers) do
+                if f.sameClassRole and member.class == demoClass and member.assignedRole == demoRole then
+                    keep = false
+                    break
+                end
+                if needsClass and classes[member.class] == true then hasClass = true end
+            end
+            if needsClass and not hasClass then keep = false end
+        end
         if keep and (f.tank or f.healer or f.dps) then
             local mc = row.memberCounts
             local req, hit = 0, 0
