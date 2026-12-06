@@ -21,7 +21,7 @@ local function MatchesText(row, keyword, mode)
     if keyword == "" then return true end
     if mode == "leader" then return Contains(row.leaderName, keyword) end
     if Contains(row.activityName, keyword) or Contains(row.fullActivityName, keyword)
-        or (not row.commentSecret and Contains(row.comment, keyword)) then
+        or Contains(row.name, keyword) or (not row.commentSecret and Contains(row.comment, keyword)) then
         return true
     end
     for _, activity in ipairs(row.activities or emptyTable) do
@@ -188,7 +188,7 @@ function F.Select(rows, filters, player, out)
 end
 
 local compareFields = {
-    "rev", "activityID", "activityName", "leaderName", "leaderClass", "leaderLevel",
+    "rev", "activityID", "activityName", "fullActivityName", "name", "leaderName", "leaderClass", "leaderLevel",
     "numMembers", "age", "comment", "commentSecret", "isLychee", "isFriend", "isGuildMate",
     "numBNetFriends", "numCharFriends", "numGuildMates", "noteType", "noteReason", "blocked",
 }

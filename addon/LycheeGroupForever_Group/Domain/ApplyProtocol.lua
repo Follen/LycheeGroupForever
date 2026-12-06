@@ -197,6 +197,8 @@ function Proto.RecordApply(state, entry, now)
         activityID = entry.activityID,
         mapID = entry.mapID,
         activityName = entry.activityName or "",
+        fullActivityName = entry.fullActivityName or "",
+        name = entry.name or "",
         comment = entry.comment or "",
         leaderName = entry.leaderName,
         leaderKey = entry.leaderKey,

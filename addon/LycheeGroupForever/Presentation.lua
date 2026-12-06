@@ -15,6 +15,19 @@ function P.Role(role)
     return entry and A:T(entry.labelKey) or A:T("unknown"), entry and entry.icon
 end
 
+function P.GroupTitle(record)
+    if type(record) ~= "table" then return A:T("unknown"), true end
+    if not record.commentSecret and type(record.comment) == "string" and record.comment ~= "" then
+        return record.comment, false
+    end
+    if type(record.name) == "string" and record.name ~= "" then return record.name, true end
+    if type(record.fullActivityName) == "string" and record.fullActivityName ~= "" then
+        return record.fullActivityName, true
+    end
+    if type(record.activityName) == "string" and record.activityName ~= "" then return record.activityName, true end
+    return A:T("unknown"), true
+end
+
 local function Positive(value)
     value = C.CleanValue(value)
     if type(value) == "number" and value > 0 and value < math.huge then return math.floor(value) end
