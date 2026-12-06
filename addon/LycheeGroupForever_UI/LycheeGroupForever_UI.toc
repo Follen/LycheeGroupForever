@@ -2,7 +2,7 @@
 ## AllowLoadGameType: camelot
 ## Title: Lychee LFG - Interface
 ## Title-zhCN: 荔枝组队 - 界面
-## Version: 1.0.4
+## Version: 1.0.5
 ## Dependencies: LycheeGroupForever
 ## LoadOnDemand: 1
 ## IconTexture: Interface\AddOns\LycheeGroupForever\Media\addon-logo.tga

@@ -24,6 +24,7 @@ local categoryPaths = {
 }
 local circleMaskPath = A.UIMedia("member-circle-mask.tga")
 local circleBorderPath = A.UIMedia("member-circle-border.tga")
+local squareBorderPath = A.UIMedia("member-square-border.tga")
 local squareMaskPath
 local plusCategoryPath
 local classIcons = {
@@ -48,7 +49,7 @@ function UI:GetMemberMaskPath(context, circle)
 end
 
 function UI:GetMemberBorderPath(context, circle)
-    return circle and circleBorderPath or SquareMask(context)
+    return circle and circleBorderPath or squareBorderPath
 end
 
 function UI:GetAvailableRoles()

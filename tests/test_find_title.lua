@@ -138,6 +138,16 @@ return function(eq, fixture)
     eq(row.cells.title.color, friendColor, "same friend color on a default title")
     eq(friendColor ~= table.concat(theme.muted, ","), true, "friend color overrides default title color")
 
+    result.isBNetFriend = true
+    page:UpdateResults(nil, true)
+    local bnetColor = row.cells.title.color
+    eq(bnetColor ~= friendColor, true, "local BNet friend uses BNet blue instead of char friend purple")
+    result.isBNetFriend, result.isFriend, result.isGuildMate = nil, nil, true
+    page:UpdateResults(nil, true)
+    local guildColor = row.cells.title.color
+    eq(guildColor ~= bnetColor and guildColor ~= friendColor, true, "guild mate uses distinct guild green")
+    result.isGuildMate = nil
+
     function group:GetFilters() return { selectedActivities = {}, selectedGroups = {} } end
     result.activities = { { id = 11, name = "血色大教堂" }, { id = 12, name = "血色军械库" } }
     page:UpdateResults(nil, true)

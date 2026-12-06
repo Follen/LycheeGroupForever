@@ -56,8 +56,8 @@ function Members:BindGroupMarks(frame, record)
     end
     local showRel = A:GetSetting("relations") ~= false
     local showNote = A:GetSetting("noteMarks") ~= false
-    local bnet = showRel and (record.numBNetFriends or 0) > 0
-    local friend = showRel and (record.isFriend == true or (record.numCharFriends or 0) > 0)
+    local bnet = showRel and (record.isBNetFriend == true or (record.numBNetFriends or 0) > 0)
+    local friend = showRel and ((record.numCharFriends or 0) > 0 or record.isCharFriend == true or (record.isFriend == true and not bnet))
     local guild = showRel and (record.isGuildMate == true or (record.numGuildMates or 0) > 0)
     local caution = showNote and (record.blocked == true or record.noteType == "caution")
     local positive = showNote and not caution and record.noteType == "positive"
@@ -116,7 +116,7 @@ function Members:BindMemberMarks(frame, member)
     local showRel = A:GetSetting("relations") ~= false
     local showNote = A:GetSetting("noteMarks") ~= false
     local bnet = showRel and member.isBNetFriend == true
-    local friend = showRel and (member.isCharFriend == true or member.isFriend == true)
+    local friend = showRel and (member.isCharFriend == true or (member.isFriend == true and not bnet))
     local guild = showRel and member.isGuildMate == true
     local caution = showNote and (member.blocked == true or member.noteType == "caution")
     local positive = showNote and not caution and member.noteType == "positive"
@@ -192,15 +192,9 @@ local function UpdateDecoration(slot, member, occupied, leaderKey, theme, wantBo
         if border._lgfCircle ~= isCircle then
             border._lgfCircle = isCircle
             border:SetTexture(UI:GetMemberBorderPath(context, isCircle))
-            local inset = isCircle and 0 or (theme.memberSquareBorderWidth or 0.5)
-            border:SetDrawLayer(isCircle and "OVERLAY" or "ARTWORK", isCircle and 0 or -1)
+            border:SetDrawLayer("OVERLAY", 0)
             border:ClearAllPoints()
-            if inset == 0 then
-                border:SetAllPoints(slot.icon)
-            else
-                border:SetPoint("TOPLEFT", slot.icon, "TOPLEFT", -inset, inset)
-                border:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", inset, -inset)
-            end
+            border:SetAllPoints(slot.icon)
         end
         if showBorder and border._lgfClass ~= class then
             border._lgfClass = class
@@ -298,20 +292,32 @@ function Members:CreateRoster(parent, size, gap)
     raidToggle:Hide()
     frame.raidToggle, frame.totalText = raidToggle, totalText
 
+    local function ApplyScale()
+        local width = frame._availWidth
+        local wantScale = frame.isParty ~= false and ((A:GetSetting("memberIconScale") or 100) / 100) or 1
+        local scale = wantScale
+        if width and width > 0 and frame.baseWidth * scale > width then
+            scale = math.max(0.6, width / frame.baseWidth)
+        end
+        if math.abs((frame._scale or 1) - scale) > 0.005 then
+            frame._scale = scale
+            content:SetScale(scale)
+            local scaledCrown = math.min(crownSize, 15 / scale)
+            local scaledGap = crownGap / scale
+            for _, slot in ipairs(slots) do
+                slot.leader:SetSize(scaledCrown, scaledCrown)
+                slot.leader:ClearAllPoints()
+                slot.leader:SetPoint("BOTTOM", slot.icon, "TOP", 0, scaledGap)
+            end
+        end
+    end
+
     function frame:SetAvailableWidth(width)
         if width and width > 0 and self._availWidth ~= width then
             self._availWidth = width
             self:SetWidth(width)
         end
-        local prefScale = (A:GetSetting("memberIconScale") or 100) / 100
-        local scale = prefScale
-        if width and width > 0 and self.baseWidth * scale > width then
-            scale = math.max(0.6, width / self.baseWidth)
-        end
-        if math.abs((self._scale or 1) - scale) > 0.005 then
-            self._scale = scale
-            content:SetScale(scale)
-        end
+        ApplyScale()
     end
 
     function frame:Update(members, roleCounts, maximum, _, leaderKey, numMembers, toggleKey)
@@ -319,6 +325,7 @@ function Members:CreateRoster(parent, size, gap)
         maximum = clean(maximum) or 5
         local party = maximum <= 5 and #members <= 5
         self.isParty = party
+        ApplyScale()
         if toggleKey ~= self._toggleKey then
             self._toggleKey = toggleKey
             self.showTotal = false

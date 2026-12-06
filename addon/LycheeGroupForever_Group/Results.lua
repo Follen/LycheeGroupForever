@@ -503,10 +503,11 @@ local function NotesService()
 end
 
 local function DecorateRow(row, needRoles, needParty, needClassRoles, level, notes)
-    local bFriend, bGuild, bNote, bReason, bBlocked = row.isFriend, row.isGuildMate, row.noteType, row.noteReason, row.blocked
+    local bBNet, bChar, bFriend, bGuild, bNote, bReason, bBlocked = row.isBNetFriend, row.isCharFriend, row.isFriend, row.isGuildMate, row.noteType, row.noteReason, row.blocked
     G.Relations:Decorate(row, row.leaderKey)
     DecorateNote(row, row.leaderKey, notes)
-    if row.isFriend ~= bFriend or row.isGuildMate ~= bGuild or row.noteType ~= bNote
+    if row.isBNetFriend ~= bBNet or row.isCharFriend ~= bChar or row.isFriend ~= bFriend
+        or row.isGuildMate ~= bGuild or row.noteType ~= bNote
         or row.noteReason ~= bReason or row.blocked ~= bBlocked then
         revisionCounter = revisionCounter + 1
         row.rev = revisionCounter

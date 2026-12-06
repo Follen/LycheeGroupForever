@@ -18,10 +18,10 @@ local columns = {
 local colToSort = { activities = "activity", leader = "leader", members = "members", level = "level", age = "newest" }
 local sortToCol = { activity = "activities", leader = "leader", members = "members", level = "level", newest = "age", oldest = "age" }
 local relationColors = {
-    blocked = { 1, 105 / 255, 112 / 255, 1 },
-    bnet = { 104 / 255, 183 / 255, 1, 1 },
-    friend = { 192 / 255, 138 / 255, 1, 1 },
-    guild = { 124 / 255, 217 / 255, 155 / 255, 1 },
+    blocked = { 1, 64 / 255, 72 / 255, 1 },
+    bnet = { 0, 180 / 255, 1, 1 },
+    friend = { 196 / 255, 92 / 255, 1, 1 },
+    guild = { 64 / 255, 232 / 255, 96 / 255, 1 },
 }
 local classColorCache = {}
 local roleSpecs = { { "tank", "TANK" }, { "healer", "HEALER" }, { "dps", "DAMAGER" } }
@@ -64,8 +64,8 @@ local function TitleRelationColor(result)
         return relationColors.blocked
     end
     if A:GetSetting("relations") ~= false then
-        if (result.numBNetFriends or 0) > 0 then return relationColors.bnet end
-        if result.isFriend or (result.numCharFriends or 0) > 0 then return relationColors.friend end
+        if result.isBNetFriend or (result.numBNetFriends or 0) > 0 then return relationColors.bnet end
+        if result.isCharFriend or result.isFriend or (result.numCharFriends or 0) > 0 then return relationColors.friend end
         if result.isGuildMate or (result.numGuildMates or 0) > 0 then return relationColors.guild end
     end
 end
@@ -753,12 +753,31 @@ UI.Pages.find = function(host, container, ctx)
     activity:SetPoint("RIGHT", lycheeToggle, "LEFT", -42, 0)
     page.favNav, page.favButton, page.lycheeToggle = favNav, favButton, lycheeToggle
 
-    local definitions = {}
+    local function MemberColumnMin()
+        local scale = (A:GetSetting("memberIconScale") or 100) / 100
+        return math.max(124, math.ceil(131 * scale) + 16)
+    end
+    local definitions, membersDef = {}, nil
     for index, entry in ipairs(columns) do
-        definitions[index] = {
+        local def = {
             key = entry.key, label = UI:T(entry.labelKey or entry.key), width = entry.width, min = entry.min,
             align = entry.align, sortable = entry.sortable,
         }
+        if entry.key == "members" then
+            def.min = MemberColumnMin()
+            membersDef = def
+        end
+        definitions[index] = def
+    end
+    local function SyncMemberColumnMin()
+        if not membersDef then return false end
+        local target = MemberColumnMin()
+        if membersDef.min ~= target then
+            membersDef.min = target
+            page.tableWidth = nil
+            return true
+        end
+        return false
     end
     local list
     local header = C.TableHeader(main, definitions, {
@@ -912,8 +931,10 @@ UI.Pages.find = function(host, container, ctx)
             RenderActivityCell(row, self.rows[row.key])
         end
         local memberCell = header.columns.members
+        local mScale = (A:GetSetting("memberIconScale") or 100) / 100
+        local squadY = A:GetSetting("memberLeaderMark") ~= false and -math.min(7, math.max(3, math.floor(3 + (mScale - 1) * 6 + 0.5))) or 0
         row.squad:ClearAllPoints()
-        row.squad:SetPoint("LEFT", row, "LEFT", memberCell.x + 5, -3)
+        row.squad:SetPoint("LEFT", row, "LEFT", memberCell.x + 5, squadY)
         row.squad:SetAvailableWidth(math.max(40, memberCell.width - 10))
     end
 
@@ -1523,6 +1544,13 @@ UI.Pages.find = function(host, container, ctx)
         self:RefreshFavorites()
         self:SyncPreferences()
         self:SyncApplications()
+        if SyncMemberColumnMin() or self.visualPrefsDirty then
+            self.visualPrefsDirty = nil
+            if self.width then
+                self:LayoutColumns(self.width)
+                for _, row in ipairs(list.rows) do self:LayoutRow(row) end
+            end
+        end
         self:UpdateResults(nil, true)
     end
 
@@ -1577,7 +1605,15 @@ UI.Pages.find = function(host, container, ctx)
     end
 
     function page:OnPreferencesChanged(changes)
-        if not self.active then return end
+        local visualChanged = changes["settings.font"] or changes["settings.fontScale"]
+            or changes["settings.notesEnabled"] or changes["settings.noteMarks"] or changes["settings.relations"]
+            or changes["settings.memberIconShape"] or changes["settings.memberClassBorder"]
+            or changes["settings.memberLeaderMark"] or changes["settings.memberIconScale"]
+        if changes["settings.memberIconScale"] then SyncMemberColumnMin() end
+        if not self.active then
+            if visualChanged then self.visualPrefsDirty = true end
+            return
+        end
         if changes["settings.font"] or changes["settings.fontScale"] then
             LayoutLycheeToggle()
             self.tableWidth = nil
@@ -1594,6 +1630,7 @@ UI.Pages.find = function(host, container, ctx)
             or changes["settings.memberIconShape"] or changes["settings.memberClassBorder"]
             or changes["settings.memberLeaderMark"] or changes["settings.memberIconScale"] then
             if self.width then
+                if changes["settings.memberIconScale"] then self:LayoutColumns(self.width) end
                 for _, row in ipairs(list.rows) do self:LayoutRow(row) end
             end
             self:UpdateResults(nil, true)

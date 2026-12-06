@@ -158,14 +158,13 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
             local cr, cg, cb = UI:ClassColor(class)
             if cr then r, g, b = cr, cg, cb end
         end
-        local ring = C.Icon(button, 1)
-        ring:SetTexture(UI.GetMemberBorderPath and UI:GetMemberBorderPath(ctx, false) or ((ctx.Theme.media or "") .. "icon-mask.tga"))
-        ring:SetDrawLayer("ARTWORK", -1)
-        ring:SetVertexColor(r, g, b, 1)
         local icon = C.GameIcon(button, 34)
         icon:SetPoint("CENTER")
-        ring:SetPoint("TOPLEFT", icon, "TOPLEFT", -2, 2)
-        ring:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 2, -2)
+        local ring = C.Icon(button, 1)
+        ring:SetTexture(UI.GetMemberBorderPath and UI:GetMemberBorderPath(ctx, false) or ((ctx.Theme.media or "") .. "icon-mask.tga"))
+        ring:SetDrawLayer("OVERLAY", 0)
+        ring:SetAllPoints(icon)
+        ring:SetVertexColor(r, g, b, 1)
         if UI.SetClassIcon then UI:SetClassIcon(icon, class) end
         button.classKey, button.classIcon, button.classRing = class, icon, ring
         local function Paint()
