@@ -11,7 +11,8 @@ local work = {
     groupRestriction = function()
         G.Relations:Invalidate()
         if G.Search.state == "done" then
-            if C.InChatLockdown() then G.Results:Reset(G.Search.category) else G.Results:QueueFull() end
+            if C.InChatLockdown() then G.Results:Reset(G.Search.category)
+            elseif G:HasViews("search") then G.Results:QueueFull() end
         end
         if not G.Listing:IsPending() then
             G.Listing:Restore()
@@ -24,17 +25,17 @@ local work = {
 local dispatch = {
     LFG_LIST_AVAILABILITY_UPDATE = function()
         G.Catalog:Invalidate()
-        if G.Search.state == "done" then G.Results:QueueFull() end
+        if G:HasViews("search") and G.Search.state == "done" then G.Results:QueueFull() end
         if not G.Listing:IsPending() then G.Listing:Restore() end
         G:Notify("activities")
     end,
     LFG_LIST_SEARCH_RESULTS_RECEIVED = function() G.Search:Complete() end,
     LFG_LIST_SEARCH_FAILED = function(reason) G.Search:OnSearchFailed(reason) end,
     LFG_LIST_UPDATE_SEARCH_RESULTS = function()
-        if G.Search.state == "done" then G.Results:QueueFull() end
+        if G:HasViews("search") and G.Search.state == "done" then G.Results:QueueFull() end
     end,
     LFG_LIST_SEARCH_RESULT_UPDATED = function(id)
-        if G.Search.state == "done" then G.Results:QueueUpdate(id) end
+        if G:HasViews("search") and G.Search.state == "done" then G.Results:QueueUpdate(id) end
     end,
     LFG_LIST_ACTIVE_ENTRY_UPDATE = function(created) G.Listing:OnEntryUpdate(created) end,
     LFG_LIST_ENTRY_CREATION_FAILED = function() G.Listing:OnCreationFailed() end,
@@ -115,7 +116,7 @@ function Game:RefreshSubscriptions()
     if not frame then return end
     local searching, creating = G:HasViews("search"), G:HasViews("create")
     local watchSearch = G.Search:WatchesNativeSearch()
-    local watchResults = G.Search.state == "done"
+    local watchResults = searching and G.Search.state == "done"
     local watchListing = creating or G.Listing:IsPending()
     local watchApply = G.Apply and G.Apply:NeedsEvents() or false
     local watchApps = G.Apply and G.Apply:HasActiveApplications() or false

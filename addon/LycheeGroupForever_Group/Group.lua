@@ -41,6 +41,10 @@ function G:Attach(owner, kind)
     if kind == "search" then
         current = current or A.FindPreferences:InitialCategory()
         self.Search:SelectCategory(current)
+        if self.Search.state == "done" then
+            if C.InChatLockdown() then self.Results:Reset(self.Search.category)
+            else self.Results:Resume() end
+        end
         self.Results:SetFilters(self:GetFilters())
         EnsureNotes()
     end
@@ -54,7 +58,7 @@ function G:Detach(owner)
     if not kind then return end
     views[owner] = nil
     self.Relations:Release(owner)
-    if kind == "search" and not self:HasViews("search") then self.Search:EndBrowse() end
+    if kind == "search" and not self:HasViews("search") then self.Search:SuspendBrowse() end
     self.Game:RefreshSubscriptions()
 end
 
@@ -173,10 +177,11 @@ function G:Initialize()
     E:On(E.CONTRIBUTION_REGISTERED, function(kind)
         if kind == "playerDecorator" then
             self.playerDecorators = registry:GetPlayerDecorators()
-            self.Results:NoteChanged()
+            if self:HasViews("search") then self.Results:NoteChanged() end
         end
     end, self)
     E:On("notes:changed", function(keys)
+        if not self:HasViews("search") then return end
         for key in pairs(keys) do self.Results:NoteChanged(key) end
     end, self)
     E:On(E.CONFIGURATION_CHANGED, function(changes)

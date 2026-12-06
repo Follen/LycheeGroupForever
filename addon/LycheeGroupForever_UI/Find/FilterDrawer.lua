@@ -72,7 +72,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         slider:SetValue(math.max(0, math.min(maximum, slider:GetValue() - delta * 36)))
     end)
 
-    local labels, checks, fields = {}, {}, {}
+    local labels, checks, fields, syncedNumbers = {}, {}, {}, {}
     local function apply(changes)
         if not drawer.syncing then onChange(changes) end
     end
@@ -101,7 +101,12 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         field:SetPlaceholder(UI:T(key))
         field.box:SetMaxLetters(digits)
         field.box:HookScript("OnEditFocusLost", function(box)
-            if drawer:IsOpen() and not drawer.syncing then apply({ [key] = tonumber(box:GetText()) or false }) end
+            if not drawer.opened or drawer.syncing then return end
+            local value = tonumber(box:GetText()) or false
+            if value ~= syncedNumbers[key] then
+                syncedNumbers[key] = value
+                apply({ [key] = value })
+            end
         end)
         field.box:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
         fields[key] = field
@@ -164,7 +169,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         for _, field in pairs(fields) do field.box:ClearFocus() end
         drawer.syncing = nil
         local changes = {
-            minLevel = false, maxLevel = false, rolesMode = "any", sort = "default", sortDescending = false, notes = false,
+            minLevel = false, maxLevel = false, rolesMode = "any", notes = false,
             bloodlust = false, sameSpec = false, minMembers = false, maxMembers = false, includedClasses = {},
         }
         for key in pairs(checks) do changes[key] = false end
@@ -276,6 +281,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
             if active then enabled = enabled + 1 end
         end
         for key, field in pairs(fields) do
+            syncedNumbers[key] = filters[key] or false
             if not field.box:HasFocus() then field.box:SetText(filters[key] and tostring(filters[key]) or "") end
             if filters[key] then enabled = enabled + 1 end
         end
@@ -291,16 +297,16 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
     function drawer:IsOpen() return scrim:IsShown() end
 
     function drawer:Open(category, filters, count)
+        self.opened = true
         slider:SetValue(0)
         self:Sync(category, filters, count)
-        overlays:Show("find.filters")
+        if overlays:Show("find.filters") == false then self.opened = nil; return end
         if onToggle then onToggle(true) end
         ctx.Motion:Reveal(frame, "TOPRIGHT", parent, "TOPRIGHT", -20, -76, theme.findFilterMotionOffset or 8, 0,
             theme.findFilterMotionDuration or 0.18)
     end
 
     function drawer:Close()
-        for _, field in pairs(fields) do field.box:ClearFocus() end
         ctx:CloseMenu()
         overlays:Close("find.filters", "dismissed")
     end
@@ -308,9 +314,13 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
     overlays:Register("find.filters", scrim, {
         modal = true, escape = true, content = frame, reflow = function() drawer:Reflow() end,
         onClose = function()
+            for _, field in pairs(fields) do
+                if field.box:HasFocus() then field.box:ClearFocus() end
+            end
             ctx.Motion:FinishPlacement(frame)
             ctx:CloseMenu()
             if onToggle then onToggle(false) end
+            drawer.opened = nil
         end,
     })
 

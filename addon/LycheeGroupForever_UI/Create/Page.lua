@@ -545,10 +545,12 @@ UI.Pages.create = function(host, container, ctx)
             self.message = outcome.error
             if outcome.kind == "update" and not outcome.error then self.editing = nil end
         end
-        if not listing and (previous or self.editing) then
+        if not listing and (previous or self.editing or self.draftFromListing) then
             self.editing = nil
+            self.draftFromListing = nil
             self:ResetDraft()
         end
+        if listing then self.draftFromListing = true end
         if listing and not self.editing then
             if picker then picker:Close() end
             UI.Native:ReleaseComment()
@@ -626,7 +628,11 @@ UI.Pages.create = function(host, container, ctx)
         if self.active then return end
         self.active = true
         self.group = UI:GetGroup()
-        self:ResetDraft()
+        local isSandbox = self.group and self.group.isGuideSandbox == true
+        if not self.draft or self.draftSandbox ~= isSandbox then
+            self:ResetDraft()
+            self.draftSandbox = isSandbox
+        end
         self.group:Attach(self, "create")
         self.group:Subscribe(function(event)
             if event == "listing" then self:SyncListing()
