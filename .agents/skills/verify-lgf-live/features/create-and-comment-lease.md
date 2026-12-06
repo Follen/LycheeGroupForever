@@ -4,7 +4,7 @@ Create borrows Blizzard's VanillaStyle comment editor while the listing form is 
 
 ## Sub-features
 
-- `create-open` displays the listing form (with a flat activity picker and a fixed 288px right rail for collapsible Presets + vertical Roster list), borrows the native comment edit box, hides stock border/NineSlice/CharCount art while leased, and preserves unpublished draft activities and comment text across tab switches and window close (resetting on unlist or Guide Sandbox entry/exit).
+- `create-open` displays the listing form (with a flat activity picker and a fixed 288px right rail for collapsible Presets + vertical Roster list), borrows the native comment edit box, hides stock border/NineSlice/CharCount art while leased, and preserves unpublished draft activities across tab switches and window close (resetting on unlist—including off-page native delist—or Guide Sandbox entry/exit). Because the comment box is Blizzard's protected native widget, its text survives normal tab/window toggles unless overwritten or cleared in the stock Group Finder UI.
 - `create-release` returns the widget to Blizzard with its original parent, anchors, visibility, art regions, and scripts.
 
 ## How to get to it (user POV)

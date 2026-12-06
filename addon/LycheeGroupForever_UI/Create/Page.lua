@@ -545,10 +545,12 @@ UI.Pages.create = function(host, container, ctx)
             self.message = outcome.error
             if outcome.kind == "update" and not outcome.error then self.editing = nil end
         end
-        if not listing and (previous or self.editing) then
+        if not listing and (previous or self.editing or self.draftFromListing) then
             self.editing = nil
+            self.draftFromListing = nil
             self:ResetDraft()
         end
+        if listing then self.draftFromListing = true end
         if listing and not self.editing then
             if picker then picker:Close() end
             UI.Native:ReleaseComment()

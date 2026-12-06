@@ -41,7 +41,10 @@ function G:Attach(owner, kind)
     if kind == "search" then
         current = current or A.FindPreferences:InitialCategory()
         self.Search:SelectCategory(current)
-        if self.Search.state == "done" and C.InChatLockdown() then self.Results:Reset(self.Search.category) end
+        if self.Search.state == "done" then
+            if C.InChatLockdown() then self.Results:Reset(self.Search.category)
+            else self.Results:Resume() end
+        end
         self.Results:SetFilters(self:GetFilters())
         EnsureNotes()
     end

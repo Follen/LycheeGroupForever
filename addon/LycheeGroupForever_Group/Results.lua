@@ -19,7 +19,7 @@ local changed, nextChanged = {}, {}
 local leaderIDs, partyFacts = {}, {}
 local dirtyIDs, dirtyAlt = {}, {}
 local total, category, filters = 0, nil, P.Normalize()
-local full, viewDirty = nil, nil
+local full, viewDirty, stale = nil, nil, nil
 local roles = { "TANK", "HEALER", "DAMAGER" }
 local roleRemKeys = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
 local soloRoleKeys = { TANK = "LEADER_ROLE_TANK", HEALER = "LEADER_ROLE_HEALER", DAMAGER = "LEADER_ROLE_DAMAGER" }
@@ -598,7 +598,15 @@ end
 function R:Suspend()
     Wipe(dirtyIDs)
     full, viewDirty = nil, nil
+    stale = category ~= nil
     G.Game:Cancel("groupResults")
+end
+
+function R:Resume()
+    if not stale or not category then return end
+    stale = nil
+    full = true
+    G.Game:Schedule("groupResults", 0)
 end
 
 function R:Reset(nextCategory)
@@ -611,6 +619,7 @@ function R:Reset(nextCategory)
     end
     ReleaseLeaderIDs()
     self:Suspend()
+    stale = nil
     Wipe(nextChanged)
     for id in pairs(prevPos) do nextChanged[id] = true end
     Wipe(visible)
@@ -671,6 +680,7 @@ function R:Flush()
         return
     end
     if refresh then
+        stale = nil
         local count, ids = C_LFGList.GetSearchResults()
         total = PublicNumber(count) or 0
         records, prevRecords = Wipe(prevRecords), records

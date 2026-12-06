@@ -11,7 +11,8 @@ local work = {
     groupRestriction = function()
         G.Relations:Invalidate()
         if G.Search.state == "done" then
-            if C.InChatLockdown() then G.Results:Reset(G.Search.category) else G.Results:QueueFull() end
+            if C.InChatLockdown() then G.Results:Reset(G.Search.category)
+            elseif G:HasViews("search") then G.Results:QueueFull() end
         end
         if not G.Listing:IsPending() then
             G.Listing:Restore()

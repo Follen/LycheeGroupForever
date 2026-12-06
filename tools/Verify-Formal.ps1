@@ -48,6 +48,7 @@ $mutations = [ordered]@{
         'keep-backoff-on-exit' = 'BrowseExitClearsBackoff'
         'keep-results-watching-on-exit' = 'DetachedSearchIdle'
         'keep-results-on-category-switch' = 'RetainedResultsMatchDone'
+        'drop-flush-on-suspend-without-resume' = 'DoneAttachedHasResultsOrFlush'
         'skip-voice-rollback' = 'VoiceRolledBackOnRejection'
         'omit-listing-timer-cancel' = 'ListingTimeoutCleared'
     }

@@ -133,6 +133,21 @@ local function TestDraft(eq, UI, host, ctx, group)
     eq(#page.draft.activityIDs, 0)
     eq(clears, clearsBeforeReturn + 1, "new real draft clears the native comment once")
     page:Leave()
+
+    local activeListing = { categoryID = 2, activityID = 805, activityIDs = { 805 }, activityName = "Graveyard", comment = "Live" }
+    group.GetListing = function() return activeListing end
+    UI.Native.CopyActiveEntryToFields = Noop
+    page:Enter()
+    page:Edit()
+    eq(page.draft.activityIDs[1], 805, "editing loads the active listing activity")
+    page:Leave()
+    activeListing = nil
+    local clearsBeforeDelistReturn = clears
+    page:Enter()
+    eq(#page.draft.activityIDs, 0, "delisting outside Create clears stale listing activities")
+    eq(clears, clearsBeforeDelistReturn + 1, "delisting outside Create clears the native comment")
+    page:Leave()
+    group.GetListing = Noop
 end
 
 return function(eq, fixture)
@@ -150,7 +165,7 @@ return function(eq, fixture)
         GetCategories = function() return { { id = 114 }, { id = 2 } } end,
         GetActivities = function(_, id) return id == 2 and { first, second } or {} end,
         GetActivity = function(_, id) if id == 805 then return first end end,
-        GetCategory = Noop, GetListing = Noop, ConsumeListingResult = Noop, IsListingPending = Noop,
+        GetCategory = Noop, GetListing = Noop, GetApplicants = Empty, ConsumeListingResult = Noop, IsListingPending = Noop,
         CanManageListing = function() return true end, Attach = Noop, Detach = Noop, Subscribe = Noop,
     }
     A.ActivityLabels = { Category = tostring }
