@@ -325,6 +325,7 @@ local function Capture(id, existing, forceRoster)
     local hasSelf = C.CleanValue(info.hasSelf) == true
 
     local mutated = not existing
+        or forceRoster == true
         or row.activityID ~= activity.id
         or row.activityName ~= compactActivityName
         or row.fullActivityName ~= fullActivityName

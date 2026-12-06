@@ -585,7 +585,22 @@ local function TestAdapters(eq, fixture)
     eq(bulkReads, readsBeforeDetach + 1, "reopening suspended Find refreshes from native cache")
     eq(group:GetResult(7).comment, "Updated while closed", "reopening Find picks up missed updates")
     eq(group:GetResult(7).leaderLevel, 60, "reopening Find refreshes queued leader/roster updates")
+    local prevGetCounts = env.C_LFGList.GetSearchResultMemberCounts
+    local raidCounts = { LEADER_ROLE_DAMAGER = true, LEADER_ROLE_HEALER = true, TANK_REMAINING = 0, TANK = 1, HEALER = 0, DAMAGER = 1 }
+    env.C_LFGList.GetSearchResultMemberCounts = function() return raidCounts end
     raid.comment, nativeLeaders[7].level = "Fresh", 59
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 7)
+    Advance(0)
+    local revBeforeClose = group:GetResult(7).rev
+    eq(group:GetResult(7).rosterCounts.TANK, 1)
+    group:Detach(searchView)
+    raidCounts.TANK, raidCounts.DAMAGER = 2, 0
+    group:Attach(searchView, "search")
+    Advance(0)
+    eq(group:GetResult(7).rosterCounts.TANK, 2, "reopening Find refreshes silent raid role counts")
+    eq(group:GetResult(7).rev > revBeforeClose, true, "silent raid count swap bumps row revision")
+    eq(group:GetChangedResults()[7], true, "silent raid count swap marks visible row for redraw")
+    env.C_LFGList.GetSearchResultMemberCounts = prevGetCounts
     eq(group:SetCategory(2), true)
     eq(group:GetSearchState(), "idle", "switching categories ends the search")
     eq(#group:GetResultsView().rows, 0)
