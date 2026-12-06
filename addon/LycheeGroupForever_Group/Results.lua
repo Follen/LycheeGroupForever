@@ -595,6 +595,12 @@ local function Rebuild(forcedChanged, onlyIDs)
     G:Notify("results", changed)
 end
 
+function R:Suspend()
+    Wipe(dirtyIDs)
+    full, viewDirty = nil, nil
+    G.Game:Cancel("groupResults")
+end
+
 function R:Reset(nextCategory)
     total, category = 0, nextCategory
     if nextCategory then filters = P.Normalize(filters, nextCategory) end
@@ -604,9 +610,7 @@ function R:Reset(nextCategory)
         records[id] = nil
     end
     ReleaseLeaderIDs()
-    Wipe(dirtyIDs)
-    full, viewDirty = nil, nil
-    G.Game:Cancel("groupResults")
+    self:Suspend()
     Wipe(nextChanged)
     for id in pairs(prevPos) do nextChanged[id] = true end
     Wipe(visible)

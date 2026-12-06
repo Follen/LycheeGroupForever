@@ -71,7 +71,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     local C, theme = ctx.C, ctx.Theme
     local parent, overlays = host.frame, host.overlays
     local overlayKey = creating and "create.activityPicker" or "find.activityPicker"
-    local picker = {}
+    local picker = { reversedByCategory = {} }
     local scrim = CreateFrame("Button", nil, parent)
     scrim:SetAllPoints(parent)
     scrim:SetFrameStrata("DIALOG")
@@ -117,6 +117,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     titleBtn:SetScript("OnLeave", SyncTitleSort)
     titleBtn:SetScript("OnClick", function()
         picker.reversed = not picker.reversed
+        picker.reversedByCategory[picker.category] = picker.reversed
         SyncTitleSort()
         picker:Refresh()
         if picker.list then picker.list:SetPixelOffset(0, false) end
@@ -267,23 +268,27 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         message:SetShown(#ids == 0)
         if all then all:SetEnabled(#ids > 0) end
         confirm:SetShown(self.multi)
-        confirm:SetEnabled(next(self.activities) ~= nil or next(self.groups) ~= nil)
+        if creating then
+            confirm:SetEnabled(next(self.activities) ~= nil or next(self.groups) ~= nil)
+        else
+            confirm:SetEnabled(#ids > 0)
+        end
         A.Events:Emit("picker:changed")
     end
 
     function picker:Commit(everything)
-        local ids, activities, groups = {}, {}, {}
+        local ids = {}
+        local activities, groups = self.activities, self.groups
         if not everything then
-            activities, groups = self.activities, self.groups
             for _, group in ipairs(self.catalog) do
                 for _, activity in ipairs(group.variants) do
                     if IsSelected(activity, activities, groups) then ids[#ids + 1] = activity.id end
                 end
             end
-            if #ids == 0 then return end
+            if #ids == 0 and creating then return end
         end
+        if #ids == 0 then ids, activities, groups = nil, {}, {} end
         self:Close()
-        if everything then ids = nil end
         onConfirm(self.category, ids, activities, groups)
     end
 
@@ -324,7 +329,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         self.catalog = UI:GetGroup():GetActivityGroups(category)
         self.multi = not creating and (category == 2 or category == 116 or category == 118)
         self.activities, self.groups = CopySet(activities), CopySet(groups)
-        self.reversed = false
+        self.reversed = self.reversedByCategory[category] == true
         local name = UI:PageCategory(category)
         ctx:SetText(frame.title, name)
         SyncTitleSort()

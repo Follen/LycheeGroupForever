@@ -626,7 +626,11 @@ UI.Pages.create = function(host, container, ctx)
         if self.active then return end
         self.active = true
         self.group = UI:GetGroup()
-        self:ResetDraft()
+        local isSandbox = self.group and self.group.isGuideSandbox == true
+        if not self.draft or self.draftSandbox ~= isSandbox then
+            self:ResetDraft()
+            self.draftSandbox = isSandbox
+        end
         self.group:Attach(self, "create")
         self.group:Subscribe(function(event)
             if event == "listing" then self:SyncListing()
