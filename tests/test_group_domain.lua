@@ -175,6 +175,19 @@ local function TestDomain(eq)
     eq(rows[1].rev, 1)
     current[2], current[3] = current[3], current[2]
     eq(F.ChangedKeys(prior, current)[9], true)
+
+    rows[1].name = "A/B/C"
+    Select("", { keyword = "a/b/c", searchMode = "leader" })
+    local matches = F.Select(rows, P.Normalize({ keyword = "a/b/c" }), {})
+    eq(matches[1] and matches[1].id, 14, "keyword matches listing name")
+
+    local before = { rev = 1, activityID = 1, activityName = "A +3", fullActivityName = "A / B / C / D", name = "" }
+    local after = F.Copy(before)
+    eq(F.RowEqual(before, after), true)
+    after.fullActivityName = "A / B / E / F"
+    eq(F.RowEqual(before, after), false, "RowEqual after only full activity name changes")
+    after.fullActivityName, after.name = before.fullActivityName, "A/B/C"
+    eq(F.RowEqual(before, after), false, "RowEqual after only listing name changes")
 end
 
 local function TestAdapters(eq, fixture)
@@ -737,6 +750,43 @@ local function TestAdapters(eq, fixture)
     Advance(0)
     Visible("72,73,74", "solo Mage with no roles selected")
 
+    for index, name in ipairs({ "A", "B", "C", "D", "E", "F" }) do
+        activities[index] = { categoryID = 2, fullName = name }
+    end
+    local listingInfo = nativeRows[72]
+    listingInfo.activityIDs, listingInfo.name = { 1, 2, 3, 4 }, ""
+    listingInfo.hasSelf, listingInfo.newPlayerFriendly = false, true
+    listingInfo.voiceMode, listingInfo.generalPlaystyle = 2, 4
+    local function RefreshListing()
+        Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 72)
+        Advance(0)
+        return group:GetResult(72)
+    end
+    local before = RefreshListing()
+    local rev, firstID = before.rev, before.activityID
+    eq(before.activityName, "A +3")
+    eq(before.fullActivityName, "A / B / C / D")
+    listingInfo.activityIDs = { 1, 2, 5, 6 }
+    local after = RefreshListing()
+    eq(after.activityID, firstID)
+    eq(after.activityName, "A +3")
+    eq(after.fullActivityName, "A / B / E / F")
+    eq(after.rev > rev, true, "results revision after only full activity name changes")
+
+    rev = after.rev
+    listingInfo.name = "A/B/C"
+    local renamed = RefreshListing()
+    eq(renamed.name, "A/B/C")
+    eq(renamed.rev > rev, true, "results revision after only listing name changes")
+
+    env.C_ChatInfo.SendAddonMessage = function() return 0 end
+    eq(group:ApplyToResult(72, renamed.partyGUID, renamed.leaderName, { dps = true }, ""), true)
+    local application = group:GetApplicationForGUID(renamed.partyGUID)
+    eq(application.activityName, "A +3")
+    eq(application.fullActivityName, "A / B / E / F", "ApplyToResult full activity name")
+    eq(application.name, "A/B/C", "ApplyToResult listing name")
+    eq(group:CancelApplication(renamed.partyGUID), true)
+
     playerClass, playerRole = "WARRIOR", "DAMAGER"
     Party(75, 1, "NONE", {})
     nativeRows[75].activityIDs, nativeIDs = { 701 }, { 75 }
@@ -762,9 +812,36 @@ local function TestAdapters(eq, fixture)
     eq(frame.events.LFG_LIST_ROLE_UPDATE, nil)
 end
 
+local function TestGroupTitle(eq, fixture)
+    local _, load = fixture()
+    local A = load("Locale", "Core/Events", "Core/Registry", "Core/Loader", "Platform/Compat", "Platform/WorldData",
+        "Configuration", "FindPreferences", "Core", "Presentation")
+    eq(type(A.Presentation.GroupTitle), "function", "Presentation.GroupTitle")
+    local record = { comment = "Custom", name = "A/B/C", fullActivityName = "A / B / C / D", activityName = "A +3" }
+    local function Title(expected, fallback)
+        local text, isFallback = A.Presentation.GroupTitle(record)
+        eq(text, expected, "group title")
+        eq(isFallback, fallback, "group title fallback flag")
+    end
+    Title("Custom", false)
+    record.commentSecret = true
+    Title("A/B/C", true)
+    record.commentSecret, record.comment = false, ""
+    Title("A/B/C", true)
+    record.comment = 42
+    Title("A/B/C", true)
+    record.name = ""
+    Title("A / B / C / D", true)
+    record.fullActivityName = ""
+    Title("A +3", true)
+    record.activityName = ""
+    Title(A:T("unknown"), true)
+end
+
 local function Suite(eq, fixture)
     TestDomain(eq)
     TestAdapters(eq, fixture)
+    TestGroupTitle(eq, fixture)
 end
 
 if arg and type(arg[0]) == "string" and arg[0]:match("test_group_domain%.lua$") then

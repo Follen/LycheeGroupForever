@@ -70,11 +70,15 @@ return function(eq)
 
     local dup = P.RecordApply(state, {
         partyGUID = "P1", resultID = 1, categoryID = 2, leaderName = "Leader 1", leaderKey = "Leader 1",
+        activityName = "A +3", fullActivityName = "A / B / C / D", name = "A/B/C",
         roles = { healer = true }, note = "updated",
     }, 101)
     eq(dup, true)
     eq(P.ActiveApplicationCount(state), 5)
     eq(state.applications.P1.note, "updated")
+    eq(state.applications.P1.activityName, "A +3")
+    eq(state.applications.P1.fullActivityName, "A / B / C / D", "RecordApply full activity name")
+    eq(state.applications.P1.name, "A/B/C", "RecordApply listing name")
 
     eq(P.HandleDeclined(state, "Wrong Leader", "P1"), false)
     eq(P.ActiveApplicationCount(state), 5)
