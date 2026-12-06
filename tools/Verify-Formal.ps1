@@ -46,6 +46,8 @@ $mutations = [ordered]@{
         'append-pending-search' = 'SearchQueueBound'
         'keep-pending-on-exit' = 'BrowseExitDropsPending'
         'keep-backoff-on-exit' = 'BrowseExitClearsBackoff'
+        'keep-results-watching-on-exit' = 'DetachedSearchIdle'
+        'keep-results-on-category-switch' = 'RetainedResultsMatchDone'
         'skip-voice-rollback' = 'VoiceRolledBackOnRejection'
         'omit-listing-timer-cancel' = 'ListingTimeoutCleared'
     }

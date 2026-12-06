@@ -5,9 +5,9 @@ Find lets players choose activities by category, filter and sort listings, apply
 ## Sub-features
 
 - `find-open` opens Find on a solo character with no listing.
-- `find-categories` opens and dismisses the flat activity picker for categories `2`, `114`, `116`, `118` and `120` (with `120` Custom auto-searching directly), sorts dungeons by player level relevance, and reverses order when clicking the picker title (`地下城 ∨` / `∧`).
+- `find-categories` opens and dismisses the flat activity picker for categories `2`, `114`, `116`, `118` and `120` (with `120` Custom auto-searching directly), keeps the primary `搜索` button enabled with empty selection to search all activities, sorts dungeons by player level relevance, and remembers reverse order per category (`地下城 ∨` / `∧`) across reopens.
 - `find-favorites` saves and removes search filters via the star button next to the activity title or per-row star inside the picker, and lists saved searches in the left-rail `★ 收藏` flyout.
-- `find-search` submits an activity search, supports `副本名` / `队长` search mode switching, exposes the `仅看荔枝队` pill with `ShowHintTooltip` next to the result counter, plus Forever-native filters (roles, level, social, class) and clickable header sorting.
+- `find-search` submits an activity search, retains completed search results across tab switches and window close while keeping closed-idle events/timers at zero (switching category resets results), renders full default group titles via `Presentation.GroupTitle`, supports `副本名` / `队长` search mode switching, exposes the `仅看荔枝队` pill with `ShowHintTooltip` next to the result counter, plus Forever-native filters (ESC commits focused numeric fields; `重置` preserves column sort order) and clickable header sorting.
 - `find-apply-roles` exposes `申请职责` + `自动申请` + `自动进组` in the application bar, gates selectable roles via `UnitGetAvailableRoles("player")`, and supports 1-click auto-apply on double-click for Lychee premades.
 - `find-raid-toggle` toggles raid rows between `[T][H][D]` role counts and `N / Max` total member count on click.
 - `find-whisper` opens chat addressed to the leader of a valid result.
