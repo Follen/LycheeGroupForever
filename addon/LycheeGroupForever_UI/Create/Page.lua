@@ -197,13 +197,28 @@ UI.Pages.create = function(host, container, ctx)
     listingMeta:SetPoint("RIGHT", edit, "LEFT", -12, 0)
     listingTitle:SetPoint("RIGHT", edit, "LEFT", -12, 0)
 
-    local applicantsHeading = Label(ctx, summary, UI:T("applicants"), "font18", "text")
-    applicantsHeading:SetPoint("TOPLEFT", 24, -86)
+    local tabs = CreateFrame("Frame", nil, summary)
+    tabs:SetSize(246, 36)
+    tabs:SetPoint("TOPLEFT", 24, -76)
+    C.Panel(tabs, "surfaceContainer", 10)
+    local tabButtons, whispersView = {}, nil
+    for index, tab in ipairs({ "applicants", "whispers" }) do
+        local button = C.Button(tabs, UI:T(tab), 118, function() page:SelectTab(tab) end,
+            { variant = "compact", height = 28, radius = 7 })
+        button:SetPoint("LEFT", 4 + (index - 1) * 120, 0)
+        tabButtons[tab] = button
+    end
+    page.tabButtons = tabButtons
     local applicantsCount = Label(ctx, summary, "", "font14", "muted")
-    applicantsCount:SetPoint("TOPRIGHT", -24, -89)
+    applicantsCount:SetPoint("LEFT", tabs, "RIGHT", 8, 0)
+    applicantsCount:SetPoint("RIGHT", -24, 0)
+    applicantsCount:SetJustifyH("RIGHT")
+    local applicantPane = CreateFrame("Frame", nil, summary)
+    applicantPane:SetPoint("TOPLEFT", 24, -122)
+    applicantPane:SetPoint("BOTTOMRIGHT", -24, 36)
 
-    local roleFilterBar = CreateFrame("Frame", nil, summary)
-    roleFilterBar:SetPoint("TOPLEFT", 24, -118)
+    local roleFilterBar = CreateFrame("Frame", nil, applicantPane)
+    roleFilterBar:SetPoint("TOPLEFT")
     roleFilterBar:SetSize(336, 36)
     C.Panel(roleFilterBar, "surfaceContainer", 10)
     page.roleFilter = "all"
@@ -249,20 +264,20 @@ UI.Pages.create = function(host, container, ctx)
         }
     end
     local applicantsList
-    local applicantHeader = C.TableHeader(summary, applicantDefs, {
+    local applicantHeader = C.TableHeader(applicantPane, applicantDefs, {
         onLayout = function()
             if applicantsList then
                 for _, row in ipairs(applicantsList.rows) do page:LayoutApplicantRow(row) end
             end
         end,
     })
-    applicantHeader:SetPoint("TOPLEFT", 24, -162)
+    applicantHeader:SetPoint("TOPLEFT", 0, -44)
 
-    applicantsList = C.List(summary, 520, 240, 56, function() end)
+    applicantsList = C.List(applicantPane, 520, 240, 56, function() end)
     applicantsList:SetPoint("TOPLEFT", applicantHeader, "BOTTOMLEFT", 0, -4)
     applicantsList:SetGutter(14)
     applicantsList:SetStyle({ alternateRows = true, selectionFill = false, selectionMark = false, radius = 8 })
-    local applicantsEmpty = Label(ctx, summary, UI:T("noApplicants"), "font16", "muted")
+    local applicantsEmpty = Label(ctx, applicantPane, UI:T("noApplicants"), "font16", "muted")
     applicantsEmpty:SetPoint("CENTER", applicantsList, "CENTER", 0, 0)
 
     local function PositionApplicantRoles(row, count)
@@ -502,6 +517,8 @@ UI.Pages.create = function(host, container, ctx)
 
     function page:SyncApplicants()
         local entries = self.group:GetApplicants()
+        ctx:SetText(tabButtons.applicants.label, ("%s (%d)"):format(UI:T("applicants"), #entries))
+        if self.tab == "whispers" then return end
         local keys, byKey = {}, {}
         local filter = self.roleFilter or "all"
         for _, entry in ipairs(entries) do
@@ -515,6 +532,33 @@ UI.Pages.create = function(host, container, ctx)
         applicantsEmpty:SetShown(#keys == 0)
         applicantHeader:SetShown(#keys > 0)
         ctx:SetText(applicantsCount, #entries > 0 and UI:T("applicantCount", #entries) or "")
+    end
+
+    function page:SyncWhispers()
+        local total, _, uninvited = self.group:GetWhisperCount()
+        ctx:SetText(tabButtons.whispers.label, ("%s (%d)"):format(UI:T("whispers"), total))
+        if self.tab == "whispers" and summary:IsShown() then whispersView:Sync(total, uninvited) end
+    end
+
+    function page:SelectTab(tab)
+        if tab == "whispers" then self.group:MarkWhispersRead() end
+        if self.tab == tab then return end
+        self.tab = tab
+        for name, button in pairs(tabButtons) do
+            button:SetActive(tab == name)
+            button:SetPrimary(tab == name)
+        end
+        applicantPane:SetShown(tab == "applicants")
+        if tab == "whispers" then
+            whispersView = whispersView or UI:NewWhispersView(summary, self, ctx)
+            whispersView:Resize(math.max(320, (self.width or 820) - RAIL_WIDTH - RAIL_GAP) - 48, self.height or 500)
+            whispersView.frame:Show()
+            ctx:SetText(applicantsCount, "")
+        elseif whispersView then
+            whispersView:Hide()
+        end
+        self:SyncApplicants()
+        self:SyncWhispers()
     end
 
     function page:SyncRoster()
@@ -563,9 +607,16 @@ UI.Pages.create = function(host, container, ctx)
             UI:SetActivityIcon(listingIcon, act or { categoryID = listing.categoryID })
             ctx:SetText(listingMeta, listing.activityName or UI:T("unknown"))
             ctx:SetText(listingTitle, (listing.comment and listing.comment ~= "") and listing.comment or self.group:T("recruiting"))
-            self:SyncApplicants()
+            if self.tab then
+                self:SyncApplicants()
+                self:SyncWhispers()
+            else
+                self:SelectTab("applicants")
+            end
         else
             local wasHidden = not form:IsShown()
+            self.tab = nil
+            if whispersView then whispersView:Hide() end
             summary:Hide()
             form:Show()
             if wasHidden then ctx.Motion:Alpha(form, 1, 0.14, 0.25) end
@@ -637,9 +688,13 @@ UI.Pages.create = function(host, container, ctx)
         self.group:Subscribe(function(event)
             if event == "listing" then self:SyncListing()
             elseif event == "applicants" then self:SyncApplicants()
+            elseif event == "whispers" then self:SyncWhispers()
             elseif event == "presets" then presets:Refresh()
             elseif event == "permissions" then self:Validate()
             elseif event == "activities" then self:SyncForm() end
+        end, self)
+        E:On("notes:changed", function()
+            if self.tab == "whispers" then self:SyncWhispers() end
         end, self)
         E:On(E.ROSTER_CHANGED, function() self:SyncRoster() end, self)
         Roster:Acquire(self)
@@ -662,6 +717,8 @@ UI.Pages.create = function(host, container, ctx)
         presets:Leave()
         Roster:Release(self)
         self.group:Detach(self)
+        self.tab = nil
+        if whispersView then whispersView:Hide() end
         applicantsList:Clear()
         rosterList:Clear()
         self.applicantByKey, self.rosterByKey = {}, {}
@@ -683,6 +740,7 @@ UI.Pages.create = function(host, container, ctx)
             presets:Reflow(height)
             self:LayoutRail()
         end
+        if self.tab == "whispers" then whispersView:Resize(mainWidth - 48, height) end
         self.layoutWidth, self.layoutHeight = width, height
         if picker then picker:Reflow() end
     end
@@ -695,6 +753,7 @@ UI.Pages.create = function(host, container, ctx)
             self:SyncRoster()
             self:SyncApplicants()
         end
+        if self.tab == "whispers" then self:SyncWhispers() end
     end
 
     function page:GetGuideTarget(key)

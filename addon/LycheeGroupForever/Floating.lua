@@ -683,17 +683,21 @@ function F:LayoutPanel()
             self.headerAction:Show()
         end
         self.heading:SetText(title)
-        self.heading:SetWidth(math.max(60, width - 26 - actionW))
-        self.heading:ClearAllPoints()
-        self.heading:SetPoint("TOPLEFT", panel, "TOPLEFT", inset + 22, -8)
-        self.heading:Show()
         headerHeight = 36
 
         local applicants = group.GetApplicants and group:GetApplicants() or {}
         if #applicants == 0 then
             self.empty:SetText(zh and "等待玩家申请" or "Waiting for applicants")
             self.waitIcon:Show()
-            self.empty:SetWidth(math.ceil(self.empty:GetUnboundedStringWidth()) + 4)
+            local emptyTextW = math.ceil(self.empty:GetUnboundedStringWidth()) + 4
+            local emptyNeed = emptyTextW + T.floatingWaitIconSize + T.floatingWaitIconGap + 32
+            local titleNeed = math.ceil(self.heading:GetUnboundedStringWidth()) + 44 + actionW
+            width = math.min(width, math.max(216, math.min(280, math.max(emptyNeed, titleNeed))))
+            self.heading:SetWidth(math.max(60, width - 26 - actionW))
+            self.heading:ClearAllPoints()
+            self.heading:SetPoint("TOPLEFT", panel, "TOPLEFT", inset + 22, -8)
+            self.heading:Show()
+            self.empty:SetWidth(emptyTextW)
             self.empty:ClearAllPoints()
             self.empty:SetPoint("CENTER", self.emptyCard, "CENTER", (T.floatingWaitIconSize + T.floatingWaitIconGap) * 0.5, 0)
             self.waitIcon:ClearAllPoints()
@@ -704,6 +708,10 @@ function F:LayoutPanel()
             self.emptyCard:Show()
             bodyHeight = T.floatingEmptyCardHeight
         else
+            self.heading:SetWidth(math.max(60, width - 26 - actionW))
+            self.heading:ClearAllPoints()
+            self.heading:SetPoint("TOPLEFT", panel, "TOPLEFT", inset + 22, -8)
+            self.heading:Show()
             local y = 0
             for index, app in ipairs(applicants) do
                 local row = self:AcquireApplicantRow(index)

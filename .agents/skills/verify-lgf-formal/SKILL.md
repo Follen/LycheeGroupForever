@@ -1,11 +1,11 @@
 ---
 name: verify-lgf-formal
-description: "Model-check LycheeGroupForever's load-on-demand lifecycle, native comment lease, player identity, search/listing, P2P apply, results object-pooling, and guide sandbox state machines after changes to those Lua paths. Run TLC, replay counterexamples in Lua, and keep the models synchronized with the addon."
+description: "Model-check LycheeGroupForever's load-on-demand lifecycle, native comment lease, player identity, search/listing, P2P apply, results object-pooling, guide sandbox, and recruit whisper monitor state machines after changes to those Lua paths. Run TLC, replay counterexamples in Lua, and keep the models synchronized with the addon."
 ---
 
 # Verify LycheeGroupForever state machines
 
-The models in `formal/` describe the Forever 16001 addon. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all seven.
+The models in `formal/` describe the Forever 16001 addon. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all eight.
 
 ## Run
 
@@ -15,11 +15,11 @@ Use PowerShell 7, Java 21 on PATH, and [TLA+ Tools v1.7.4](https://github.com/tl
 pwsh -NoProfile -File tools/Verify-Formal.ps1
 ```
 
-The runner checks each baseline with one TLC worker and uses temporary configs to check each mutation against its named invariant. A mutation is caught only when TLC returns its invariant-violation exit code and names the expected rule. Exit 0 requires all six baselines passing and every mutation caught. Exit 1 covers any active baseline finding, a missed mutation, or a verification error. Read each result with `/statechart` to see the explored transitions or the shortest violation path. Reproduce that path with the Lua 5.1 fixtures before treating a model violation as a source bug.
+The runner checks each baseline with one TLC worker and uses temporary configs to check each mutation against its named invariant. A mutation is caught only when TLC returns its invariant-violation exit code and names the expected rule. Exit 0 requires all eight baselines passing and every mutation caught. Exit 1 covers any active baseline finding, a missed mutation, or a verification error. Read each result with `/statechart` to see the explored transitions or the shortest violation path. Reproduce that path with the Lua 5.1 fixtures before treating a model violation as a source bug.
 
 ### Verified status
 
-All **seven** baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 12,528 distinct states, `P2PApplyFsm` 234,048 distinct states, `ResultsPoolFsm` 46,721 distinct states, `GuideSandboxFsm` 93 distinct states) and all **51/51** negative mutation controls trigger their named safety invariant (`exit 0`, `baseline findings=0, unexpected results=0`).
+All **eight** baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 12,528 distinct states, `P2PApplyFsm` 234,048 distinct states, `ResultsPoolFsm` 46,721 distinct states, `GuideSandboxFsm` 93 distinct states, `WhisperMonitorFsm` 57,600 distinct states) and all **59/59** negative mutation controls trigger their named safety invariant (`exit 0`, `baseline findings=0, unexpected results=0`).
 
 The initial `GuideSandboxFsm` check against `addon/LycheeGroupForever_Guide/Guide.lua` surfaced a real reentrancy bug in `Guide:Start()` (`Guide.lua:291`): `Start()` only checked `if not self.active then return end`, so a second `Start()` call while `self.sandbox` was already active overwrote `self.returnPage` and `self.savedWindowW/H` and replaced `self.sandbox`. Fixed by guarding `if not self.active or self.sandbox or self.index then return end`, verified with a Lua 5.1 regression test in `tests/test_guide_sandbox.lua`, and guarded by the `skip-start-reentry-guard` mutation.
 
@@ -88,10 +88,22 @@ The initial check against `79a03e0` surfaced a real bug where `Search.lua:EndBro
 - `ClosedHostTerminatesSandbox` checks that hiding `Host.frame` (`OnHide` hook) terminates the active sandbox synchronously so the next normal `/lg` open starts on live providers.
 - The bound is one guide controller, one host window, three pages (`find`, `create`, `notes`), six ordered guide steps (`1..6`), combat toggle, and a single timer-armed flag. Visual spotlight geometry, tooltip avoidance, and animation timing are outside the model and verified by `tests/test_guide_sandbox.lua` and `tests/live/probe_e2e_features.lua`.
 
+### WhisperMonitorFsm
+
+- `addon/LycheeGroupForever_Group/Domain/WhisperInbox.lua` functions `NewState`, `SetListingState`, `ReceiveIncoming`, `RecordOutgoing`, `MarkRead`, `MarkAllRead`, `MarkInvited`, `SyncRoster`, `RemoveSender`, `Clear`, `GetEntries`, and `GetCounts`; `addon/LycheeGroupForever_Group/WhisperMonitor.lua` functions `IsActive`, `SyncListing`, `OnWhisperIncoming`, `OnWhisperOutgoing`, `OnRosterChanged`, `InviteSender`, `ReplySender`, `DismissSender`, and `Clear`; `addon/LycheeGroupForever_Group/Game.lua` `RefreshSubscriptions` and `CheckListingAuthority`; `addon/LycheeGroupForever_UI/Create/Whispers.lua` inline reply attachment (`OpenReply`, `CloseReply`, `Send`).
+- `WhisperEventsRequireActiveManagedListing` checks that `CHAT_MSG_WHISPER` and `CHAT_MSG_WHISPER_INFORM` are subscribed if and only if the listing is active and manageable (`listingActive /\ canManage`). Control: `keep-whisper-events-when-inactive`.
+- `AuthorityWatchedWhenUnmanagedActive` checks that an active listing without leader authority still watches `PARTY_LEADER_CHANGED` / `GROUP_ROSTER_UPDATE` so gaining leader mid-listing wakes the monitor. Control: `omit-authority-watch`.
+- `InactiveListingClearsInbox` checks that delisting or losing leader authority empties `byKey`/`order`, resets `unreadCount` to `0`, and closes `replyKey`. Control: `keep-inbox-on-delist`.
+- `UnreadCountExact` checks that incremental `unreadCount` always equals the exact count of `"unread"` conversations across arrivals, replies, reads, invites, roster joins, dismissals, and FIFO evictions. Control: `skip-unread-decrement-on-evict`.
+- `OrderAndCapsValid` checks `Len(order) <= MaxSenders`, per-sender message count `<= MaxMessages`, exact bijection between `order` and active `byKey` entries with no duplicates, and `replyKey` validity. Control: `skip-sender-cap`.
+- `JoinedAndInvitedMonotonic` checks that once a sender reaches `"invited"` or `"joined"`, subsequent incoming whispers never regress their status back to `"unread"`. Control: `reunread-invited-on-incoming`.
+- `ExcludedSendersNeverCaptured` checks that outgoing whispers to unrelated targets never create new inbox entries and existing P2P applicants never duplicate into the whisper inbox. Controls: `create-thread-on-outgoing` and `accept-applicant-whisper`.
+- The bound is three senders (`S1..S3`), `MaxSenders = 2`, `MaxMessages = 2`, chat lockdown toggle, roster/applicant membership toggles, and inline reply open/send/close. Text parsing heuristics, UTF-8 byte truncation, and tooltip layout are outside the model and verified by `tests/test_whisper_inbox.lua` and `tests/test_ui_state_ux.lua`.
+
 ## Update the verification
 
-1. Compare changes to the covered functions against the sync commit (last synchronized at `f49ac21` on the UI state retention & `Search:SuspendBrowse` wave). Confirm each modeled phase and transition against the real callback or return path. For an intentional behavior change, update the model and the expected negative controls together with the contract.
-2. For a broken rule, follow the `/statechart` path and replay it with the same initial inputs. Use `tests/test_core_registry.lua` for loader and binding behavior, `tests/test_native_lease.lua` for frame behavior, `tests/test_identity.lua` and `tests/test_notes_domain.lua` for names, `tests/test_group_domain.lua` for search and listings, `tests/test_perf_invariants.lua` for results pooling and hot-path allocation bounds, and `tests/test_guide_sandbox.lua` for guide sandbox isolation and reentrancy. For a changed invariant, make a temporary Lua edit that breaks the promised behavior and replay the path. Revert the edit and rerun the formal runner and `pwsh -NoProfile -File tools/Check-Repo.ps1`.
+1. Compare changes to the covered functions against the sync commit (last synchronized at `e0ed12d` + working tree Recruit Whispers wave; update to the release commit hash once committed). Confirm each modeled phase and transition against the real callback or return path. For an intentional behavior change, update the model and the expected negative controls together with the contract.
+2. For a broken rule, follow the `/statechart` path and replay it with the same initial inputs. Use `tests/test_core_registry.lua` for loader and binding behavior, `tests/test_native_lease.lua` for frame behavior, `tests/test_identity.lua` and `tests/test_notes_domain.lua` for names, `tests/test_group_domain.lua` for search and listings, `tests/test_whisper_inbox.lua` for recruit whisper inbox lifecycle and event gating, `tests/test_perf_invariants.lua` for results pooling and hot-path allocation bounds, and `tests/test_guide_sandbox.lua` for guide sandbox isolation and reentrancy. For a changed invariant, make a temporary Lua edit that breaks the promised behavior and replay the path. Revert the edit and rerun the formal runner and `pwsh -NoProfile -File tools/Check-Repo.ps1`.
 3. Move the sync commit forward only after confirming agreement with source and recording any real counterexample. Use `/maintain-formal-verification-skill` after source changes that were made without rechecking the models.
 
 The verification covers safety at the modeled action boundaries. External engine failures, taint, API or FrameXML contract validation, arbitrary name strings, Notes GUIDs and import/export, indefinite callback progress, timer durations, late native events after the drain deadline, and live performance are outside the model. The Lua fixture replays and the repository checks provide separate evidence.

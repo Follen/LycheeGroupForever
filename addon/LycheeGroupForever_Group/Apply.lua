@@ -113,6 +113,18 @@ function App:GetApplicantCount()
     return #state.applicantOrder
 end
 
+function App:HasApplicant(key)
+    return state.applicants[C.CleanValue(key)] ~= nil
+end
+
+function App:GetPendingApplicantCount()
+    local count = 0
+    for _, entry in pairs(state.applicants) do
+        if entry.status == "pending" then count = count + 1 end
+    end
+    return count
+end
+
 function App:ApplyToResult(id, guid, leader, roles, note)
     local ok, err, row, target = G.Whisper:ValidateTarget(id, guid, leader)
     if not ok then return false, err end
@@ -262,10 +274,10 @@ end
 
 function App:OnRosterChanged()
     if not state.listingActive then return end
-    if not G.Listing:CanManage() then
+    if state.canManage ~= G.Listing:CanManage() then
         self:SyncListing()
-        return
     end
+    if not state.canManage then return end
     local members = G.Roster:Get()
     local keys = {}
     for _, member in ipairs(members) do

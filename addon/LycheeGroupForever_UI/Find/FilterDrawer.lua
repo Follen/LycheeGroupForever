@@ -149,15 +149,55 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
     local classChecks, checkedClasses = {}, nil
     local classNames = _G.LOCALIZED_CLASS_NAMES_MALE or {}
     for index, class in ipairs(classes) do
-        local check = C.Check(body, classNames[class] or class, function(value)
+        local classLabel = classNames[class] or class
+        local button = CreateFrame("Button", nil, body)
+        button:SetSize(42, 42)
+        button:RegisterForClicks("LeftButtonUp")
+        local r, g, b = 0.85, 0.25, 0.3
+        if UI.ClassColor then
+            local cr, cg, cb = UI:ClassColor(class)
+            if cr then r, g, b = cr, cg, cb end
+        end
+        local ring = C.Icon(button, 1)
+        ring:SetTexture(UI.GetMemberBorderPath and UI:GetMemberBorderPath(ctx, false) or ((ctx.Theme.media or "") .. "icon-mask.tga"))
+        ring:SetDrawLayer("ARTWORK", -1)
+        ring:SetVertexColor(r, g, b, 1)
+        local icon = C.GameIcon(button, 34)
+        icon:SetPoint("CENTER")
+        ring:SetPoint("TOPLEFT", icon, "TOPLEFT", -2, 2)
+        ring:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 2, -2)
+        if UI.SetClassIcon then UI:SetClassIcon(icon, class) end
+        button.classKey, button.classIcon, button.classRing = class, icon, ring
+        local function Paint()
+            local active = button.checked == true
+            if icon.SetDesaturated then icon:SetDesaturated(not active) end
+            if icon.SetAlpha then icon:SetAlpha(active and 1 or (button.hovered and 0.78 or 0.45)) end
+            if ring and ring.SetShown then ring:SetShown(active) end
+        end
+        function button:SetValue(value)
+            self.checked = value == true
+            Paint()
+        end
+        button:SetScript("OnClick", function()
             local selected = {}
             for chosen in pairs(checkedClasses or {}) do selected[chosen] = true end
-            selected[class] = value and true or nil
+            selected[class] = not button.checked and true or nil
             apply({ includedClasses = selected })
         end)
-        check:SetHeight(40)
-        classChecks[index] = check
+        button:SetScript("OnEnter", function()
+            button.hovered = true
+            Paint()
+            host:ShowHintTooltip(button, classLabel, "", { allowModal = true })
+        end)
+        button:SetScript("OnLeave", function()
+            button.hovered = nil
+            Paint()
+            host:HideTooltip(true)
+        end)
+        Paint()
+        classChecks[index] = button
     end
+    drawer.classButtons = classChecks
 
     local status = C.Text(frame, "", "font14", "muted")
     status:SetPoint("BOTTOMLEFT", 20, 32)
@@ -240,14 +280,14 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
 
         y = Section(sections[1], 0, y, wide and 2 or 1, span)
         Put(labels.includedClasses, 0, y)
-        local classColumns = span >= 420 and 3 or span >= 256 and 2 or 1
-        local classWidth = (span - (classColumns - 1) * 12) / classColumns
-        for index, check in ipairs(classChecks) do
+        local iconSize, iconGap = 42, 8
+        local classColumns = span >= 442 and 9 or span >= 242 and 5 or math.max(1, math.floor((span + iconGap) / (iconSize + iconGap)))
+        for index, button in ipairs(classChecks) do
             local column = (index - 1) % classColumns
             local line = math.floor((index - 1) / classColumns)
-            Put(check, column * (classWidth + 12), y + 26 + line * 42, classWidth)
+            Put(button, column * (iconSize + iconGap), y + 26 + line * (iconSize + iconGap))
         end
-        y = y + 34 + math.ceil(#classChecks / classColumns) * 42
+        y = y + 34 + math.ceil(#classChecks / classColumns) * (iconSize + iconGap)
         if wide then
             local leftY = Section(sections[2], 0, y, 1, half)
             local rightY = Section(sections[3], half + 12, y, 1, half)

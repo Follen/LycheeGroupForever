@@ -9,7 +9,7 @@ G.CHANGED = "GROUP_CHANGED"
 G.Roster = A.Platform.Roster
 
 function G:Notify(kind, ...)
-    if (kind == "listing" or kind == "applications" or kind == "applicants") and A.Floating and A.Floating.initialized then
+    if (kind == "listing" or kind == "applications" or kind == "applicants" or kind == "whispers") and A.Floating and A.Floating.initialized then
         A.Floating:Update()
     end
     E:Emit(self.CHANGED, kind, ...)
@@ -151,6 +151,16 @@ function G:GetApplicants() return self.Apply:GetApplicants() end
 function G:GetApplicantCount() return self.Apply:GetApplicantCount() end
 function G:InviteApplicant(key) return self.Apply:InviteApplicant(key) end
 function G:DeclineApplicant(key) return self.Apply:DeclineApplicant(key) end
+function G:GetWhispers(filterMode)
+    EnsureNotes()
+    return self.WhisperMonitor:GetEntries(filterMode)
+end
+function G:GetWhisperCount() return self.WhisperMonitor:GetCounts() end
+function G:MarkWhispersRead(key) return self.WhisperMonitor:MarkRead(key) end
+function G:InviteWhisper(key) return self.WhisperMonitor:InviteSender(key) end
+function G:ReplyWhisper(key, text) return self.WhisperMonitor:ReplySender(key, text) end
+function G:DismissWhisper(key) return self.WhisperMonitor:DismissSender(key) end
+function G:ClearWhispers() return self.WhisperMonitor:Clear() end
 function G:GetListing() return self.Listing:GetListing() end
 function G:CanManageListing() return self.Listing:CanManage() end
 function G:Publish(data) return self.Listing:Publish(data) end
@@ -174,6 +184,7 @@ function G:Initialize()
     self.Game:Initialize()
     self.Apply:Initialize()
     self.playerDecorators = registry:GetPlayerDecorators()
+    self.WhisperMonitor:Initialize()
     E:On(E.CONTRIBUTION_REGISTERED, function(kind)
         if kind == "playerDecorator" then
             self.playerDecorators = registry:GetPlayerDecorators()

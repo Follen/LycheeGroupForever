@@ -4,6 +4,21 @@ local UI = A.UI
 UI.Pages = UI.Pages or {}
 
 local strings = {
+    whispers = { "Whispers", "密语消息", "密語消息" },
+    whisperUninvited = { "Uninvited", "未邀请", "未邀請" },
+    whisperClear = { "Clear list", "清空列表", "清空列表" },
+    whispersEmpty = { "No whispers yet", "暂无密语消息", "暫無密語消息" },
+    whispersAllInvited = { "Everyone has been invited", "所有人均已邀请", "所有人均已邀請" },
+    whisperReply = { "Reply", "回复", "回覆" },
+    whisperCollapse = { "Close", "收起", "收起" },
+    whisperReplyHint = { "Press Enter to whisper %s…", "回车直接密语 %s…", "按 Enter 密語 %s…" },
+    whisperSend = { "Send", "发送", "傳送" },
+    whisperInvited = { "Invited", "已邀请", "已邀請" },
+    whisperJoined = { "Joined", "已入队", "已入隊" },
+    whisperMessages = { "%d messages", "%d 条消息", "%d 條消息" },
+    whisperYou = { "You", "我", "我" },
+    whisperPositive = { "★ Recommended", "★ 推荐", "★ 推薦" },
+    whisperCaution = { "Avoid", "避雷", "避雷" },
     find = { "Find a Group", "寻求组队" },
     create = { "Create a Group", "创建组队" },
     notes = { "Player Notes", "荔枝笔记" },
@@ -105,7 +120,7 @@ function UI:T(key, ...)
     local entry = strings[key]
     if not entry then return A:T(key, ...) end
     local locale = A:GetLocale()
-    local value = entry[(locale == "zhCN" or locale == "zhTW") and 2 or 1]
+    local value = locale == "zhTW" and (entry[3] or entry[2]) or entry[locale == "zhCN" and 2 or 1]
     if select("#", ...) > 0 then return value:format(...) end
     return value
 end

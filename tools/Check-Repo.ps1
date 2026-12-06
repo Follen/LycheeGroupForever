@@ -15,7 +15,7 @@ function Add-Failure([string]$msg) {
 $allowedRootMd = @("AGENTS.md")
 Get-ChildItem -Path $repoRoot -Recurse -File -Filter "*.md" -ErrorAction SilentlyContinue | ForEach-Object {
     $rel = $_.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
-    if ($rel -like ".git/*" -or $rel -like "analyze/*" -or $rel -like "dist/*" -or $rel -like ".agents/*") { return }
+    if ($rel -like ".git/*" -or $rel -like "analyze/*" -or $rel -like "dist/*" -or $rel -like ".agents/*" -or $rel -like ".tmp/*") { return }
     if ($allowedRootMd -notcontains $rel) {
         Add-Failure "Disallowed markdown file: $rel"
     }

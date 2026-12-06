@@ -2,3 +2,4 @@
 /dist/
 /.audit/
 /.audit/verify-lgf-live-*.json
+/.tmp/

@@ -452,6 +452,14 @@ function Sandbox:GetApplicants()
     return self.listing and self.demoApplicants or {}
 end
 
+function Sandbox:GetWhispers() return {} end
+function Sandbox:GetWhisperCount() return 0, 0, 0 end
+function Sandbox:MarkWhispersRead() return false end
+function Sandbox:InviteWhisper() return false end
+function Sandbox:ReplyWhisper() return false end
+function Sandbox:DismissWhisper() return false end
+function Sandbox:ClearWhispers() return false end
+
 function Sandbox:InviteApplicant(key)
     for _, app in ipairs(self.demoApplicants) do
         if app.key == key then app.status = "invited" end

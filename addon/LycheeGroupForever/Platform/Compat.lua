@@ -56,6 +56,24 @@ function C.RegisterAddonPrefix(prefix)
     return ok and (result == true or result == 0 or result == 1)
 end
 
+function C.SendWhisper(target, message)
+    if C.InChatLockdown() then return false, A:T("chatLocked") end
+    target, message = C.CleanValue(target), C.CleanValue(message)
+    local send = C_ChatInfo and C_ChatInfo.SendChatMessage
+    if type(target) == "string" and target ~= "" and type(message) == "string" and message ~= ""
+        and type(send) == "function" and pcall(send, message, "WHISPER", nil, target) then return true end
+    return false, A:T("whisperUnavailable")
+end
+
+function C.GetPlayerClassByGUID(guid)
+    guid = C.CleanValue(guid)
+    local lookup = _G.GetPlayerInfoByGUID
+    if type(guid) ~= "string" or guid == "" or type(lookup) ~= "function" then return end
+    local ok, _, class = pcall(lookup, guid)
+    class = C.CleanValue(class)
+    if ok and type(class) == "string" and class ~= "" then return class end
+end
+
 function C.SendAddonWhisper(prefix, message, target)
     prefix, message, target = C.CleanValue(prefix), C.CleanValue(message), C.CleanValue(target)
     if type(prefix) ~= "string" or prefix == "" or type(message) ~= "string" or message == ""

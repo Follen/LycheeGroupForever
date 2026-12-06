@@ -137,4 +137,12 @@ return function(eq, fixture)
     page:UpdateResults(nil, true)
     eq(row.cells.title.color, friendColor, "same friend color on a default title")
     eq(friendColor ~= table.concat(theme.muted, ","), true, "friend color overrides default title color")
+
+    function group:GetFilters() return { selectedActivities = {}, selectedGroups = {} } end
+    result.activities = { { id = 11, name = "血色大教堂" }, { id = 12, name = "血色军械库" } }
+    page:UpdateResults(nil, true)
+    eq(row.actPairs[1].label.text, "血色大教堂", "unfiltered multi-activity shows primary only")
+    eq(row.actPairs[2].label:IsShown(), false, "second activity pair stays hidden")
+    eq(row.activityMore.text, "+1", "remaining activities collapse into +N")
+    eq(row.activityMore:IsShown(), true, "more indicator shown for multi-activity row")
 end

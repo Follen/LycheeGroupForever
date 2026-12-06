@@ -4,13 +4,16 @@ local function Empty() return {} end
 local widget = {
     SetAllPoints = Noop, SetPoint = Noop, ClearAllPoints = Noop, SetSize = Noop, SetHeight = Noop, SetWidth = Noop,
     SetFrameStrata = Noop, SetFrameLevel = Noop, EnableMouse = Noop, RegisterForClicks = Noop,
-    SetWordWrap = Noop, SetMaxLines = Noop, SetTexture = Noop, SetRotation = Noop, SetVertexColor = Noop,
+    SetWordWrap = Noop, SetMaxLines = Noop, SetTexture = Noop, SetRotation = Noop, SetVertexColor = Noop, SetJustifyH = Noop, SetColorTexture = Noop,
     SetGutter = Noop, SetStyle = Noop, SetRowInitializer = Noop, SetViewport = Noop, SetPixelOffset = Noop,
     SetActive = Noop, SetPrimary = Noop, SetRadius = Noop, SetSurfaceColors = Noop, SetAlpha = Noop,
+    SetParent = function(self, parent) self.parent = parent end,
+    GetParent = function(self) return self.parent end,
     GetFrameLevel = function() return 1 end, GetWidth = function() return 800 end,
     GetHeight = function() return 600 end, GetTop = Noop, IsMouseOver = Noop,
 }
 widget.__index = widget
+function widget:CreateTexture() return setmetatable({ scripts = {}, shown = true }, widget) end
 function widget:SetScript(name, action) self.scripts[name] = action end
 function widget:HookScript(name, action)
     local old = self.scripts[name]
@@ -150,6 +153,162 @@ local function TestDraft(eq, UI, host, ctx, group)
     group.GetListing = Noop
 end
 
+local function TestWhispers(eq, env, group, host, ctx)
+    local A, UI = env.LycheeGroupForever, env.LycheeGroupForever.UI
+    setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Locale.lua")), env)()
+    setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Create/Whispers.lua")), env)()
+    setfenv(assert(loadfile("addon/LycheeGroupForever_Group/Domain/WhisperInbox.lua")), env)("", group)
+    local W = group.WhisperInbox
+    local state = W.NewState()
+    W.SetListingState(state, true, true)
+    local notify, input, list, replied, tooltip
+    local buttons = {}
+    function group:Subscribe(callback) notify = callback end
+    function group:GetWhispers(mode) return W.GetEntries(state, mode) end
+    function group:GetWhisperCount() return W.GetCounts(state) end
+    function group:MarkWhispersRead(key)
+        local changed
+        if key then changed = W.MarkRead(state, key) else changed = W.MarkAllRead(state) end
+        if changed then notify("whispers") end
+        return changed
+    end
+    function group:ReplyWhisper(key, text) replied = { key, text }; return true end
+    function group:InviteWhisper(key) W.MarkInvited(state, key); notify("whispers"); return true end
+    function group:DismissWhisper(key) W.RemoveSender(state, key); notify("whispers") end
+    function group:ClearWhispers() W.Clear(state); notify("whispers") end
+    function group:GetListing() return { activityID = 805, categoryID = 2, comment = "Live" } end
+    local function Receive(key, text)
+        W.ReceiveIncoming(state, { key = key, name = key, whisperTarget = key, text = text }, 10)
+        if notify then notify("whispers") end
+    end
+    env.GetTime = function() return 20 end
+    env.wipe = function(t) for k in pairs(t) do t[k] = nil end end
+    A.Presentation = { FormatAge = tostring }
+    ctx.Theme.primary = { 1, 0, 0, 1 }
+    ctx.Theme.media = ""
+    UI.ClassColor = function() return 1, 1, 1 end
+    UI.SetMemberIcon = Noop
+    UI.ShowHintTooltip = function(_, _, _, body) tooltip = body end
+    ctx.SetText = function(_, region, text) region.text = text end
+    function ctx.C.Button(parent, label, width, callback)
+        local b = Button(parent, label, width, callback)
+        b.label.text = label
+        buttons[#buttons + 1] = b
+        return b
+    end
+    local function Click(label)
+        for _, b in ipairs(buttons) do
+            if b.label.text == label then return b.scripts.OnClick(b) end
+        end
+        error("Button missing: " .. label)
+    end
+    function ctx.C.Edit()
+        local shell = Widget()
+        input = Widget()
+        input.HasFocus = function(self) return self.focused == true end
+        input.SetFocus = function(self) self.focused = true end
+        input.ClearFocus = function(self) self.focused = false end
+        input.SetText = function(self, text) self.text = text end
+        input.GetText = function(self) return self.text end
+        input.SetMaxBytes = Noop
+        shell.box, shell.SetPlaceholder = input, Noop
+        return shell
+    end
+    function ctx.C.IconButton(parent, _, _, callback)
+        local b = Button(parent, "", 30, callback)
+        b.icon = Widget()
+        return b
+    end
+    local geometry = 0
+    function ctx.C.List(_, _, _, height, selectRow, hover)
+        if height ~= 100 then return Widget() end
+        list = Widget()
+        list.row = Widget()
+        list.row.title, list.row.meta = Widget(), Widget()
+        list.row.CreateTexture = function() local t = Widget(); t.SetColorTexture = Noop; return t end
+        list.rows = { list.row }
+        list.selectRow, list.hover = selectRow, hover
+        list.SetRowHeight = Noop
+        list.SetRowHeightResolver = function(self, resolve) self.resolveHeight = resolve end
+        list.RefreshGeometry = function(self)
+            if self.resolveHeight and self.row.key then self.rowHeight = self.resolveHeight(self.row.key) end
+        end
+        list.SetRowInitializer = function(self, init)
+            init(self.row)
+            self.row.name.SetTextColor = Noop
+        end
+        list.SetItems = function(self, keys, render)
+            self.items, self.row.key = keys, keys[1]
+            if keys[1] then render(self.row, keys[1]) end
+            if self.resolveHeight and keys[1] then self.rowHeight = self.resolveHeight(keys[1]) end
+        end
+        list.SetWidth = function() geometry = geometry + 1 end
+        list.SetViewport = list.SetWidth
+        return list
+    end
+    ctx.C.TableHeader = function() local h = Widget(); h.Layout = Noop; return h end
+    UI.NewPresetsDrawer = function()
+        return { frame = Widget(), Enter = Noop, Leave = Noop, SetEnabled = Noop, Reflow = Noop, GetHeight = function() return 180 end }
+    end
+    Receive("Mae", "39奶")
+    local page = UI.Pages.create(host, Widget(), ctx)
+    page:Enter()
+    page:Reflow(820, 500)
+    eq(list, nil, "whisper rows created on first use")
+    Click("Whispers (1)")
+    eq(state.unreadCount, 0)
+    eq(list.row.level.text, "Lv.39")
+    eq(list.rowHeight, 92, "collapsed whisper card height")
+    list.row.reply.scripts.OnClick()
+    eq(list.rowHeight, 144, "expanded whisper card height")
+    input:SetText("come along")
+    Receive("Ana", "hi")
+    eq(list.row.name.text, "Ana", "incoming rebinds the visible row")
+    eq(list.row.unread:IsShown(), true)
+    eq(input.focused, true)
+    eq(input:GetText(), "come along")
+    input.scripts.OnEnterPressed(input)
+    eq(replied[1], "Mae")
+    eq(replied[2], "come along")
+    eq(input:GetText(), "")
+    eq(input.focused, false, "reply box closes after send")
+    eq(list.rowHeight, 92, "card collapses back after send")
+    list.selectRow("Ana")
+    eq(state.unreadCount, 0)
+    for i = 1, 7 do Receive("Ana", "line " .. i) end
+    list.hover(list.row, "Ana")
+    eq(tooltip:find("line 1", 1, true), nil)
+    eq(tooltip:find("line 2", 1, true) ~= nil, true)
+    eq(tooltip:find("line 7", 1, true) ~= nil, true)
+    local before = geometry
+    page:Reflow(820, 500)
+    eq(geometry, before, "repeated layout leaves the whisper viewport alone")
+    list.row.invite.scripts.OnClick()
+    eq(list.row.status.text, "Invited")
+    Click("Uninvited (1)")
+    eq(list.row.name.text, "Mae")
+    list.row.dismiss.scripts.OnClick()
+    eq(input.focused, false)
+    Click("All (1)")
+    list.row.reply.scripts.OnClick()
+    input:SetText("another reply")
+    Click("Send")
+    eq(replied[1], "Ana")
+    eq(replied[2], "another reply")
+    Click("Applicants (0)")
+    eq(input.focused, false)
+    Click("Whispers (1)")
+    Click("Clear list")
+    eq(#list.items, 0)
+    Receive("Cal", "1")
+    list.row.reply.scripts.OnClick()
+    page:Leave()
+    eq(input.focused, false)
+    eq(#list.items, 0)
+    A.locale = "zhTW"
+    eq(UI:T("whispers"), "密語消息")
+end
+
 return function(eq, fixture)
     local env, load = fixture()
     local A = load("Locale", "Core/Events", "Platform/Compat")
@@ -166,6 +325,7 @@ return function(eq, fixture)
         GetActivities = function(_, id) return id == 2 and { first, second } or {} end,
         GetActivity = function(_, id) if id == 805 then return first end end,
         GetCategory = Noop, GetListing = Noop, GetApplicants = Empty, ConsumeListingResult = Noop, IsListingPending = Noop,
+        GetWhisperCount = function() return 0, 0, 0 end,
         CanManageListing = function() return true end, Attach = Noop, Detach = Noop, Subscribe = Noop,
     }
     A.ActivityLabels = { Category = tostring }
@@ -193,4 +353,5 @@ return function(eq, fixture)
     host.overlays = A.UI.OverlayHost:New(host.frame, ctx)
     TestPicker(eq, A.UI, host, ctx)
     TestDraft(eq, A.UI, host, ctx, group)
+    TestWhispers(eq, env, group, host, ctx)
 end

@@ -81,6 +81,16 @@ $mutations = [ordered]@{
         'ignore-combat-stop' = 'CombatTerminatesGuide'
         'skip-host-onhide-stop' = 'ClosedHostTerminatesSandbox'
     }
+    WhisperMonitorFsm = [ordered]@{
+        'keep-whisper-events-when-inactive' = 'WhisperEventsRequireActiveManagedListing'
+        'omit-authority-watch' = 'AuthorityWatchedWhenUnmanagedActive'
+        'keep-inbox-on-delist' = 'InactiveListingClearsInbox'
+        'skip-unread-decrement-on-evict' = 'UnreadCountExact'
+        'skip-sender-cap' = 'OrderAndCapsValid'
+        'reunread-invited-on-incoming' = 'JoinedAndInvitedMonotonic'
+        'create-thread-on-outgoing' = 'ExcludedSendersNeverCaptured'
+        'accept-applicant-whisper' = 'ExcludedSendersNeverCaptured'
+    }
 }
 $knownFindings = [ordered]@{
     SearchListingFsm = @('BrowseExitClearsBackoff')

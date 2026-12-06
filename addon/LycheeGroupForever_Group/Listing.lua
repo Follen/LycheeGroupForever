@@ -77,17 +77,25 @@ function L:GetListing()
     return F.Copy(snapshot)
 end
 
+function L:IsActive()
+    return snapshot ~= nil
+end
+
 function L:GetFloatingSummary()
     if not snapshot then return end
     local count = C.CleanValue(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), 0)
-    local applicants = G.Apply and G.Apply:GetApplicantCount() or 0
-    local zh = A:GetLocale() ~= "enUS"
-    local pill = applicants > 0 and (zh and ("%d人申请"):format(applicants) or ("%d applicants"):format(applicants)) or G:T("recruiting")
+    local applicants = G.Apply and G.Apply:GetPendingApplicantCount() or 0
+    local unread = G.WhisperMonitor and select(2, G.WhisperMonitor:GetCounts()) or 0
+    local total = applicants + unread
+    local pill = G:T("recruiting")
+    if applicants > 0 and unread > 0 then pill = A:T("listingApplicantsAndWhispers", applicants, unread)
+    elseif unread > 0 then pill = A:T(unread == 1 and "listingOneWhisper" or "listingWhispers", unread)
+    elseif applicants > 0 then pill = A:T(applicants == 1 and "listingOneApplicant" or "listingApplicants", applicants) end
     return {
-        active = true, recruiting = true, count = applicants, attention = applicants > 0, waiting = applicants == 0,
+        active = true, recruiting = true, count = total, attention = total > 0, waiting = total == 0,
         page = "create", pillText = pill,
         title = snapshot.activityName or G:T("recruiting"),
-        detail = applicants > 0 and A:T("applicantCount", applicants) or (count > 0 and A:T("rosterCount", count) or A:T("group")),
+        detail = total > 0 and pill or (count > 0 and A:T("rosterCount", count) or A:T("group")),
     }
 end
 
@@ -170,6 +178,7 @@ local function Finish(request, status)
     if request.timer then request.timer:Cancel() end
     L:Restore()
     if G.Apply then G.Apply:SyncListing() end
+    if G.WhisperMonitor then G.WhisperMonitor:SyncListing() end
     local errorKey = request.roleError and "rolesFailed" or nil
     if status == "failed" or (request.kind == "remove" and snapshot) or (request.kind ~= "remove" and not snapshot) then
         errorKey = failures[request.kind]
@@ -255,6 +264,7 @@ function L:OnEntryUpdate(created)
     if not pending then
         self:Restore()
         if G.Apply then G.Apply:SyncListing() end
+        if G.WhisperMonitor then G.WhisperMonitor:SyncListing() end
         G.Game:RefreshSubscriptions()
         G:Notify("listing")
         return

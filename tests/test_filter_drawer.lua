@@ -4,7 +4,7 @@ local function Zero() return 0 end
 return function(eq, fixture)
     local env, load = fixture()
     local A = load("Locale", "Platform/Compat", "Platform/WorldData")
-    local width, checks, hint, hovered = 560, {}, nil, false
+    local width, checks, classButtons, hint, hovered = 560, {}, {}, nil, false
     local buttons, inputs, changes, focused = {}, {}, {}, nil
     local methods = setmetatable({
         GetWidth = function() return width end,
@@ -13,6 +13,9 @@ return function(eq, fixture)
         IsShown = function(self) return self.shown end,
         Show = function(self) self.shown = true end,
         Hide = function(self) self.shown = false end,
+        SetShown = function(self, value) self.shown = value == true end,
+        SetDesaturated = function(self, value) self.desaturated = value == true end,
+        SetAlpha = function(self, value) self.alpha = value end,
         SetPoint = function(self, point, parent, relative, x, y) self.x, self.y = x, y end,
         SetScript = function(self, name, callback) self.scripts[name] = callback end,
         HookScript = function(self, name, callback)
@@ -64,7 +67,11 @@ return function(eq, fixture)
         box:SetScript("OnTextChanged", function() if onChange then onChange(box:GetText()) end end)
         return field
     end
-    env.CreateFrame = Widget
+    env.CreateFrame = function()
+        local w = Widget()
+        classButtons[#classButtons + 1] = w
+        return w
+    end
     local overlays = {}
     function overlays:Register(_, frame, opts) self.frame, self.opts = frame, opts end
     function overlays:Show() self.frame:Show(); self.opts.reflow() end
@@ -80,18 +87,40 @@ return function(eq, fixture)
         end,
         HideTooltip = function(_, immediate) if immediate then hint = nil end end,
     }
-    A.UI = { T = function(_, key) return A:T(key) end, PageText = function(_, key) return key end, SetRoleIcon = Noop }
+    A.UI = {
+        T = function(_, key) return A:T(key) end,
+        PageText = function(_, key) return key end,
+        SetRoleIcon = Noop,
+        ClassColor = function() return 0.78, 0.61, 0.43 end,
+        SetClassIcon = function(_, icon, class) icon.classTexture = class end,
+    }
     setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Find/FilterDrawer.lua")), env)()
     local ctx = { C = components, Theme = {}, Motion = Widget(), SetText = Noop, CloseMenu = Noop }
     local drawer = A.UI:NewFilterDrawer(host, ctx, function(update) changes[#changes + 1] = update end)
+    local byClass = {}
+    for _, w in ipairs(classButtons) do
+        if w.classKey then byClass[w.classKey] = w end
+    end
     local minLevel, done, reset = inputs[A:T("minLevel")], buttons.done, buttons[A:T("reset")]
     drawer:Open(2, {}, 0)
     eq(drawer:IsOpen(), true, "filter drawer opened")
-    eq(checks.PALADIN.y == checks.WARRIOR.y, true, "two classes share the narrow first row")
-    eq(checks.HUNTER.y < checks.WARRIOR.y, true, "third class wraps in a 382-pixel grid")
+    eq(byClass.WARRIOR.classIcon.desaturated, true, "unselected class icon is gray")
+    eq(byClass.WARRIOR.classRing:IsShown(), false, "unselected class ring is hidden")
+    eq(byClass.PRIEST.y == byClass.WARRIOR.y, true, "five classes share the narrow first row")
+    eq(byClass.SHAMAN.y < byClass.WARRIOR.y, true, "sixth class wraps in a 382-pixel grid")
     width = 800
     drawer:Reflow()
-    eq(checks.HUNTER.y == checks.WARRIOR.y, true, "third class fits in a 462-pixel grid")
+    eq(byClass.DRUID.y == byClass.WARRIOR.y, true, "all nine class icons fit in one wide row")
+    byClass.MAGE.scripts.OnClick(byClass.MAGE)
+    eq(changes[#changes] and changes[#changes].includedClasses and changes[#changes].includedClasses.MAGE, true, "clicking class icon selects it")
+    drawer:Sync(2, { includedClasses = { MAGE = true } }, 0)
+    eq(byClass.MAGE.classIcon.desaturated, false, "selected class icon is colored")
+    eq(byClass.MAGE.classRing:IsShown(), true, "selected class ring is visible")
+    byClass.MAGE.scripts.OnEnter(byClass.MAGE)
+    eq(hint and hint[1], byClass.MAGE, "class icon hover opens tooltip")
+    byClass.MAGE.scripts.OnLeave(byClass.MAGE)
+    eq(hint, nil, "class icon leave closes tooltip")
+    changes = {}
 
     local check = checks[A:T("sameClassRole")]
     for _, locale in ipairs({ "enUS", "zhCN", "zhTW" }) do

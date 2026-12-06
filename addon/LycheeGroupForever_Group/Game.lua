@@ -17,16 +17,28 @@ local work = {
         if not G.Listing:IsPending() then
             G.Listing:Restore()
             if G.Apply then G.Apply:SyncListing() end
+            if G.WhisperMonitor then G.WhisperMonitor:SyncListing() end
             G:Notify("listing")
         end
     end,
 }
 
+local function CheckListingAuthority()
+    if not rosterToken and G.Listing:IsActive() and G.Listing:CanManage() then
+        G.Apply:SyncListing()
+        G.WhisperMonitor:SyncListing()
+    end
+end
+
 local dispatch = {
     LFG_LIST_AVAILABILITY_UPDATE = function()
         G.Catalog:Invalidate()
         if G:HasViews("search") and G.Search.state == "done" then G.Results:QueueFull() end
-        if not G.Listing:IsPending() then G.Listing:Restore() end
+        if not G.Listing:IsPending() then
+            G.Listing:Restore()
+            G.Apply:SyncListing()
+            G.WhisperMonitor:SyncListing()
+        end
         G:Notify("activities")
     end,
     LFG_LIST_SEARCH_RESULTS_RECEIVED = function() G.Search:Complete() end,
@@ -44,11 +56,17 @@ local dispatch = {
         G.Results:InvalidatePlayerRole()
     end,
     PLAYER_ROLES_ASSIGNED = function() G.Results:InvalidatePlayerRole() end,
-    GROUP_ROSTER_UPDATE = function() G.Results:InvalidatePlayerRole() end,
+    GROUP_ROSTER_UPDATE = function()
+        G.Results:InvalidatePlayerRole()
+        CheckListingAuthority()
+    end,
+    PARTY_LEADER_CHANGED = CheckListingAuthority,
     PLAYER_LEVEL_UP = function() G.Results:InvalidateView() end,
     ACTIVE_PLAYER_SPECIALIZATION_CHANGED = function() G.Results:InvalidateView() end,
     ADDON_RESTRICTION_STATE_CHANGED = function() Game:Schedule("groupRestriction", 0) end,
     CHAT_MSG_ADDON = function(...) if G.Apply then G.Apply:OnAddonMessage(...) end end,
+    CHAT_MSG_WHISPER = function(...) G.WhisperMonitor:OnWhisperIncoming(...) end,
+    CHAT_MSG_WHISPER_INFORM = function(...) G.WhisperMonitor:OnWhisperOutgoing(...) end,
     PARTY_INVITE_REQUEST = function(...) if G.Apply then G.Apply:OnPartyInviteRequest(...) end end,
     CHAT_MSG_SYSTEM = function(...) if G.Apply then G.Apply:OnSystemMessage(...) end end,
 }
@@ -120,7 +138,9 @@ function Game:RefreshSubscriptions()
     local watchListing = creating or G.Listing:IsPending()
     local watchApply = G.Apply and G.Apply:NeedsEvents() or false
     local watchApps = G.Apply and G.Apply:HasActiveApplications() or false
-    local watchActiveListing = G.Apply and G.Apply:HasActiveListing() or false
+    local watchWhispers = G.WhisperMonitor and G.WhisperMonitor:IsActive() or false
+    local needRoster = creating or watchWhispers
+    local watchAuthority = not needRoster and G.Listing:IsActive()
 
     SetEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED", watchSearch)
     SetEvent("LFG_LIST_SEARCH_FAILED", watchSearch)
@@ -129,20 +149,23 @@ function Game:RefreshSubscriptions()
     SetEvent("LFG_LIST_ENTRY_CREATION_FAILED", watchListing)
     SetEvent("LFG_LIST_ROLE_UPDATE", watchListing or searching)
     SetEvent("PLAYER_ROLES_ASSIGNED", searching)
-    SetEvent("GROUP_ROSTER_UPDATE", searching)
+    SetEvent("GROUP_ROSTER_UPDATE", searching or watchAuthority)
+    SetEvent("PARTY_LEADER_CHANGED", watchAuthority)
     SetEvent("PLAYER_LEVEL_UP", searching)
     SetEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", searching)
     SetEvent("ADDON_RESTRICTION_STATE_CHANGED", searching or creating or watchResults)
     SetEvent("CHAT_MSG_ADDON", watchApply)
+    SetEvent("CHAT_MSG_WHISPER", watchWhispers)
+    SetEvent("CHAT_MSG_WHISPER_INFORM", watchWhispers)
     SetEvent("PARTY_INVITE_REQUEST", watchApps)
     SetEvent("CHAT_MSG_SYSTEM", watchApps)
     if not searching and not creating and not watchResults then self:Cancel("groupRestriction") end
     for event in pairs(G.Relations.events) do SetEvent(event, G.Relations.count > 0) end
 
-    local needRoster = creating or watchActiveListing
     if needRoster and not rosterToken then
         rosterToken = E:On(E.ROSTER_CHANGED, function()
             if G.Apply then G.Apply:OnRosterChanged() end
+            if G.WhisperMonitor then G.WhisperMonitor:OnRosterChanged() end
             G:Notify("roster")
             G:Notify("permissions")
         end, self)

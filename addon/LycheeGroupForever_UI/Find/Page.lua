@@ -687,9 +687,12 @@ UI.Pages.find = function(host, container, ctx)
     local activity = Text(ctx, main, "", "font24", "text")
     activity:SetPoint("TOPLEFT", 24, -144)
     local count = Text(ctx, main, "", "font16", "dim")
-    count:SetPoint("TOPRIGHT", -24, -147)
+    count:SetPoint("TOPRIGHT", -24, -148)
 
     local lycheeToggle, favButton
+    local lycheeActiveRest = { 0.34, 0.16, 0.19, 1 }
+    local lycheeActiveHover = { 0.40, 0.19, 0.23, 1 }
+    local lycheeActivePress = { 0.45, 0.22, 0.26, 1 }
     local function ShowLycheeTooltip(btn)
         local on = page.cachedFilters and page.cachedFilters.lycheeOnly == true
         UI:ShowHintTooltip(btn, UI:T("lycheeOnlyTitle"), UI:T("lycheeOnlyDesc"), {
@@ -706,11 +709,20 @@ UI.Pages.find = function(host, container, ctx)
     end, { variant = "compact", height = 28, radius = 14, surfaceColors = { "surfaceContainer", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
     local lycheeIcon = C.Icon(lycheeToggle, 16)
     lycheeIcon:SetTexture(A.Media("lychee-logo.tga"))
-    lycheeIcon:SetPoint("LEFT", 10, 0)
     lycheeToggle.lycheeIcon = lycheeIcon
-    lycheeToggle.label:ClearAllPoints()
-    lycheeToggle.label:SetPoint("LEFT", lycheeIcon, "RIGHT", 6, 0)
-    lycheeToggle:SetWidth(math.max(108, math.ceil(C.MeasureTextWidth(lycheeToggle.label)) + 44))
+    local function LayoutLycheeToggle()
+        local textW = math.ceil(C.MeasureTextWidth(lycheeToggle.label))
+        local iconSize, gap, padX = 16, 5, 12
+        local contentW = iconSize + gap + textW
+        local btnW = math.max(96, contentW + padX * 2)
+        local startX = math.floor((btnW - contentW) / 2 + 0.5)
+        lycheeToggle:SetWidth(btnW)
+        lycheeIcon:ClearAllPoints()
+        lycheeIcon:SetPoint("LEFT", lycheeToggle, "LEFT", startX, 0)
+        lycheeToggle.label:ClearAllPoints()
+        lycheeToggle.label:SetPoint("LEFT", lycheeIcon, "RIGHT", gap, 0)
+    end
+    LayoutLycheeToggle()
     lycheeToggle:SetPoint("RIGHT", count, "LEFT", -12, 0)
     lycheeToggle:HookScript("OnEnter", ShowLycheeTooltip)
     lycheeToggle:HookScript("OnLeave", function(btn)
@@ -809,10 +821,12 @@ UI.Pages.find = function(host, container, ctx)
     local function RenderActivityCell(row, result)
         local cell = header.columns.activities
         local baseX = (cell and cell.x or 0) + 6
-        local colWidth = math.max(60, (cell and cell.width or 240) - 12)
+        local colWidth = math.max(60, (cell and cell.width or 240) - 18)
         local filters = page.cachedFilters or (page.group and page.group:GetFilters())
-        local ordered, matchedCount, total = CollectRowActivities(result, filters)
+        local ordered, _, total = CollectRowActivities(result, filters)
         local p1, p2, more = row.actPairs[1], row.actPairs[2], row.activityMore
+        p2.icon:Hide()
+        p2.label:Hide()
         if total == 0 then
             UI:SetActivityIcon(p1.icon, result)
             p1.icon:ClearAllPoints()
@@ -821,78 +835,42 @@ UI.Pages.find = function(host, container, ctx)
             ctx:SetText(p1.label, result.activityName ~= "" and result.activityName or UI:T("unknown"))
             p1.label:ClearAllPoints()
             p1.label:SetPoint("LEFT", p1.icon, "RIGHT", 6, 0)
-            p1.label:SetWidth(math.max(1, colWidth - 26))
+            p1.label:SetWidth(math.max(1, colWidth - 28))
             p1.label:Show()
-            p2.icon:Hide()
-            p2.label:Hide()
             more:Hide()
             return
         end
 
-        local wantSecond = total >= 2 and (matchedCount >= 2 or matchedCount == 0)
         local name1 = ordered[1].shortName or ordered[1].name or ""
         ctx:SetText(p1.label, name1)
         p1.label:SetWidth(0)
         local w1 = math.ceil(p1.label:GetStringWidth())
 
-        local showSecond = false
-        local w2 = 0
-        if wantSecond then
-            local name2 = ordered[2].shortName or ordered[2].name or ""
-            ctx:SetText(p2.label, name2)
-            p2.label:SetWidth(0)
-            w2 = math.ceil(p2.label:GetStringWidth())
-            local extra2 = total > 2 and 28 or 0
-            if 22 + 5 + w1 + 10 + 22 + 5 + w2 + extra2 <= colWidth then
-                showSecond = true
-            end
+        local remain = total - 1
+        local moreReserve = 0
+        if remain > 0 then
+            ctx:SetText(more, "+" .. remain)
+            more:SetWidth(0)
+            local moreW = math.max(24, math.ceil(more:GetStringWidth()) + 4)
+            moreReserve = moreW + 6
         end
-
-        local shown = showSecond and 2 or 1
-        local remain = total - shown
-        local moreReserve = remain > 0 and 28 or 0
 
         UI:SetActivityIcon(p1.icon, ordered[1])
         p1.icon:ClearAllPoints()
         p1.icon:SetPoint("LEFT", row, "LEFT", baseX, 0)
         p1.icon:Show()
         p1.label:ClearAllPoints()
-        p1.label:SetPoint("LEFT", p1.icon, "RIGHT", 5, 0)
-        if showSecond then
-            p1.label:SetWidth(w1 + 2)
-            p1.label:Show()
-            local x2 = baseX + 22 + 5 + w1 + 10
-            UI:SetActivityIcon(p2.icon, ordered[2])
-            p2.icon:ClearAllPoints()
-            p2.icon:SetPoint("LEFT", row, "LEFT", x2, 0)
-            p2.icon:Show()
-            p2.label:ClearAllPoints()
-            p2.label:SetPoint("LEFT", p2.icon, "RIGHT", 5, 0)
-            p2.label:SetWidth(w2 + 2)
-            p2.label:Show()
-            if remain > 0 then
-                more:ClearAllPoints()
-                more:SetPoint("LEFT", row, "LEFT", x2 + 22 + 5 + w2 + 6, 0)
-                ctx:SetText(more, "+" .. remain)
-                more:Show()
-            else
-                more:Hide()
-            end
+        p1.label:SetPoint("LEFT", p1.icon, "RIGHT", 6, 0)
+        local maxW1 = math.max(1, colWidth - 28 - moreReserve)
+        local usedW1 = math.min(w1 + 2, maxW1)
+        p1.label:SetWidth(usedW1)
+        p1.label:Show()
+        if remain > 0 then
+            more:ClearAllPoints()
+            more:SetPoint("LEFT", row, "LEFT", baseX + 28 + usedW1 + 4, 0)
+            more:Show()
         else
-            local maxW1 = math.max(1, colWidth - 27 - moreReserve)
-            local usedW1 = math.min(w1 + 2, maxW1)
-            p1.label:SetWidth(usedW1)
-            p1.label:Show()
-            p2.icon:Hide()
-            p2.label:Hide()
-            if remain > 0 then
-                more:ClearAllPoints()
-                more:SetPoint("LEFT", row, "LEFT", baseX + 22 + 5 + usedW1 + 4, 0)
-                ctx:SetText(more, "+" .. remain)
-                more:Show()
-            else
-                more:Hide()
-            end
+            more:Hide()
         end
     end
 
@@ -1079,11 +1057,10 @@ UI.Pages.find = function(host, container, ctx)
         activity:ClearAllPoints()
         activity:SetPoint("TOPLEFT", 24, -(144 + appsH))
         count:ClearAllPoints()
-        count:SetPoint("TOPRIGHT", -24, -(147 + appsH))
+        count:SetPoint("TOPRIGHT", -24, -(148 + appsH))
         lycheeToggle:ClearAllPoints()
         lycheeToggle:SetPoint("RIGHT", count, "LEFT", -12, 0)
         activity:SetPoint("RIGHT", lycheeToggle, "LEFT", -42, 0)
-    page.favNav, page.favButton, page.lycheeToggle = favNav, favButton, lycheeToggle
         self:PositionFavButton()
         header:ClearAllPoints()
         header:SetPoint("TOPLEFT", 24, -(184 + appsH))
@@ -1365,8 +1342,16 @@ UI.Pages.find = function(host, container, ctx)
         if not input.box:HasFocus() then input.box:SetText(current.keyword) end
         clear:SetShown(current.keyword ~= "" or input.box:GetText() ~= "")
         local lycheeActive = current.lycheeOnly == true
-        lycheeToggle:SetActive(lycheeActive)
-        lycheeToggle:SetPrimary(lycheeActive)
+        if lycheeToggle._lycheeActive ~= lycheeActive then
+            lycheeToggle._lycheeActive = lycheeActive
+            if lycheeActive then
+                lycheeToggle:SetSurfaceColors(lycheeActiveRest, lycheeActiveHover, lycheeActivePress)
+                lycheeToggle:SetTextColors("onPrimaryContainer", "onPrimaryContainer", "onPrimaryContainer")
+            else
+                lycheeToggle:SetSurfaceColors("surfaceContainer", "surfaceHighest", "secondaryContainer")
+                lycheeToggle:SetTextColors("muted", "text", "onPrimaryContainer")
+            end
+        end
         if lycheeToggle.lycheeIcon then lycheeToggle.lycheeIcon:SetAlpha(lycheeActive and 1 or 0.78) end
         self:SyncScope(current)
         if drawer and drawer:IsOpen() then drawer:Sync(self.category, current, self.visible) end
@@ -1594,7 +1579,7 @@ UI.Pages.find = function(host, container, ctx)
     function page:OnPreferencesChanged(changes)
         if not self.active then return end
         if changes["settings.font"] or changes["settings.fontScale"] then
-            lycheeToggle:SetWidth(math.max(108, math.ceil(C.MeasureTextWidth(lycheeToggle.label)) + 44))
+            LayoutLycheeToggle()
             self.tableWidth = nil
             if self.width then self:LayoutColumns(self.width) end
             self:PositionFavButton()

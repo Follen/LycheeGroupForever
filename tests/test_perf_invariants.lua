@@ -342,7 +342,7 @@ local function TestGroupZeroCopyGetters(eq)
     A.Loader:RegisterManifest("group", "LycheeGroupForever_Group")
     A.Configuration:Bind()
     local g = {}
-    LoadGroup(env, g, "Locale", "Domain/Preferences", "Domain/FilterSort", "Domain/ApplyProtocol", "Catalog", "Relations", "Results", "Search", "Voice", "Listing", "Whisper", "Apply", "CreationPresets", "Game", "Group")
+    LoadGroup(env, g, "Locale", "Domain/Preferences", "Domain/FilterSort", "Domain/ApplyProtocol", "Domain/WhisperInbox", "Catalog", "Relations", "Results", "Search", "Voice", "Listing", "Whisper", "Apply", "WhisperMonitor", "CreationPresets", "Game", "Group")
     eq(g:GetCategories() == g:GetCategories(), true, "GetCategories returns cached table")
     eq(g:GetActivityGroups(2) == g:GetActivityGroups(2), true, "GetActivityGroups returns cached table")
     eq(g:GetActivities(2) == g:GetActivities(2), true, "GetActivities returns cached table")

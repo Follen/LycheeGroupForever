@@ -182,6 +182,22 @@ function UI:SpecName(member)
     return Components.GetSpec(member)
 end
 
+function UI:SetClassIcon(icon, class)
+    local context = self:GetContext()
+    local target = classIcons[clean(class)] or "Interface\\Icons\\INV_Misc_QuestionMark"
+    local mask = SquareMask(context)
+    if icon._lgfTex ~= target or icon._lgfIsRole ~= false then
+        icon._lgfTex, icon._lgfIsRole = target, false
+        icon:SetVertexColor(1, 1, 1, 1)
+        context:SetGameTexture(icon, target)
+    end
+    if icon._lgfMask ~= mask then
+        icon._lgfMask = mask
+        context:RoundIcon(icon, mask)
+    end
+    return classIcons[clean(class)] ~= nil
+end
+
 function UI:SetMemberIcon(icon, member)
     local context = self:GetContext()
     local _, texture = Components.GetSpec(member)
