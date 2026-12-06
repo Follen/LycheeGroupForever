@@ -19,7 +19,7 @@ local changed, nextChanged = {}, {}
 local leaderIDs, partyFacts = {}, {}
 local dirtyIDs, dirtyAlt = {}, {}
 local total, category, filters = 0, nil, P.Normalize()
-local full, viewDirty, stale = nil, nil, nil
+local full, viewDirty, stale, resumeForce = nil, nil, nil, nil
 local roles = { "TANK", "HEALER", "DAMAGER" }
 local roleRemKeys = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
 local soloRoleKeys = { TANK = "LEADER_ROLE_TANK", HEALER = "LEADER_ROLE_HEALER", DAMAGER = "LEADER_ROLE_DAMAGER" }
@@ -596,7 +596,6 @@ local function Rebuild(forcedChanged, onlyIDs)
 end
 
 function R:Suspend()
-    Wipe(dirtyIDs)
     full, viewDirty = nil, nil
     stale = category ~= nil
     G.Game:Cancel("groupResults")
@@ -606,6 +605,7 @@ function R:Resume()
     if not stale or not category then return end
     stale = nil
     full = true
+    resumeForce = true
     G.Game:Schedule("groupResults", 0)
 end
 
@@ -618,8 +618,9 @@ function R:Reset(nextCategory)
         records[id] = nil
     end
     ReleaseLeaderIDs()
+    Wipe(dirtyIDs)
     self:Suspend()
-    stale = nil
+    stale, resumeForce = nil, nil
     Wipe(nextChanged)
     for id in pairs(prevPos) do nextChanged[id] = true end
     Wipe(visible)
@@ -670,10 +671,10 @@ function R:GetIDsForNote(key)
 end
 
 function R:Flush()
-    local refresh, redraw = full, viewDirty
+    local refresh, redraw, forceAll = full, viewDirty, resumeForce
     local pending = dirtyIDs
     dirtyIDs, dirtyAlt = Wipe(dirtyAlt), dirtyIDs
-    full, viewDirty = nil, nil
+    full, viewDirty, resumeForce = nil, nil, nil
     if not category then return end
     if C.InChatLockdown() then
         self:Reset(category)
@@ -693,7 +694,7 @@ function R:Flush()
                 if P.PositiveID(id) and not records[id] then
                     local existing = prevRecords[id]
                     prevRecords[id] = nil
-                    local row, delistedGUID = Capture(id, existing, pending[id])
+                    local row, delistedGUID = Capture(id, existing, forceAll or pending[id])
                     if not row and existing then
                         ReleasePartyFacts(id)
                         RecycleRow(existing)

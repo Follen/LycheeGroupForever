@@ -540,10 +540,16 @@ local function TestAdapters(eq, fixture)
     nativeRows[id] = raid
     eq(#tells, 1)
 
+    nativeLeaders[7] = { name = raid.leaderName, classFilename = "MAGE", specName = "Fire", level = 59 }
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 7)
+    Advance(0)
+    eq(group:GetResult(7).leaderLevel, 59)
     local readsBeforeDetach = bulkReads
     eq(group:GetSearchState(), "done")
     eq(group:GetResultsView().rows[1].id, 7)
     Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    nativeLeaders[7].level = 60
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 7)
     eq(type(frame.scripts.OnUpdate), "function")
     group:Detach(searchView)
     eq(group:GetSearchState(), "done", "closing Find preserves a completed search")
@@ -578,7 +584,8 @@ local function TestAdapters(eq, fixture)
     Advance(0)
     eq(bulkReads, readsBeforeDetach + 1, "reopening suspended Find refreshes from native cache")
     eq(group:GetResult(7).comment, "Updated while closed", "reopening Find picks up missed updates")
-    raid.comment = "Fresh"
+    eq(group:GetResult(7).leaderLevel, 60, "reopening Find refreshes queued leader/roster updates")
+    raid.comment, nativeLeaders[7].level = "Fresh", 59
     eq(group:SetCategory(2), true)
     eq(group:GetSearchState(), "idle", "switching categories ends the search")
     eq(#group:GetResultsView().rows, 0)
