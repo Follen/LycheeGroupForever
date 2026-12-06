@@ -1,17 +1,18 @@
 local A = _G.LycheeGroupForever
 local C = A.Configuration
+local W = A.Platform.WorldData
 local F = { defaultCategory = "2", categories = {} }
 A.FindPreferences = F
 
 local categorySet, base = {}, "settings.find."
-for index, categoryID in ipairs(A.Platform.WorldData.CategoryOrder) do
+for index, categoryID in ipairs(W.CategoryOrder) do
     local key = tostring(categoryID)
     F.categories[index], categorySet[key] = key, true
 end
 
 local booleans = {
     "onlySelectedDungeons", "lycheeOnly", "tank", "healer", "dps", "friendsOnly", "guildOnly",
-    "hideBlocked", "recommendedOnly", "bloodlust", "sameClass", "sameSpec", "sortDescending",
+    "hideBlocked", "recommendedOnly", "bloodlust", "sameClass", "sameSpec", "sameClassRole", "sortDescending",
 }
 local choices = {
     rolesMode = { any = true, all = true },
@@ -21,6 +22,7 @@ local choices = {
 local defaults = {
     minLevel = false, maxLevel = false, rolesMode = "any", sort = "default",
     searchMode = "activity", selectedActivities = {}, selectedGroups = {},
+    minMembers = false, maxMembers = false, includedClasses = {},
 }
 for _, key in ipairs(booleans) do defaults[key] = false end
 
@@ -30,10 +32,14 @@ function F:NormalizeCategory(category)
     return self.defaultCategory
 end
 
-local function Level(value)
+function F:MemberLimit(category)
+    return tonumber(category or self.defaultCategory) == 2 and 10 or 40
+end
+
+local function Bound(value, maximum)
     local number = tonumber(value)
     if not number or number ~= number or number == math.huge or number == -math.huge then return false end
-    return math.max(1, math.min(999, math.floor(number)))
+    return math.max(1, math.min(maximum, math.floor(number)))
 end
 
 local function Selection(source)
@@ -166,14 +172,29 @@ function F:RemoveFavorite(key)
     return false
 end
 
-function F:NormalizeFilters(source)
+local function ClassSelection(source)
+    local result = {}
+    if type(source) ~= "table" then return result end
+    for classFile, selected in pairs(source) do
+        if W.ClassIDs[classFile] and selected == true then result[classFile] = true end
+    end
+    return result
+end
+
+function F:NormalizeFilters(source, category)
     if type(source) ~= "table" then source = {} end
+    local memberLimit = self:MemberLimit(category)
     local filters = {
-        minLevel = Level(source.minLevel), maxLevel = Level(source.maxLevel),
+        minLevel = Bound(source.minLevel, 999), maxLevel = Bound(source.maxLevel, 999),
+        minMembers = Bound(source.minMembers, memberLimit), maxMembers = Bound(source.maxMembers, memberLimit),
+        includedClasses = ClassSelection(source.includedClasses),
         selectedActivities = Selection(source.selectedActivities), selectedGroups = Selection(source.selectedGroups),
     }
     if filters.minLevel and filters.maxLevel and filters.minLevel > filters.maxLevel then
         filters.minLevel, filters.maxLevel = filters.maxLevel, filters.minLevel
+    end
+    if filters.minMembers and filters.maxMembers and filters.minMembers > filters.maxMembers then
+        filters.minMembers, filters.maxMembers = filters.maxMembers, filters.minMembers
     end
     for _, key in ipairs(booleans) do filters[key] = source[key] == true end
     for key, options in pairs(choices) do
@@ -183,22 +204,28 @@ function F:NormalizeFilters(source)
     return filters
 end
 
-function F:ValidateFilters(filters)
+function F:ValidateFilters(filters, category)
     if type(filters) ~= "table" then return false end
     for key, value in pairs(filters) do
-        if defaults[key] == nil or type(value) ~= type(defaults[key]) and key ~= "minLevel" and key ~= "maxLevel" then
+        local limit = (key == "minLevel" or key == "maxLevel") and 999
+            or (key == "minMembers" or key == "maxMembers") and self:MemberLimit(category)
+        if limit then
+            if value ~= false and (type(value) ~= "number" or Bound(value, limit) ~= value) then return false end
+        elseif defaults[key] == nil or type(value) ~= type(defaults[key]) then
             return false
-        end
-        if choices[key] and not choices[key][value] then return false end
-        if key == "minLevel" or key == "maxLevel" then
-            if value ~= false and (type(value) ~= "number" or Level(value) ~= value) then return false end
         elseif key == "selectedActivities" or key == "selectedGroups" then
             for id, selected in pairs(value) do
                 if type(id) ~= "number" or id <= 0 or id % 1 ~= 0 or selected ~= true then return false end
             end
+        elseif key == "includedClasses" then
+            for classFile, selected in pairs(value) do
+                if not W.ClassIDs[classFile] or selected ~= true then return false end
+            end
         end
+        if choices[key] and not choices[key][value] then return false end
     end
-    return not filters.minLevel or not filters.maxLevel or filters.minLevel <= filters.maxLevel
+    return (not filters.minLevel or not filters.maxLevel or filters.minLevel <= filters.maxLevel)
+        and (not filters.minMembers or not filters.maxMembers or filters.minMembers <= filters.maxMembers)
 end
 
 local function CategoryPath(category)
@@ -220,17 +247,19 @@ function F:SetCategory(category, remember)
 end
 
 function F:Category(category, remember)
-    return self:NormalizeFilters(C:Get(CategoryPath(self:NormalizeCategory(category)), Storage(remember)))
+    category = self:NormalizeCategory(category)
+    return self:NormalizeFilters(C:Get(CategoryPath(category), Storage(remember)), category)
 end
 
 function F:SetFilters(category, changes, remember)
     if type(changes) ~= "table" then return false, A:T("invalidSetting", base) end
+    category = self:NormalizeCategory(category)
     local filters = self:Category(category, remember)
     for key, value in pairs(changes) do
         if defaults[key] == nil then return false, A:T("unknownSetting", tostring(key)) end
         filters[key] = value
     end
-    return C:Set({ [CategoryPath(self:NormalizeCategory(category))] = self:NormalizeFilters(filters) }, Storage(remember))
+    return C:Set({ [CategoryPath(category)] = self:NormalizeFilters(filters, category) }, Storage(remember))
 end
 
 function F:SetSort(value, remember)
@@ -239,7 +268,7 @@ function F:SetSort(value, remember)
     for _, category in ipairs(self.categories) do
         local filters = self:Category(category, remember)
         filters.sort = value
-        updates[CategoryPath(category)] = self:NormalizeFilters(filters)
+        updates[CategoryPath(category)] = self:NormalizeFilters(filters, category)
     end
     return C:Set(updates, Storage(remember))
 end
@@ -258,7 +287,7 @@ local definitions = {
 for _, category in ipairs(F.categories) do
     definitions[CategoryPath(category)] = {
         default = defaults, storage = "character",
-        validate = function(value) return F:ValidateFilters(value) end,
+        validate = function(value) return F:ValidateFilters(value, category) end,
     }
 end
 assert(C:RegisterDefinitions(definitions))

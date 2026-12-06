@@ -363,7 +363,10 @@ function Guide:Move(direction)
     elseif step.key == "invite" and self.sandbox and not self.sandbox:GetListing() then
         self.sandbox:Publish({ activityIDs = self.sandbox:GetSandboxActivities() })
     elseif (step.key == "filter" or step.key == "apply" or step.key == "notes") and self.sandbox then
-        self.sandbox:SetFilters({ lycheeOnly = false, healer = false, tank = false, dps = false })
+        self.sandbox:SetFilters({
+            lycheeOnly = false, healer = false, tank = false, dps = false,
+            sameClassRole = false, includedClasses = {}, minMembers = false, maxMembers = false,
+        })
     end
     self.suppressAction = nil
 
