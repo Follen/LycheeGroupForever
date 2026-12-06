@@ -17,11 +17,17 @@ local function Contains(value, keyword)
     return type(value) == "string" and value:lower():find(keyword, 1, true) ~= nil
 end
 
+local function ContainsLower(value, keyword)
+    return type(value) == "string" and value:find(keyword, 1, true) ~= nil
+end
+
 local function MatchesText(row, keyword, mode)
     if keyword == "" then return true end
     if mode == "leader" then return Contains(row.leaderName, keyword) end
+    local nameMatch = row.nameLower ~= nil and ContainsLower(row.nameLower, keyword)
+        or (row.nameLower == nil and Contains(row.name, keyword))
     if Contains(row.activityName, keyword) or Contains(row.fullActivityName, keyword)
-        or Contains(row.name, keyword) or (not row.commentSecret and Contains(row.comment, keyword)) then
+        or nameMatch or (not row.commentSecret and Contains(row.comment, keyword)) then
         return true
     end
     for _, activity in ipairs(row.activities or emptyTable) do
