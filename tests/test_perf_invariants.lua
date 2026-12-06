@@ -39,8 +39,7 @@ local function TestResultsPooling(eq)
     env.UnitName = function() return "Me" end
     env.UnitFullName = function() return "Me", "Realm" end
     local searchIDs, infoByID, leaderByID, playersByID, countsByID = {}, {}, {}, {}, {}
-    for id = 1, 120 do
-        searchIDs[id] = id
+    local function Dungeon(id)
         local leader = "Leader" .. id .. " Surname"
         infoByID[id] = {
             isDelisted = false,
@@ -64,6 +63,10 @@ local function TestResultsPooling(eq)
             { name = "Heal" .. id .. " Surname", classFilename = "PRIEST", assignedRole = "HEALER", isLeader = false },
             { name = "Dps" .. id .. " Surname", classFilename = "MAGE", assignedRole = "DAMAGER", isLeader = false },
         }
+    end
+    for id = 1, 120 do
+        searchIDs[id] = id
+        Dungeon(id)
     end
     for id = 121, 140 do
         searchIDs[id] = id
@@ -223,6 +226,25 @@ local function TestResultsPooling(eq)
     g.Results:Flush()
     eq(g.Results:GetIDsForNote(oldLeaderKey)[201], nil, "old leader evicted on pending leader transfer")
     eq(g.Results:GetIDsForNote(newLeaderKey)[201], true, "new leader indexed on pending leader transfer")
+
+    for id = 141, 200 do Dungeon(id) end
+    for id = 1, 220 do searchIDs[id] = id end
+    g.Results:SetFilters({})
+    g.Results:QueueFull()
+    g.Results:Flush()
+    eq(#g.Results:GetView().rows, 220, "party filter stress list")
+    local partyFilters = { includedClasses = { MAGE = true }, sameSpec = true }
+    local function TogglePartyFilters()
+        g.Results:SetFilters(partyFilters)
+        g.Results:Flush()
+        eq(#g.Results:GetView().rows, 200, "listings with a Mage")
+        g.Results:SetFilters({})
+        g.Results:Flush()
+        eq(#g.Results:GetView().rows, 220, "unfiltered listings")
+    end
+    for _ = 1, 3 do TogglePartyFilters() end
+    local toggleKB = MeasureKB(TogglePartyFilters)
+    eq(toggleKB < 12, true, "one warm 220-row party filter toggle must allocate < 12 KB, got " .. tostring(toggleKB))
 end
 
 local function TestFilterSortZeroClosure(eq)

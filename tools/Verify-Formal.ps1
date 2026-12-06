@@ -59,6 +59,9 @@ $mutations = [ordered]@{
     }
     ResultsPoolFsm = [ordered]@{
         'double-free-aliased-counts' = 'NoDoubleFree'
+        'double-free-party-classes' = 'NoDoubleFree'
+        'keep-released-party-facts' = 'PartySetsOwned'
+        'skip-party-spec-release' = 'PartySetsReturned'
         'recycle-without-clear' = 'NoAliasedOwnership'
         'ignore-pool-cap' = 'PoolCapsBounded'
         'leak-counts-on-reuse' = 'CountsPoolNoLeak'

@@ -281,7 +281,7 @@ local function TestAdapters(eq, fixture)
         [805] = { categoryID = 2, fullName = "Scarlet Monastery Graveyard", minLevelSuggestion = 28 },
         [999] = { categoryID = 2, fullName = "Gnomeregan", minLevelSuggestion = 29 },
         [827] = { categoryID = 2, fullName = "Scarlet Monastery Library", minLevelSuggestion = 33 },
-        [701] = { categoryID = 114, fullName = "Molten Core" },
+        [701] = { categoryID = 114, fullName = "Molten Core", maxNumPlayers = 40 },
         [903] = { categoryID = 116, fullName = "Westfall - A", shortName = "Westfall", mapID = 45, groupFinderActivityGroupID = 4 },
         [904] = { categoryID = 116, fullName = "Westfall - A", shortName = "Westfall", mapID = 45, groupFinderActivityGroupID = 4 },
     }
@@ -675,7 +675,7 @@ local function TestAdapters(eq, fixture)
         nativeLeaders[id] = { name = name, classFilename = "WARRIOR", level = 60, assignedRole = leaderRole }
         nativeMembers[id] = members
     end
-    Party(71, 2, "TANK", { { classFilename = "ROGUE", assignedRole = "DAMAGER" } })
+    Party(71, 2, "TANK", { { classFilename = "MAGE", assignedRole = "DAMAGER" } })
     Party(72, 2, "DAMAGER", {})
     Party(73, 1, "NONE", {})
     Party(74, 2, "NONE", { { classFilename = "WARRIOR", assignedRole = secret } })
@@ -685,10 +685,10 @@ local function TestAdapters(eq, fixture)
     eq(group:SearchFromClick(), true)
     Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
     Advance(0.21)
-    local function Visible(expected)
+    local function Visible(expected, message)
         local ids = {}
         for index, result in ipairs(group:GetResultsView().rows) do ids[index] = result.id end
-        eq(table.concat(ids, ","), expected)
+        eq(table.concat(ids, ","), expected, message)
     end
     Visible("71,74")
 
@@ -708,9 +708,17 @@ local function TestAdapters(eq, fixture)
     Advance(0)
     Visible("71,73,74")
     playerRole, pending = "NONE", { tank = true, dps = true }
+    env.UnitGetAvailableRoles = function(unit)
+        eq(unit, "player")
+        return playerClass == "WARRIOR", false, true
+    end
     Emit("GROUP_ROSTER_UPDATE")
     Advance(0)
-    Visible("71,72,73,74")
+    Visible("71,72,73,74", "solo Warrior with two roles selected")
+    pending = { tank = false, healer = false, dps = false }
+    Emit("LFG_LIST_ROLE_UPDATE")
+    Advance(0)
+    Visible("71,72,73,74", "solo Warrior with two roles available")
     pending = nil
     Emit("LFG_LIST_ROLE_UPDATE")
     Advance(0)
@@ -719,6 +727,34 @@ local function TestAdapters(eq, fixture)
     Emit("LFG_LIST_ROLE_UPDATE")
     Advance(0)
     Visible("72,74")
+
+    playerClass, pending, savedRoles = "MAGE", nil, nil
+    Emit("LFG_LIST_ROLE_UPDATE")
+    Advance(0)
+    Visible("72,73,74", "solo Mage without role preferences")
+    pending = { tank = false, healer = false, dps = false }
+    Emit("LFG_LIST_ROLE_UPDATE")
+    Advance(0)
+    Visible("72,73,74", "solo Mage with no roles selected")
+
+    playerClass, playerRole = "WARRIOR", "DAMAGER"
+    Party(75, 1, "NONE", {})
+    nativeRows[75].activityIDs, nativeIDs = { 701 }, { 75 }
+    local raidRoles = { LEADER_ROLE_DAMAGER = true }
+    env.C_LFGList.GetSearchResultMemberCounts = function() return raidRoles end
+    eq(group:SetCategory(114), true)
+    eq(group:SetFilters({ bloodlust = false, sameClassRole = false }), true)
+    eq(group:SearchFromClick(), true)
+    Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    Advance(0.21)
+    Visible("75", "solo raid before enabling the role filter")
+    eq(group:SetFilters({ sameClassRole = true }), true)
+    Advance(0)
+    Visible("", "solo raid leader queued as damage")
+    raidRoles = { LEADER_ROLE_TANK = true }
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    Advance(0.21)
+    Visible("75", "solo raid leader switched to tank before full refresh")
 
     group:Detach(searchView)
     eq(frame.events.PLAYER_ROLES_ASSIGNED, nil)

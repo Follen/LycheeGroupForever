@@ -2,26 +2,29 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Mutation, RecycleMemberCountsOnReuse, SavePrevLeaderBeforeCapture
-VARIABLES records, rowPool, countsPool, memberPool, setPool, leaderSetTok, leaderIndex, leakedCounts
+VARIABLES records, rowPool, countsPool, memberPool, setPool, leaderSetTok, leaderIndex, leakedCounts, checkPartyFacts
 
 Listings == {1, 2}
 Leaders == {1, 2}
-Parties == {1, 2}
+Parties == IF checkPartyFacts THEN {1} ELSE {1, 2}
 Modes == {"compact", "raid"}
 
 RowTokens == {1, 2}
 CountsTokens == {1, 2}
 MemberTokens == {1, 2}
-SetTokens == {1, 2}
+SetTokens == IF checkPartyFacts THEN 1..8 ELSE 1..2
 
 MaxRowPool == 1
 MaxCountsPool == 2
 MaxMemberPool == 1
-MaxSetPool == 1
+MaxSetPool == IF checkPartyFacts THEN 3 ELSE 1
+
+FactFields == {"classes", "specs", "facts"}
+EmptyFacts == [key \in FactFields |-> 0]
 
 EmptyRow == [live |-> FALSE, rowTok |-> 0, mode |-> "compact", memberTok |-> 0,
              rosterCounts |-> 0, memberCounts |-> 0, party |-> 1, leader |-> 1,
-             rosterParty |-> 1, rosterMode |-> "compact"]
+             rosterParty |-> 1, rosterMode |-> "compact", partySets |-> EmptyFacts]
 
 PoolSum(pool, dom) ==
     LET RECURSIVE Sum(_)
@@ -41,7 +44,8 @@ LiveMemberTokens == {records[id].memberTok : id \in {i \in Listings : records[i]
 LiveCountsTokens ==
     ({records[id].rosterCounts : id \in {i \in Listings : records[i].live}}
      \cup {records[id].memberCounts : id \in {i \in Listings : records[i].live}}) \ {0}
-LiveSetTokens == {leaderSetTok[l] : l \in Leaders} \ {0}
+PartyTokens(rs) == UNION {{rs[id].partySets[k] : k \in FactFields} : id \in Listings} \ {0}
+LiveSetTokens == ({leaderSetTok[l] : l \in Leaders} \ {0}) \cup PartyTokens(records)
 
 PickToken(pool, dom, liveSet) ==
     IF \E t \in dom : pool[t] > 0
@@ -53,6 +57,7 @@ PopPool(pool, tok) ==
     ELSE [pool EXCEPT ![tok] = @ - 1]
 
 Init ==
+    /\ checkPartyFacts \in BOOLEAN
     /\ records = [id \in Listings |-> EmptyRow]
     /\ rowPool = [t \in RowTokens |-> 0]
     /\ countsPool = [t \in CountsTokens |-> 0]
@@ -68,14 +73,27 @@ RecycleRowCounts(pool, row) ==
        THEN PushPool(p1, CountsTokens, row.memberCounts, MaxCountsPool)
        ELSE p1
 
-RebuildLeaderIndex(nextRecords, curSetPool, curLeaderSetTok) ==
-    LET releasedPool ==
-            LET p1 == PushPool(curSetPool, SetTokens, curLeaderSetTok[1], MaxSetPool)
-            IN PushPool(p1, SetTokens, curLeaderSetTok[2], MaxSetPool)
-        idx == [l \in Leaders |-> {id \in Listings : nextRecords[id].live /\ nextRecords[id].leader = l}]
-        t1 == IF idx[1] # {} THEN PickToken(releasedPool, SetTokens, {}) ELSE 0
+ReleasePartySets(pool, row) ==
+    LET p1 == PushPool(pool, SetTokens, row.partySets.classes, MaxSetPool)
+        p2 == IF Mutation = "skip-party-spec-release" THEN p1
+              ELSE PushPool(p1, SetTokens, row.partySets.specs, MaxSetPool)
+        p3 == PushPool(p2, SetTokens, row.partySets.facts, MaxSetPool)
+    IN IF Mutation = "double-free-party-classes"
+       THEN PushPool(p3, SetTokens, row.partySets.classes, MaxSetPool) ELSE p3
+
+ClearParty(row) ==
+    IF Mutation = "keep-released-party-facts" THEN row ELSE [row EXCEPT !.partySets = EmptyFacts]
+
+ReleaseLeaderSets(pool) ==
+    LET p1 == PushPool(pool, SetTokens, leaderSetTok[1], MaxSetPool)
+    IN PushPool(p1, SetTokens, leaderSetTok[2], MaxSetPool)
+
+RebuildLeaderIndex(nextRecords, releasedPool) ==
+    LET idx == [l \in Leaders |-> {id \in Listings : nextRecords[id].live /\ nextRecords[id].leader = l}]
+        liveFacts == PartyTokens(nextRecords)
+        t1 == IF idx[1] # {} THEN PickToken(releasedPool, SetTokens, liveFacts) ELSE 0
         pAfter1 == PopPool(releasedPool, t1)
-        t2 == IF idx[2] # {} THEN PickToken(pAfter1, SetTokens, IF t1 = 0 THEN {} ELSE {t1}) ELSE 0
+        t2 == IF idx[2] # {} THEN PickToken(pAfter1, SetTokens, liveFacts \cup {t1}) ELSE 0
         pAfter2 == PopPool(pAfter1, t2)
     IN [idx |-> idx, tok |-> [l \in Leaders |-> IF l = 1 THEN t1 ELSE t2], pool |-> pAfter2]
 
@@ -87,9 +105,9 @@ TrackLeaderRemove(id, oldLeader, curIdx, curTok, curPool) ==
         nextIdx == [curIdx EXCEPT ![oldLeader] = nextSet]
     IN [idx |-> nextIdx, tok |-> nextTok, pool |-> nextPool]
 
-TrackLeaderAdd(id, newLeader, curIdx, curTok, curPool) ==
+TrackLeaderAdd(id, newLeader, curIdx, curTok, curPool, nextRecs) ==
     LET needTok == curTok[newLeader] = 0
-        liveSets == {curTok[l] : l \in Leaders} \ {0}
+        liveSets == ({curTok[l] : l \in Leaders} \ {0}) \cup PartyTokens(nextRecs)
         chosen == IF needTok THEN PickToken(curPool, SetTokens, liveSets) ELSE curTok[newLeader]
         nextPool == IF needTok THEN PopPool(curPool, chosen) ELSE curPool
         nextTok == [curTok EXCEPT ![newLeader] = chosen]
@@ -107,9 +125,9 @@ FullRefreshAdd ==
                cPool1 == IF mode = "raid" THEN PopPool(countsPool, cTok) ELSE countsPool
                newRow == [live |-> TRUE, rowTok |-> rTok, mode |-> mode, memberTok |-> mTok,
                           rosterCounts |-> cTok, memberCounts |-> 0, party |-> party, leader |-> leader,
-                          rosterParty |-> party, rosterMode |-> mode]
+                          rosterParty |-> party, rosterMode |-> mode, partySets |-> EmptyFacts]
                nextRecs == [records EXCEPT ![id] = newRow]
-               rebuilt == RebuildLeaderIndex(nextRecs, setPool, leaderSetTok)
+               rebuilt == RebuildLeaderIndex(nextRecs, ReleaseLeaderSets(setPool))
            IN /\ records' = nextRecs
               /\ rowPool' = rPool1
               /\ memberPool' = mPool1
@@ -162,8 +180,11 @@ FullRefreshReuse ==
                                      !.rosterParty = party, !.rosterMode = mode,
                                      !.memberTok = nextMemberTok, !.rosterCounts = nextRosterCounts,
                                      !.memberCounts = 0]
-               nextRecs == [records EXCEPT ![id] = newRow]
-               rebuilt == RebuildLeaderIndex(nextRecs, setPool, leaderSetTok)
+               invalidate == ~canReuse \/ mode = "raid"
+               nextRecs == [records EXCEPT ![id] = IF invalidate THEN ClearParty(newRow) ELSE newRow]
+               leaderPool == ReleaseLeaderSets(setPool)
+               factPool == IF invalidate THEN ReleasePartySets(leaderPool, prev) ELSE leaderPool
+               rebuilt == RebuildLeaderIndex(nextRecs, factPool)
            IN /\ records' = nextRecs
               /\ rowPool' = rowPool
               /\ countsPool' = IF canReuse THEN cPoolReuse ELSE cPoolAfterMode
@@ -180,7 +201,7 @@ FullRefreshDrop ==
                nextRecs == IF Mutation = "recycle-without-clear"
                            THEN records
                            ELSE [records EXCEPT ![id] = EmptyRow]
-               rebuilt == RebuildLeaderIndex(nextRecs, setPool, leaderSetTok)
+               rebuilt == RebuildLeaderIndex(nextRecs, ReleasePartySets(ReleaseLeaderSets(setPool), prev))
            IN /\ records' = nextRecs
               /\ rowPool' = PushPool(rowPool, RowTokens, prev.rowTok, MaxRowPool)
               /\ memberPool' = PushPool(memberPool, MemberTokens, prev.memberTok, MaxMemberPool)
@@ -225,22 +246,24 @@ PendingUpdate ==
                                      !.memberTok = nextMemberTok, !.rosterCounts = nextRosterCounts,
                                      !.memberCounts = 0]
                updatesLeader == SavePrevLeaderBeforeCapture /\ Mutation # "skip-prev-leader-capture" /\ prev.leader # leader
-               afterRemove == TrackLeaderRemove(id, prev.leader, leaderIndex, leaderSetTok, setPool)
-               afterAdd == TrackLeaderAdd(id, leader, afterRemove.idx, afterRemove.tok, afterRemove.pool)
-           IN /\ records' = [records EXCEPT ![id] = newRow]
+               nextRecs == [records EXCEPT ![id] = ClearParty(newRow)]
+               factPool == ReleasePartySets(setPool, prev)
+               afterRemove == TrackLeaderRemove(id, prev.leader, leaderIndex, leaderSetTok, factPool)
+               afterAdd == TrackLeaderAdd(id, leader, afterRemove.idx, afterRemove.tok, afterRemove.pool, nextRecs)
+           IN /\ records' = nextRecs
               /\ rowPool' = rowPool
               /\ countsPool' = IF canReuse THEN countsPool ELSE cPoolAfterMode
               /\ memberPool' = IF canReuse THEN memberPool ELSE mPoolAfterMode
               /\ leaderIndex' = IF updatesLeader THEN afterAdd.idx ELSE leaderIndex
               /\ leaderSetTok' = IF updatesLeader THEN afterAdd.tok ELSE leaderSetTok
-              /\ setPool' = IF updatesLeader THEN afterAdd.pool ELSE setPool
+              /\ setPool' = IF updatesLeader THEN afterAdd.pool ELSE factPool
               /\ UNCHANGED leakedCounts
 
 PendingDelist ==
     \E id \in Listings :
         /\ records[id].live
         /\ LET prev == records[id]
-               afterRemove == TrackLeaderRemove(id, prev.leader, leaderIndex, leaderSetTok, setPool)
+               afterRemove == TrackLeaderRemove(id, prev.leader, leaderIndex, leaderSetTok, ReleasePartySets(setPool, prev))
            IN /\ records' = [records EXCEPT ![id] = EmptyRow]
               /\ rowPool' = PushPool(rowPool, RowTokens, prev.rowTok, MaxRowPool)
               /\ memberPool' = PushPool(memberPool, MemberTokens, prev.memberTok, MaxMemberPool)
@@ -270,25 +293,66 @@ ResetAll ==
            m2 == PushPool(m1, MemberTokens, IF records[2].live THEN records[2].memberTok ELSE 0, MaxMemberPool)
            c1 == IF records[1].live THEN RecycleRowCounts(countsPool, records[1]) ELSE countsPool
            c2 == IF records[2].live THEN RecycleRowCounts(c1, records[2]) ELSE c1
-           s1 == PushPool(setPool, SetTokens, leaderSetTok[1], MaxSetPool)
-           s2 == PushPool(s1, SetTokens, leaderSetTok[2], MaxSetPool)
+           factPool == ReleasePartySets(ReleasePartySets(setPool, records[1]), records[2])
        IN /\ records' = [id \in Listings |-> EmptyRow]
           /\ rowPool' = r2
           /\ memberPool' = m2
           /\ countsPool' = c2
-          /\ setPool' = s2
+          /\ setPool' = ReleaseLeaderSets(factPool)
           /\ leaderSetTok' = [l \in Leaders |-> 0]
           /\ leaderIndex' = [l \in Leaders |-> {}]
           /\ UNCHANGED leakedCounts
 
+DecorateParty ==
+    /\ checkPartyFacts
+    /\ \E id \in Listings, specs \in BOOLEAN :
+        /\ records[id].live
+        /\ LET prev == records[id]
+               cleared == ClearParty(prev)
+               rs == [records EXCEPT ![id] = cleared]
+               live == PartyTokens(rs) \cup {leaderSetTok[l] : l \in Leaders}
+               p0 == ReleasePartySets(setPool, prev)
+               classes == PickToken(p0, SetTokens, live)
+               p1 == PopPool(p0, classes)
+               spec == IF specs THEN PickToken(p1, SetTokens, live \cup {classes}) ELSE 0
+               p2 == PopPool(p1, spec)
+               facts == PickToken(p2, SetTokens, live \cup {classes, spec})
+           IN /\ prev.partySets.facts = 0 \/ (specs /\ prev.partySets.specs = 0)
+              /\ records' = [rs EXCEPT ![id].partySets = [facts |-> facts, classes |-> classes, specs |-> spec]]
+              /\ setPool' = PopPool(p2, facts)
+    /\ UNCHANGED <<rowPool, countsPool, memberPool, leaderSetTok, leaderIndex, leakedCounts>>
+
+DisablePartyFilter ==
+    /\ checkPartyFacts
+    /\ \E id \in Listings :
+        /\ records[id].partySets.facts # 0
+        /\ records' = [records EXCEPT ![id] = ClearParty(@)]
+        /\ setPool' = ReleasePartySets(setPool, records[id])
+    /\ UNCHANGED <<rowPool, countsPool, memberPool, leaderSetTok, leaderIndex, leakedCounts>>
+
 Next ==
-    \/ FullRefreshAdd
-    \/ FullRefreshReuse
-    \/ FullRefreshDrop
-    \/ PendingUpdate
-    \/ PendingDelist
-    \/ DecorateNeedRoles
-    \/ ResetAll
+    /\ UNCHANGED checkPartyFacts
+    /\ \/ FullRefreshAdd
+       \/ FullRefreshReuse
+       \/ FullRefreshDrop
+       \/ PendingUpdate
+       \/ PendingDelist
+       \/ DecorateNeedRoles
+       \/ DecorateParty
+       \/ DisablePartyFilter
+       \/ ResetAll
+
+Owners(t) ==
+    {slot \in Listings \X FactFields : records[slot[1]].partySets[slot[2]] = t}
+    \cup {<<l, "leader">> : l \in {key \in Leaders : leaderSetTok[key] = t}}
+
+PoolView ==
+    IF checkPartyFacts THEN
+        <<TRUE, [id \in Listings |-> [records[id] EXCEPT !.partySets = EmptyFacts]],
+          rowPool, memberPool, countsPool, leaderIndex, leakedCounts,
+          {<<Owners(t), setPool[t]>> : t \in SetTokens},
+          [n \in 0..2 |-> Cardinality({t \in SetTokens : setPool[t] = n})]>>
+    ELSE <<FALSE, records, rowPool, memberPool, countsPool, leaderIndex, leaderSetTok, setPool, leakedCounts>>
 
 NoDoubleFree ==
     /\ \A t \in RowTokens : rowPool[t] <= 1
@@ -317,6 +381,17 @@ PoolCapsBounded ==
     /\ PoolSum(setPool, SetTokens) <= MaxSetPool
 
 CountsPoolNoLeak == ~leakedCounts
+
+PartySetsOwned ==
+    ~checkPartyFacts \/ \A t \in SetTokens :
+        Cardinality(Owners(t)) + setPool[t] <= 1
+
+PartySetsReturned ==
+    ~checkPartyFacts \/ \A id \in Listings :
+        LET row == records[id]
+            released == Cardinality({k \in FactFields : row.partySets[k] # 0})
+            size == PoolSum(setPool, SetTokens) + released
+        IN PoolSum(ReleasePartySets(setPool, row), SetTokens) = IF size < MaxSetPool THEN size ELSE MaxSetPool
 
 LeaderIndexExact ==
     /\ \A l \in Leaders :

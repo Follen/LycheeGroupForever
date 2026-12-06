@@ -23,12 +23,11 @@ local full, viewDirty = nil, nil
 local roles = { "TANK", "HEALER", "DAMAGER" }
 local roleRemKeys = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
 local soloRoleKeys = { TANK = "LEADER_ROLE_TANK", HEALER = "LEADER_ROLE_HEALER", DAMAGER = "LEADER_ROLE_DAMAGER" }
-local rolePrefsKeys = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
 local bulkInterval = 0.2
 local revisionCounter = 0
 
 local rowPool, memberPool, countsPool, setPool = {}, {}, {}, {}
-local MAX_ROW_POOL, MAX_MEMBER_POOL, MAX_SET_POOL = 256, 1024, 256
+local MAX_ROW_POOL, MAX_MEMBER_POOL, MAX_SET_POOL = 256, 1024, 768
 local scratchSeen, scratchNames, scratchPlayer = {}, {}, {}
 local viewCache = { rows = visible, byID = visibleByID, changedKeys = changed, total = 0 }
 
@@ -264,6 +263,7 @@ local function Capture(id, existing, forceRoster)
         and existing.partyGUID == pGUID and existing.numMembers == members
         and existing.rawLeaderName == infoLeaderName and infoLeaderName ~= nil
         and existing.leaderClass ~= nil
+        and not (members == 1 and existing.rosterCounts ~= nil)
         and (existing.rosterMembers ~= nil or existing.rosterCounts ~= nil)
 
     local facts = partyFacts[id]
@@ -525,17 +525,17 @@ end
 
 local function PlayerRole()
     local assigned = PublicString(UnitGroupRolesAssigned("player"))
-    if rolePrefsKeys[assigned] then return assigned end
+    if soloRoleKeys[assigned] then return assigned end
     local selected = G:GetRoles()
-    if not selected then return end
-    local chosen
-    for _, role in ipairs(roles) do
-        if selected[rolePrefsKeys[role]] then
-            if chosen then return end
-            chosen = role
-        end
+    local tank, healer, dps
+    if selected then tank, healer, dps = selected.tank, selected.healer, selected.dps end
+    if not (tank or healer or dps) then
+        tank, healer, dps = UnitGetAvailableRoles("player")
+        if C.IsSecret(tank) or C.IsSecret(healer) or C.IsSecret(dps) then return end
     end
-    return chosen
+    if tank and not healer and not dps then return "TANK" end
+    if healer and not tank and not dps then return "HEALER" end
+    if dps and not tank and not healer then return "DAMAGER" end
 end
 
 local function Rebuild(forcedChanged, onlyIDs)

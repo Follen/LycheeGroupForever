@@ -136,6 +136,10 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         Label(section.key)
         for _, key in ipairs(section.options) do Check(key) end
     end
+    checks.sameClassRole:HookScript("OnEnter", function(check)
+        host:ShowHintTooltip(check, UI:T("sameClassRole"), UI:T("sameClassRoleHint"), { allowModal = true })
+    end)
+    checks.sameClassRole:HookScript("OnLeave", function() host:HideTooltip(true) end)
     Label("includedClasses")
     local classChecks, checkedClasses = {}, nil
     local classNames = _G.LOCALIZED_CLASS_NAMES_MALE or {}
@@ -231,7 +235,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
 
         y = Section(sections[1], 0, y, wide and 2 or 1, span)
         Put(labels.includedClasses, 0, y)
-        local classColumns = span >= 376 and 3 or span >= 256 and 2 or 1
+        local classColumns = span >= 420 and 3 or span >= 256 and 2 or 1
         local classWidth = (span - (classColumns - 1) * 12) / classColumns
         for index, check in ipairs(classChecks) do
             local column = (index - 1) % classColumns
