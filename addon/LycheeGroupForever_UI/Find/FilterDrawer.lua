@@ -8,6 +8,8 @@ local roleDefs = {
     { key = "healer", role = "HEALER" },
     { key = "dps", role = "DAMAGER" },
 }
+local classRoleValues = { false, "TANK", "HEALER", "DAMAGER" }
+local classRoleLabels = { "roleMatchAuto", "tank", "healer", "dps" }
 local classIDs = A.Platform.WorldData.ClassIDs
 local classes = {}
 for class in pairs(classIDs) do classes[#classes + 1] = class end
@@ -140,6 +142,12 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         host:ShowHintTooltip(check, UI:T("sameClassRole"), UI:T("sameClassRoleHint"), { allowModal = true })
     end)
     checks.sameClassRole:HookScript("OnLeave", function() host:HideTooltip(true) end)
+    local classRoleLabel = Label("roleMatchTarget")
+    local classRoleTarget = C.Choice(body, 120, Choices(classRoleValues, classRoleLabels),
+        function(value) apply({ sameClassRoleTarget = value }) end)
+    classRoleTarget:SetHeight(36)
+    classRoleLabel:Hide()
+    classRoleTarget:Hide()
     Label("includedClasses")
     local classChecks, checkedClasses = {}, nil
     local classNames = _G.LOCALIZED_CLASS_NAMES_MALE or {}
@@ -166,6 +174,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         local changes = {
             minLevel = false, maxLevel = false, rolesMode = "any", sort = "default", sortDescending = false, notes = false,
             bloodlust = false, sameSpec = false, minMembers = false, maxMembers = false, includedClasses = {},
+            sameClassRoleTarget = false,
         }
         for key in pairs(checks) do changes[key] = false end
         for _, def in ipairs(roleDefs) do changes[def.key] = false end
@@ -181,8 +190,10 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         local maxWidth = math.max(260, parent:GetWidth() - 40)
         local width = math.min(wide and 520 or 440, maxWidth)
         local height = math.min(620, math.max(240, parent:GetHeight() - 96))
-        if self.width == width and self.height == height and self.wide == wide and self.layoutCategory == self.category then return end
+        if self.width == width and self.height == height and self.wide == wide and self.layoutCategory == self.category
+            and self.layoutClassRoleTarget == self.showClassRoleTarget then return end
         self.width, self.height, self.wide, self.layoutCategory = width, height, wide, self.category
+        self.layoutClassRoleTarget = self.showClassRoleTarget
         frame:SetSize(width, height)
         local span = width - 58
         body:SetWidth(span)
@@ -234,6 +245,13 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         end
 
         y = Section(sections[1], 0, y, wide and 2 or 1, span)
+        classRoleLabel:SetShown(self.showClassRoleTarget)
+        classRoleTarget:SetShown(self.showClassRoleTarget)
+        if self.showClassRoleTarget then
+            Put(classRoleLabel, 0, y + 7)
+            Put(classRoleTarget, span - 120, y, 120)
+            y = y + 44
+        end
         Put(labels.includedClasses, 0, y)
         local classColumns = span >= 420 and 3 or span >= 256 and 2 or 1
         local classWidth = (span - (classColumns - 1) * 12) / classColumns
@@ -262,6 +280,16 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
 
     function drawer:Sync(category, filters, count)
         self.category, self.syncing = category, true
+        local showClassRoleTarget = filters.sameClassRole == true
+        if self.showClassRoleTarget and not showClassRoleTarget then ctx:CloseMenuFor(classRoleTarget) end
+        self.showClassRoleTarget = showClassRoleTarget
+        local target = filters.sameClassRoleTarget or false
+        for index, value in ipairs(classRoleValues) do
+            if value == target then
+                classRoleTarget:SetValue(value, UI:T(classRoleLabels[index]))
+                break
+            end
+        end
         local enabled = 0
         for key, check in pairs(checks) do
             check:SetValue(filters[key])

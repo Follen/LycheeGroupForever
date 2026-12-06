@@ -365,7 +365,7 @@ function Guide:Move(direction)
     elseif (step.key == "filter" or step.key == "apply" or step.key == "notes") and self.sandbox then
         self.sandbox:SetFilters({
             lycheeOnly = false, healer = false, tank = false, dps = false,
-            sameClassRole = false, includedClasses = {}, minMembers = false, maxMembers = false,
+            sameClassRole = false, sameClassRoleTarget = false, includedClasses = {}, minMembers = false, maxMembers = false,
         })
     end
     self.suppressAction = nil

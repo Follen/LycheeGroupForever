@@ -44,6 +44,8 @@ local dispatch = {
     end,
     PLAYER_ROLES_ASSIGNED = function() G.Results:InvalidatePlayerRole() end,
     GROUP_ROSTER_UPDATE = function() G.Results:InvalidatePlayerRole() end,
+    PLAYER_TALENT_UPDATE = function() G.Results:InvalidatePlayerRole() end,
+    ACTIVE_TALENT_GROUP_CHANGED = function() G.Results:InvalidatePlayerRole() end,
     PLAYER_LEVEL_UP = function() G.Results:InvalidateView() end,
     ACTIVE_PLAYER_SPECIALIZATION_CHANGED = function() G.Results:InvalidateView() end,
     ADDON_RESTRICTION_STATE_CHANGED = function() Game:Schedule("groupRestriction", 0) end,
@@ -129,6 +131,8 @@ function Game:RefreshSubscriptions()
     SetEvent("LFG_LIST_ROLE_UPDATE", watchListing or searching)
     SetEvent("PLAYER_ROLES_ASSIGNED", searching)
     SetEvent("GROUP_ROSTER_UPDATE", searching)
+    SetEvent("PLAYER_TALENT_UPDATE", searching)
+    SetEvent("ACTIVE_TALENT_GROUP_CHANGED", searching)
     SetEvent("PLAYER_LEVEL_UP", searching)
     SetEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", searching)
     SetEvent("ADDON_RESTRICTION_STATE_CHANGED", searching or creating or watchResults)

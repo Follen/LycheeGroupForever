@@ -4,15 +4,17 @@ local function Zero() return 0 end
 return function(eq, fixture)
     local env, load = fixture()
     local A = load("Locale", "Platform/Compat", "Platform/WorldData")
-    local width, checks, hint, hovered = 560, {}, nil, false
+    local width, checks, choices, hint, hovered = 560, {}, {}, nil, false
     local methods = setmetatable({
         GetWidth = function() return width end,
         GetHeight = function() return 800 end,
         GetFrameLevel = Zero, GetValue = Zero,
         IsShown = function(self) return self.shown end,
+        SetShown = function(self, shown) self.shown = shown end,
         Show = function(self) self.shown = true end,
         Hide = function(self) self.shown = false end,
         SetPoint = function(self, point, parent, relative, x, y) self.x, self.y = x, y end,
+        SetValue = function(self, value, label) self.value, self.choiceLabel = value, label end,
         SetScript = function(self, name, callback) self.scripts[name] = callback end,
         HookScript = function(self, name, callback)
             local prior = self.scripts[name]
@@ -35,6 +37,12 @@ return function(eq, fixture)
         checks[label] = check
         return check
     end
+    function components.Choice(_, _, entries, onChange)
+        local choice = Widget()
+        choice.entries, choice.onChange = entries, onChange
+        choices[#choices + 1] = choice
+        return choice
+    end
     env.CreateFrame = Widget
     local overlays = {}
     function overlays:Register(_, frame, opts) self.frame, self.opts = frame, opts end
@@ -49,8 +57,12 @@ return function(eq, fixture)
     }
     A.UI = { T = function(_, key) return A:T(key) end, PageText = Noop, SetRoleIcon = Noop }
     setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Find/FilterDrawer.lua")), env)()
-    local ctx = { C = components, Theme = {}, Motion = Widget(), SetText = Noop, CloseMenu = Noop }
-    local drawer = A.UI:NewFilterDrawer(host, ctx, Noop)
+    local closedMenu, changes
+    local ctx = {
+        C = components, Theme = {}, Motion = Widget(), SetText = Noop, CloseMenu = Noop,
+        CloseMenuFor = function(_, anchor) closedMenu = anchor end,
+    }
+    local drawer = A.UI:NewFilterDrawer(host, ctx, function(value) changes = value end)
     drawer:Open(2, {}, 0)
     eq(drawer:IsOpen(), true, "filter drawer opened")
     eq(checks.PALADIN.y == checks.WARRIOR.y, true, "two classes share the narrow first row")
@@ -58,6 +70,19 @@ return function(eq, fixture)
     width = 800
     drawer:Reflow()
     eq(checks.HUNTER.y == checks.WARRIOR.y, true, "third class fits in a 462-pixel grid")
+
+    local target = choices[2]
+    local classY = checks.WARRIOR.y
+    eq(target:IsShown(), false, "role choice is hidden while exclusion is off")
+    drawer:Sync(2, { sameClassRole = true }, 0)
+    eq(target:IsShown(), true, "enabling exclusion reveals role choice")
+    eq(target.value, false, "role choice defaults to automatic")
+    eq(target.choiceLabel, A:T("roleMatchAuto"), "automatic role is localized")
+    eq(checks.WARRIOR.y, classY - 44, "showing the choice reflows without resizing the drawer")
+    target.onChange("HEALER")
+    eq(changes.sameClassRoleTarget, "HEALER", "manual role is sent to the filter handler")
+    drawer:Sync(2, { sameClassRole = true, sameClassRoleTarget = "HEALER" }, 0)
+    eq(target.choiceLabel, A:T("healer"), "saved manual role is restored in the choice")
 
     local check = checks[A:T("sameClassRole")]
     for _, locale in ipairs({ "enUS", "zhCN", "zhTW" }) do
@@ -72,6 +97,10 @@ return function(eq, fixture)
         eq(hint, nil, "role hint closes on leave")
         eq(hovered, false, "checkbox hover style clears")
     end
+    drawer:Sync(2, { sameClassRoleTarget = "HEALER" }, 0)
+    eq(target:IsShown(), false, "disabling exclusion hides the role choice")
+    eq(closedMenu, target, "hiding the role choice closes its menu")
+    eq(checks.WARRIOR.y, classY, "hiding the choice restores the original layout")
     drawer:Close()
     eq(drawer:IsOpen(), false, "filter drawer closed")
 end

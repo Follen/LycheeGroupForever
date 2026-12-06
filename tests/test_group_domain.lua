@@ -300,7 +300,7 @@ local function TestAdapters(eq, fixture)
     }
     local categoryIDs = { [2] = { 827, 999, 805, secret }, [114] = { 701 }, [116] = { 903 } }
     env.LFGUtil_GetFilteredActivities = function(id) return categoryIDs[id] end
-    local nativeRows, nativeIDs, nativeLeaders, nativeMembers = {}, {}, {}, {}
+    local nativeRows, nativeIDs, nativeLeaders, nativeMembers, nativeCounts = {}, {}, {}, {}, {}
     local create, update, remove, search
     local savedRoles = { tank = false, healer = true, dps = false }
     env.C_LFGListRoles = {
@@ -333,7 +333,8 @@ local function TestAdapters(eq, fixture)
         GetSearchResultInfo = function(id) rowReads = rowReads + 1; return nativeRows[id] end,
         GetSearchResultLeaderInfo = function(id) return nativeLeaders[id] end,
         GetSearchResultPlayerInfo = function(id, index) return nativeMembers[id] and nativeMembers[id][index] end,
-        GetSearchResultMemberCounts = function()
+        GetSearchResultMemberCounts = function(id)
+            if nativeCounts[id] ~= nil then return nativeCounts[id] or nil end
             return { LEADER_ROLE_DAMAGER = true, LEADER_ROLE_HEALER = true, TANK_REMAINING = 0 }
         end,
         GetSearchResultEncounterInfo = function() return { "Lucifron", secret, "Magmadar" } end,
@@ -725,13 +726,23 @@ local function TestAdapters(eq, fixture)
         eq(unit, "player")
         return playerClass == "WARRIOR", false, true
     end
+    local specRole = "DAMAGER"
+    env.C_SpecializationInfo.GetSpecializationInfo = function() return 71, "Arms", nil, 1, specRole end
     Emit("GROUP_ROSTER_UPDATE")
     Advance(0)
-    Visible("71,72,73,74", "solo Warrior with two roles selected")
+    Visible("72,74", "solo Warrior with two roles selected uses damage specialization")
+    specRole = "TANK"
+    Emit("PLAYER_TALENT_UPDATE")
+    Advance(0)
+    Visible("71,73,74", "changing to a tank specialization refreshes the filter")
     pending = { tank = false, healer = false, dps = false }
     Emit("LFG_LIST_ROLE_UPDATE")
     Advance(0)
-    Visible("71,72,73,74", "solo Warrior with two roles available")
+    Visible("71,73,74", "a known specialization works without selected roles")
+    env.C_SpecializationInfo.GetSpecialization = function() end
+    Emit("ACTIVE_TALENT_GROUP_CHANGED")
+    Advance(0)
+    Visible("71,72,73,74", "two available roles without a known specialization remain ambiguous")
     pending = nil
     Emit("LFG_LIST_ROLE_UPDATE")
     Advance(0)
@@ -740,6 +751,32 @@ local function TestAdapters(eq, fixture)
     Emit("LFG_LIST_ROLE_UPDATE")
     Advance(0)
     Visible("72,74")
+
+    nativeLeaders[73].lfgRoles = { tank = false, healer = false, dps = true }
+    nativeCounts[73] = false
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 73)
+    Advance(0)
+    Visible("72,74", "solo damage role without aggregate counts")
+
+    nativeLeaders[73].lfgRoles.dps = false
+    nativeLeaders[73].lfgRoles.tank = true
+    nativeCounts[73] = { LEADER_ROLE_DAMAGER = true }
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    Advance(0.21)
+    Visible("72,73,74", "bulk refresh observes solo role change despite stale counts")
+
+    pending = { tank = true, dps = true }
+    Emit("LFG_LIST_ROLE_UPDATE")
+    Advance(0)
+    Visible("71,72,73,74")
+    eq(group:SetFilters({ sameClassRoleTarget = "DAMAGER" }), true)
+    Advance(0)
+    Visible("72,73,74")
+    eq(group:SetFilters({ sameClassRoleTarget = "TANK" }), true)
+    Advance(0)
+    Visible("71,74")
+    eq(group:SetFilters({ sameClassRoleTarget = false }), true)
+    Advance(0)
 
     playerClass, pending, savedRoles = "MAGE", nil, nil
     Emit("LFG_LIST_ROLE_UPDATE")
@@ -809,6 +846,8 @@ local function TestAdapters(eq, fixture)
     group:Detach(searchView)
     eq(frame.events.PLAYER_ROLES_ASSIGNED, nil)
     eq(frame.events.GROUP_ROSTER_UPDATE, nil)
+    eq(frame.events.PLAYER_TALENT_UPDATE, nil)
+    eq(frame.events.ACTIVE_TALENT_GROUP_CHANGED, nil)
     eq(frame.events.LFG_LIST_ROLE_UPDATE, nil)
 end
 

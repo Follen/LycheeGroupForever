@@ -21,6 +21,7 @@ local dirtyIDs, dirtyAlt = {}, {}
 local total, category, filters = 0, nil, P.Normalize()
 local full, viewDirty = nil, nil
 local roles = { "TANK", "HEALER", "DAMAGER" }
+local rolePrefsKeys = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
 local roleRemKeys = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
 local soloRoleKeys = { TANK = "LEADER_ROLE_TANK", HEALER = "LEADER_ROLE_HEALER", DAMAGER = "LEADER_ROLE_DAMAGER" }
 local bulkInterval = 0.2
@@ -130,7 +131,8 @@ local function ReadCounts(id, reuse, solo)
         result[remKey] = PublicNumber(counts[remKey])
         if solo then
             local key = soloRoleKeys[role]
-            result[key] = C.CleanValue(counts[key]) == true
+            local value = C.CleanValue(counts[key])
+            result[key] = value == true or (type(value) == "number" and value > 0)
         end
     end
     return result
@@ -263,7 +265,7 @@ local function Capture(id, existing, forceRoster)
         and existing.partyGUID == pGUID and existing.numMembers == members
         and existing.rawLeaderName == infoLeaderName and infoLeaderName ~= nil
         and existing.leaderClass ~= nil
-        and not (members == 1 and existing.rosterCounts ~= nil)
+        and not (members == 1 and (filters.sameClassRole or existing.rosterCounts ~= nil))
         and (existing.rosterMembers ~= nil or existing.rosterCounts ~= nil)
 
     local facts = partyFacts[id]
@@ -297,6 +299,14 @@ local function Capture(id, existing, forceRoster)
         leaderSpecID = leaderSpecName and W.FindSpec(leaderClass, leaderSpecName) or nil
         leaderLevel = leader and PublicNumber(leader.level)
         leaderRole = leader and PublicString(leader.assignedRole)
+        if members == 1 or row.numMembers == 1 then
+            local advertised = members == 1 and leader and PublicTable(leader.lfgRoles)
+            for _, role in ipairs(roles) do
+                local value = advertised and C.CleanValue(advertised[rolePrefsKeys[role]])
+                if type(value) ~= "boolean" then value = nil end
+                row[soloRoleKeys[role]] = value
+            end
+        end
         local prevCounts = row.rosterCounts
         local prevMemberCounts = row.memberCounts
         if prevMemberCounts and type(prevMemberCounts) == "table" and prevMemberCounts ~= prevCounts then
@@ -448,10 +458,14 @@ local function CollectParty(row, readSpecs, readClassRoles)
             end
         end
     end
-    if readClassRoles and row.numMembers == 1 and row.memberCounts then
+    if readClassRoles and row.numMembers == 1 then
         local class = row.leaderClass or next(classes)
         for _, role in ipairs(roles) do
-            if row.memberCounts[soloRoleKeys[role]] then F.AddClassRole(classes, class, role) end
+            local key = soloRoleKeys[role]
+            local advertised = row[key]
+            if advertised == true or (advertised == nil and row.memberCounts and row.memberCounts[key]) then
+                F.AddClassRole(classes, class, role)
+            end
         end
     end
     facts = Pop(setPool)
@@ -530,24 +544,33 @@ local function DecorateRow(row, needRoles, needParty, needClassRoles, level, not
     end
 end
 
+local function SingleRole(tank, healer, dps)
+    if tank and not healer and not dps then return "TANK" end
+    if healer and not tank and not dps then return "HEALER" end
+    if dps and not tank and not healer then return "DAMAGER" end
+end
+
 local function PlayerRole()
     local assigned = PublicString(UnitGroupRolesAssigned("player"))
     if soloRoleKeys[assigned] then return assigned end
     local selected = G:GetRoles()
     local tank, healer, dps
     if selected then tank, healer, dps = selected.tank, selected.healer, selected.dps end
+    local chosen = SingleRole(tank, healer, dps)
+    if chosen then return chosen end
+    local _, _, _, specRole = W.GetPlayerSpec()
+    specRole = PublicString(specRole)
+    if soloRoleKeys[specRole] then return specRole end
     if not (tank or healer or dps) then
         tank, healer, dps = UnitGetAvailableRoles("player")
         if C.IsSecret(tank) or C.IsSecret(healer) or C.IsSecret(dps) then return end
+        return SingleRole(tank, healer, dps)
     end
-    if tank and not healer and not dps then return "TANK" end
-    if healer and not tank and not dps then return "HEALER" end
-    if dps and not tank and not healer then return "DAMAGER" end
 end
 
 local function Rebuild(forcedChanged, onlyIDs)
     scratchPlayer.class = (filters.sameClass or filters.sameClassRole) and PublicString(select(2, UnitClass("player"))) or nil
-    scratchPlayer.role = filters.sameClassRole and scratchPlayer.class and PlayerRole() or nil
+    scratchPlayer.role = filters.sameClassRole and scratchPlayer.class and (filters.sameClassRoleTarget or PlayerRole()) or nil
     local needClassRoles = scratchPlayer.role ~= nil
     local needParty = filters.bloodlust or filters.sameClass or filters.sameSpec or needClassRoles
         or (filters.includedClasses and next(filters.includedClasses) ~= nil)
