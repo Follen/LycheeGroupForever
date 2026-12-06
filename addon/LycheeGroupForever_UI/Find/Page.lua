@@ -78,15 +78,9 @@ local function SetSafeTitle(ctx, label, result)
         ctx:Color(label, relColor or ctx.Theme.text)
         return
     end
-    local comment = result.comment
-    if type(comment) == "string" and comment ~= "" then
-        ctx:SetText(label, comment)
-        ctx:Color(label, relColor or ctx.Theme.text)
-    else
-        local fallback = result.activityName ~= "" and result.activityName or UI:T("unknown")
-        ctx:SetText(label, fallback)
-        ctx:Color(label, relColor or ctx.Theme.muted)
-    end
+    local text, isFallback = P.GroupTitle(result)
+    ctx:SetText(label, text)
+    ctx:Color(label, relColor or (isFallback and ctx.Theme.muted or ctx.Theme.text))
 end
 
 local function ReadSavedApplyRoles(group)
@@ -677,9 +671,7 @@ UI.Pages.find = function(host, container, ctx)
     local function RenderAppRow(row, guid)
         local app = page.appByGUID[guid]
         if not app then return end
-        local titleText = (app.comment and app.comment ~= "") and app.comment
-            or (app.activityName and app.activityName ~= "" and app.activityName)
-            or UI:T("unknown")
+        local titleText = P.GroupTitle(app)
         ctx:SetText(row.titleCell, titleText)
         UI:SetActivityIcon(row.actIcon, app)
         ctx:SetText(row.actLabel, (app.activityName and app.activityName ~= "") and app.activityName or UI:T("unknown"))

@@ -309,6 +309,10 @@ local function Capture(id, existing, forceRoster)
     local voiceMode = PublicNumber(info.voiceMode)
     local generalPlaystyle = PublicNumber(info.generalPlaystyle)
     local newPlayerFriendly = C.CleanValue(info.newPlayerFriendly) == true
+    local name = PublicString(info.name)
+    local nameLower = (name and name ~= "")
+        and ((existing and row.name == name and row.nameLower) or name:lower())
+        or ""
     local commentSecret = C.IsSecret(info.comment)
     local comment = not commentSecret and PublicString(info.comment) or nil
 
@@ -323,6 +327,8 @@ local function Capture(id, existing, forceRoster)
     local mutated = not existing
         or row.activityID ~= activity.id
         or row.activityName ~= compactActivityName
+        or row.fullActivityName ~= fullActivityName
+        or row.name ~= name
         or row.leaderName ~= leaderName
         or row.leaderClass ~= leaderClass
         or row.leaderLevel ~= cleanLevel
@@ -368,7 +374,8 @@ local function Capture(id, existing, forceRoster)
     row.rosterMembers = rosterMembers
     row.rosterCounts = rosterCounts
     row.memberCounts = nil
-    row.name = PublicString(info.name)
+    row.name = name
+    row.nameLower = nameLower
     row.comment = comment
     row.rawComment = info.comment
     row.commentSecret = commentSecret

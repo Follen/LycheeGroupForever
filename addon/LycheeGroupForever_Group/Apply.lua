@@ -142,6 +142,8 @@ function App:ApplyToResult(id, guid, leader, roles, note)
         activityID = row.activityID,
         mapID = row.mapID,
         activityName = row.activityName,
+        fullActivityName = row.fullActivityName,
+        name = row.name,
         comment = row.comment,
         leaderName = leader,
         leaderKey = I.CanonicalKey(leader),

@@ -245,6 +245,27 @@ local function TestResultsPooling(eq)
     for _ = 1, 3 do TogglePartyFilters() end
     local toggleKB = MeasureKB(TogglePartyFilters)
     eq(toggleKB < 12, true, "one warm 220-row party filter toggle must allocate < 12 KB, got " .. tostring(toggleKB))
+
+    for id = 1, 190 do
+        infoByID[id].name = "UniqueMixedTitle" .. id
+    end
+    g.Results:QueueFull()
+    g.Results:Flush()
+    local rows = g.Results:GetView().byID
+    local fMiss = g.Preferences.Normalize({ keyword = "nomatch-token-xyz" })
+    local fHit = g.Preferences.Normalize({ keyword = "uniquemixedtitle190" })
+    local out = {}
+    local function RunNameKeywordPass()
+        g.FilterSort.Select(rows, fMiss, {}, out)
+        eq(#out, 0, "miss keyword returns 0")
+        g.FilterSort.Select(rows, fHit, {}, out)
+        eq(#out, 1, "hit keyword matches listing name")
+    end
+    for _ = 1, 2 do RunNameKeywordPass() end
+    local nameFilterKB = MeasureKB(function()
+        for _ = 1, 5 do RunNameKeywordPass() end
+    end)
+    eq(nameFilterKB < 1, true, "5 warm 190-row name keyword filter passes must allocate < 1 KB, got " .. tostring(nameFilterKB))
 end
 
 local function TestFilterSortZeroClosure(eq)
