@@ -203,7 +203,7 @@ $allowedGlobals = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
     "SlashCmdList", "STANDARD_TEXT_FONT", "StaticPopup_Show", "string", "table", "time",
     "tonumber", "tostring", "type", "UIParent", "UISpecialFrames", "UNIT_NAME_FONT",
     "UnitClass", "UnitExists", "UnitGetAvailableRoles", "UnitGroupRolesAssigned",
-    "UnitGUID", "UnitIsConnected", "UnitIsGroupLeader", "UnitIsPlayer", "UnitIsUnit",
+    "UnitGUID", "UnitIsConnected", "UnitIsGroupAssistant", "UnitIsGroupLeader", "UnitIsPlayer", "UnitIsUnit",
     "UnitLevel", "UnitName", "UnitNameUnmodified", "unpack", "wipe", "WOW_PROJECT_ID"
 ))
 

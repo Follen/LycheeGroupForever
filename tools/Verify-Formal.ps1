@@ -91,6 +91,16 @@ $mutations = [ordered]@{
         'create-thread-on-outgoing' = 'ExcludedSendersNeverCaptured'
         'accept-applicant-whisper' = 'ExcludedSendersNeverCaptured'
     }
+    StableResultsFsm = [ordered]@{
+        'remove-delisted-on-pending' = 'StableOrderOnLiveUpdates'
+        'reorder-on-pending-update' = 'StableOrderOnLiveUpdates'
+        'full-refresh-on-background-event' = 'StableOrderOnLiveUpdates'
+        'leak-party-facts-on-delist' = 'DelistedReleasesPartyFacts'
+        'resurrect-delisted-row' = 'DelistedMonotonicUntilRefresh'
+        'allow-click-delisted-row' = 'NoDelistedInteraction'
+        'skip-dim-reset-on-refresh' = 'VisibleMatchesDimmedState'
+        'leave-orphan-delisted-on-redraw' = 'NoOrphanOrDuplicateVisible'
+    }
 }
 $knownFindings = [ordered]@{
     SearchListingFsm = @('BrowseExitClearsBackoff')

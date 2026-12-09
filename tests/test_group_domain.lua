@@ -194,9 +194,9 @@ local function TestAdapters(eq, fixture)
     local env, load = fixture()
     local A = load("Locale", "Core/Events", "Core/Registry", "Core/Loader", "Platform/Compat",
         "Platform/Identity", "Platform/WorldData", "Configuration", "FindPreferences", "Core")
-    local now, timers, frame, calls, tells = 0, {}, nil, {}, {}
+    local now, timers, frame, calls, tells, invites = 0, {}, nil, {}, {}, {}
     local bulkReads, rowReads, friendReads, activityRequests = 0, 0, 0, 0
-    local pending, active, grouped, authority, locked = nil, nil, false, true, false
+    local pending, active, grouped, authority, assistant, locked = nil, nil, false, true, false, false
     local voiceProvider, voiceChannel, voiceEnabled, writes = "10", nil, true, {}
     local playerClass, playerRole, secret = "MAGE", "NONE", {}
     env.issecretvalue = function(value) return value == secret end
@@ -244,7 +244,10 @@ local function TestAdapters(eq, fixture)
         CanManageListing = function() return authority end,
     }
     env.IsInGroup = function() return grouped end
+    env.IsInRaid = function() return false end
     env.UnitIsGroupLeader = function() return authority end
+    env.UnitIsGroupAssistant = function() return assistant end
+    env.C_PartyInfo = { InviteUnit = function(target) invites[#invites + 1] = target end }
     env.GetNumGroupMembers = function() return grouped and 3 or 0 end
     env.UnitLevel = function() return 60 end
     env.UnitClass = function() return "Mage", playerClass end
@@ -540,6 +543,35 @@ local function TestAdapters(eq, fixture)
     nativeRows[id] = raid
     eq(#tells, 1)
 
+    local origMembers = raid.numMembers
+    eq(group:CanInviteResult(group:GetResult(id)), false)
+    eq(group:InviteResult(id, guid, leader), false)
+    eq(#invites, 0)
+    eq(group:SetFilters({ bloodlust = false }), true)
+    raid.numMembers = 1
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", id)
+    Advance(0)
+    grouped, authority, assistant = false, false, false
+    eq(group:CanInviteResult(group:GetResult(id)), true)
+    eq(group:InviteResult(id, guid, leader), true)
+    eq(invites[1], "Jaina-Proudmoore")
+    grouped, authority, assistant = true, false, false
+    eq(group:CanInviteResult(group:GetResult(id)), false)
+    eq(group:InviteResult(id, guid, leader), false)
+    eq(#invites, 1)
+    assistant = true
+    eq(group:CanInviteResult(group:GetResult(id)), true)
+    eq(group:InviteResult(id, guid, leader), true)
+    eq(#invites, 2)
+    raid.numMembers = 2
+    eq(group:InviteResult(id, guid, leader), false)
+    eq(#invites, 2)
+    raid.numMembers = origMembers
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", id)
+    eq(group:SetFilters({ bloodlust = true }), true)
+    Advance(0)
+    grouped, authority, assistant = false, true, false
+
     nativeLeaders[7] = { name = raid.leaderName, classFilename = "MAGE", specName = "Fire", level = 59 }
     Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 7)
     Advance(0)
@@ -806,8 +838,32 @@ local function TestAdapters(eq, fixture)
     nativeMembers[74][1].assignedRole = "NONE"
     Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 74)
     Advance(0.21)
-    Visible("72,74")
+    Visible("71,74", "live background updates preserve visible row order without shifting rows")
     eq(group:GetChangedResults()[74], true)
+
+    nativeRows[71].isDelisted = true
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 71)
+    Advance(0)
+    Visible("71,74", "delisted row stays in place as dimmed placeholder instead of shifting 74 up")
+    eq(group:GetResult(71).isDelisted, true, "delisted placeholder marked isDelisted")
+    eq(group:GetChangedResults()[71], true, "delisted placeholder emits single-row change")
+
+    nativeIDs = { 72, 73, 74 }
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    Advance(0.21)
+    Visible("71,74", "background list update keeps delisted placeholder and stable visible order")
+    eq(group:GetResult(71).isDelisted, true)
+
+    eq(group:SetFilters({ sameClassRole = true }), true)
+    Advance(0)
+    Visible("72,74", "explicit filter redraw purges delisted placeholder and applies latest background updates")
+
+    nativeRows[71].isDelisted = false
+    nativeIDs = { 71, 72, 73, 74 }
+    eq(group:SearchFromClick(), true)
+    Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    Advance(0.21)
+    Visible("72,74", "explicit refresh rebuilds cleanly from live results")
 
     playerRole = "TANK"
     Emit("PLAYER_ROLES_ASSIGNED")

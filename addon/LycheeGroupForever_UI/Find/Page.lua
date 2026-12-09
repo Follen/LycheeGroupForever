@@ -977,7 +977,7 @@ UI.Pages.find = function(host, container, ctx)
         row:SetScript("OnDoubleClick", function(control, button)
             if button ~= "LeftButton" or self.clickRow ~= control or not control._hitVisible then return end
             local result = self.rows[control.key]
-            if result and result.id == self.clickID and result.partyGUID == self.clickGUID and result.leaderName == self.clickName then
+            if result and not result.isDelisted and result.id == self.clickID and result.partyGUID == self.clickGUID and result.leaderName == self.clickName then
                 if result.isLychee then
                     if A:GetSetting("autoApply") == true and not (self.group and self.group.isGuideSandbox) then
                         local saved = ReadSavedApplyRoles(self.group)
@@ -1001,6 +1001,8 @@ UI.Pages.find = function(host, container, ctx)
     local function Render(row, id)
         local result = page.rows[id]
         if not result then return end
+        local delisted = result.isDelisted == true
+        if row.SetAlpha then row:SetAlpha(delisted and 0.45 or 1) end
         row.squad:Update(result.rosterMembers, result.rosterCounts, result.maxNumPlayers, nil, result.leaderKey,
             result.numMembers, result.id)
         SetSafeTitle(ctx, row.cells.title, result)
@@ -1012,6 +1014,9 @@ UI.Pages.find = function(host, container, ctx)
         if app and app.status ~= "cancelled" then
             ctx:SetText(row.cells.age, UI:T(app.status))
             ctx:Color(row.cells.age, UI:StatusColor(app.status))
+        elseif delisted then
+            ctx:SetText(row.cells.age, UI:T("delisted"))
+            ctx:Color(row.cells.age, theme.dim)
         else
             ctx:SetText(row.cells.age, P.FormatAge(result.age))
             ctx:Color(row.cells.age, theme.muted)
@@ -1467,25 +1472,35 @@ UI.Pages.find = function(host, container, ctx)
         local result = self.rows[id]
         if not result then return end
         if button == "LeftButton" then
+            if result.isDelisted then
+                self.clickRow = nil
+                return
+            end
             self.clickRow, self.clickID, self.clickGUID, self.clickName = row, id, result.partyGUID, result.leaderName
             return
         end
         self.clickRow = nil
         self:HideTooltip()
+        local delisted = result.isDelisted == true
         local identity = LeaderIdentity(result)
         local isSandbox = self.group and self.group.isGuideSandbox == true
         local canNote = result.leaderKey and (isSandbox or A:GetSetting("notesEnabled"))
         local app = self.group:GetApplicationForGUID(result.partyGUID)
         local isApplied = app and (app.status == "applied" or app.status == "invited")
         local menu = {}
-        if result.isLychee then
+        if result.isLychee and not delisted then
             if isApplied then
                 menu[#menu + 1] = { value = "cancelApp", label = UI:T("cancelApplication") }
             else
                 menu[#menu + 1] = { value = "apply", label = UI:T("apply") }
             end
         end
-        menu[#menu + 1] = { value = "whisper", label = UI:PageText("whisperLeader"), disabled = not (result.leaderName and result.partyGUID) }
+        if not delisted and not isSandbox and (result.numMembers or 0) == 1 and not result.hasSelf
+            and result.leaderName and result.leaderName ~= "" then
+            local canInvite = self.group and self.group.CanInviteResult and self.group:CanInviteResult(result) == true
+            menu[#menu + 1] = { value = "invite", label = UI:T("invitePlayer"), disabled = not canInvite }
+        end
+        menu[#menu + 1] = { value = "whisper", label = UI:PageText("whisperLeader"), disabled = delisted or not (result.leaderName and result.partyGUID) }
         menu[#menu + 1] = { value = "edit", label = UI:T("edit") .. " · " .. UI:T("notes"), disabled = not canNote }
         menu[#menu + 1] = { value = "blocked", label = UI:PageText("block"), disabled = not canNote }
         menu[#menu + 1] = { value = "recommended", label = UI:PageText("recommend"), disabled = not canNote }
@@ -1499,6 +1514,9 @@ UI.Pages.find = function(host, container, ctx)
                 if not ok and err then UI:ShowNotice(err) end
                 self:SyncApplications()
                 self:UpdateResults({ [result.id] = true })
+            elseif action == "invite" then
+                local ok, err = self.group:InviteResult(result.id, result.partyGUID, result.leaderName)
+                if not ok and err then UI:ShowNotice(err) end
             elseif action == "whisper" then
                 self:Whisper(result)
             elseif action == "copy" then

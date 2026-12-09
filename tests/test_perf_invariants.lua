@@ -227,6 +227,19 @@ local function TestResultsPooling(eq)
     eq(g.Results:GetIDsForNote(oldLeaderKey)[201], nil, "old leader evicted on pending leader transfer")
     eq(g.Results:GetIDsForNote(newLeaderKey)[201], true, "new leader indexed on pending leader transfer")
 
+    local delistedRow = g.Results:GetRawResult(201)
+    infoByID[201].isDelisted = true
+    g.Results:QueueUpdate(201)
+    g.Results:Flush()
+    eq(g.Results:GetRawResult(201) == delistedRow, true, "delisted visible row stays pooled in place")
+    eq(delistedRow.isDelisted, true, "delisted visible row flagged isDelisted")
+    eq(g.Results:GetIDsForNote(newLeaderKey)[201], true, "delisted placeholder retains leader index until purge")
+    g.Results:SetFilters({ tank = true })
+    g.Results:Flush()
+    eq(g.Results:GetRawResult(201), nil, "explicit filter redraw purges delisted placeholder")
+    eq(g.Results:GetIDsForNote(newLeaderKey)[201], nil, "purged delisted placeholder releases leader index")
+    infoByID[201].isDelisted = false
+
     for id = 141, 200 do Dungeon(id) end
     for id = 1, 220 do searchIDs[id] = id end
     g.Results:SetFilters({})

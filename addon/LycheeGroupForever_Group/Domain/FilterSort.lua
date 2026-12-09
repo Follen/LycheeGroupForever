@@ -195,7 +195,7 @@ end
 
 local compareFields = {
     "rev", "activityID", "activityName", "fullActivityName", "name", "leaderName", "leaderClass", "leaderLevel",
-    "numMembers", "age", "comment", "commentSecret", "isLychee", "isFriend", "isGuildMate",
+    "numMembers", "age", "comment", "commentSecret", "isDelisted", "isLychee", "isFriend", "isGuildMate",
     "numBNetFriends", "numCharFriends", "numGuildMates", "noteType", "noteReason", "blocked",
 }
 

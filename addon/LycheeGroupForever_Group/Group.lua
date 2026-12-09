@@ -142,6 +142,8 @@ function G:GetSnapshot() return self.Results:GetSnapshot() end
 function G:GetChangedResults() return self.Results:GetChangedResults() end
 function G:GetIDsForNote(key) return self.Results:GetIDsForNote(key) end
 function G:WhisperResult(id, guid, leader) return self.Whisper:Send(id, guid, leader) end
+function G:CanInviteResult(result) return self.Whisper:CanInviteResult(result) end
+function G:InviteResult(id, guid, leader) return self.Whisper:Invite(id, guid, leader) end
 function G:ApplyToResult(id, guid, leader, roles, note) return self.Apply:ApplyToResult(id, guid, leader, roles, note) end
 function G:CancelApplication(partyGUID) return self.Apply:CancelApplication(partyGUID) end
 function G:GetApplications(categoryID) return self.Apply:GetApplications(categoryID) end

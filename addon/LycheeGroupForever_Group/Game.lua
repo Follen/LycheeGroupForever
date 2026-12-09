@@ -44,7 +44,7 @@ local dispatch = {
     LFG_LIST_SEARCH_RESULTS_RECEIVED = function() G.Search:Complete() end,
     LFG_LIST_SEARCH_FAILED = function(reason) G.Search:OnSearchFailed(reason) end,
     LFG_LIST_UPDATE_SEARCH_RESULTS = function()
-        if G:HasViews("search") and G.Search.state == "done" then G.Results:QueueFull() end
+        if G:HasViews("search") and G.Search.state == "done" then G.Results:QueueBackgroundRefresh() end
     end,
     LFG_LIST_SEARCH_RESULT_UPDATED = function(id)
         if G:HasViews("search") and G.Search.state == "done" then G.Results:QueueUpdate(id) end

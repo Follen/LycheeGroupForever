@@ -365,6 +365,14 @@ function Sandbox:WhisperResult()
     return true
 end
 
+function Sandbox:CanInviteResult()
+    return false
+end
+
+function Sandbox:InviteResult()
+    return false
+end
+
 function Sandbox:ApplyToResult(id, guid, leader)
     local row = self.view.byID[id]
     self.applications[guid] = {

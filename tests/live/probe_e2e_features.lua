@@ -282,9 +282,25 @@ Step(0.5, function()
         "WhisperMonitor should be idle when no listing is active")
     local parsedLevel, parsedRole = group.WhisperInbox.ParseHints("39防战", "WARRIOR")
     assert(parsedLevel == 39 and parsedRole == "TANK", "WhisperInbox.ParseHints failed live")
+    assert(type(group.CanInviteResult) == "function" and type(group.InviteResult) == "function",
+        "Solo right-click invite API missing")
+    assert(group:CanInviteResult({ numMembers = 1, leaderName = "Verify Solo", isDelisted = false, hasSelf = false }) == true,
+        "CanInviteResult rejected eligible solo listing")
+    assert(group:CanInviteResult({ numMembers = 2, leaderName = "Verify Group", isDelisted = false, hasSelf = false }) == false,
+        "CanInviteResult accepted multi-member listing")
+    assert(group:CanInviteResult({ numMembers = 1, leaderName = "Verify Delisted", isDelisted = true, hasSelf = false }) == false,
+        "CanInviteResult accepted delisted listing")
+    assert(type(group.Results.QueueBackgroundRefresh) == "function",
+        "Results.QueueBackgroundRefresh missing")
+    local sqBorder = ui:GetMemberBorderPath(ui:GetContext(), false)
+    assert(type(sqBorder) == "string" and sqBorder:find("member-square-border.tga", 1, true) ~= nil,
+        "Square member border texture mismatch")
+    assert(ui:T("delisted") ~= "delisted" and ui:T("invitePlayer") ~= "invitePlayer",
+        "Delisted or invitePlayer localization missing")
     evidence.classIconsAndWhispers = {
         classIconCount = classCount, classToggleVerified = true,
         whisperMonitorIdle = true, parsedLevel = parsedLevel, parsedRole = parsedRole,
+        soloInviteEligible = true, stableBgRefresh = true, squareBorderPath = sqBorder,
     }
     Sample("find_visual_and_protocol")
 end)

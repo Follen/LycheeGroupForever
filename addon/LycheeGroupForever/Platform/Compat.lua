@@ -87,6 +87,14 @@ function C.SendAddonWhisper(prefix, message, target)
     return result == 0 or result == true, result
 end
 
+function C.CanInviteToGroup()
+    local grouped = (type(IsInRaid) == "function" and C.CleanValue(IsInRaid()) == true)
+        or (type(IsInGroup) == "function" and C.CleanValue(IsInGroup()) == true)
+    if not grouped then return true end
+    return (type(UnitIsGroupLeader) == "function" and C.CleanValue(UnitIsGroupLeader("player")) == true)
+        or (type(UnitIsGroupAssistant) == "function" and C.CleanValue(UnitIsGroupAssistant("player")) == true)
+end
+
 function C.InviteUnit(target)
     target = C.CleanValue(target)
     if type(target) ~= "string" or target == "" then return false end
