@@ -7,7 +7,7 @@
 ## Notes-zhCN: 无限服组队与玩家记录。
 ## Notes-zhTW: 無限服組隊與玩家紀錄。
 ## Author: FollenFang
-## Version: 1.0.6
+## Version: 1.0.7
 ## SavedVariables: LycheeGroupForeverDB
 ## SavedVariablesPerCharacter: LycheeGroupForeverPrefsDB
 ## OptionalDeps: EllesmereUI, EllesmereUIDataBars

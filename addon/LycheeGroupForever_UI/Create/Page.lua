@@ -15,6 +15,26 @@ local function CopyArray(source)
     return copy
 end
 
+local function RoleTokenToTable(token)
+    return {
+        tank = token == "TANK",
+        healer = token == "HEALER",
+        dps = token == "DAMAGER",
+    }
+end
+
+local function PickSingleRole(source, canTank, canHealer, canDPS)
+    if type(source) == "table" then
+        if canTank and source.tank == true then return "TANK" end
+        if canHealer and source.healer == true then return "HEALER" end
+        if canDPS and source.dps == true then return "DAMAGER" end
+    end
+    if canDPS then return "DAMAGER" end
+    if canHealer then return "HEALER" end
+    if canTank then return "TANK" end
+    return "DAMAGER"
+end
+
 local function Label(ctx, parent, text, size, color)
     local label = ctx.C.Text(parent, text, size, color)
     label:SetWordWrap(false)
@@ -85,6 +105,7 @@ UI.Pages.create = function(host, container, ctx)
         row.subText:SetWidth(164)
         row.roleIcon = C.Icon(row, 18)
         row.roleIcon:SetPoint("RIGHT", -10, 0)
+        row.roleIcon:Hide()
     end)
 
     local function RenderRosterMember(row, key)
@@ -98,14 +119,25 @@ UI.Pages.create = function(host, container, ctx)
         local spec = UI:SpecName(member)
         local sub = spec or (member.level and member.level > 0 and UI:T("levelValue", member.level)) or ""
         ctx:SetText(row.subText, sub)
-        local role = member.role or member.assignedRole
-        if role and role ~= "NONE" then
+        local role
+        if member.isSelf and not page.rosterIsGrouped then
+            role = page.soloRole or page:GetSoloRole()
+        else
+            local assigned = member.role or member.assignedRole
+            if assigned == "TANK" or assigned == "HEALER" or assigned == "DAMAGER" then
+                role = assigned
+            end
+        end
+        if role then
             UI:SetRoleIcon(row.roleIcon, role)
             row.roleIcon:Show()
+            row.roleToken = role
         else
             row.roleIcon:Hide()
+            row.roleToken = nil
         end
     end
+    page.rosterList = rosterList
 
     local form = CreateFrame("Frame", nil, main)
     form:SetAllPoints()
@@ -147,11 +179,33 @@ UI.Pages.create = function(host, container, ctx)
     pickerMeta:SetPoint("BOTTOMLEFT", 54, 8)
     pickerMeta:SetPoint("RIGHT", -36, 0)
 
+    local roleLabel = Label(ctx, fields, UI:T("yourRole"), "font14", "muted")
+    roleLabel:SetPoint("TOPLEFT", 0, -90)
+    local roleButtons = {}
+    for index, def in ipairs(roles) do
+        local key, roleToken = def[1], def[2]
+        local button = C.Button(fields, UI:T(key), 116, function()
+            page:ToggleRole(key, roleToken)
+        end, {
+            variant = "compact", height = 36, radius = 10,
+            surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" }, textColor = "muted",
+        })
+        button:SetPoint("TOPLEFT", (index - 1) * 126, -114)
+        button.label:ClearAllPoints()
+        button.label:SetPoint("CENTER", 11, 0)
+        local icon = C.Icon(button, 18)
+        icon:SetPoint("RIGHT", button.label, "LEFT", -6, 0)
+        UI:SetRoleIcon(icon, roleToken)
+        button.roleIcon = icon
+        roleButtons[key] = button
+    end
+    page.roleButtons = roleButtons
+
     local descriptionLabel = Label(ctx, fields, UI:T("titleAndComment"), "font14", "muted")
-    descriptionLabel:SetPoint("TOPLEFT", 0, -92)
+    descriptionLabel:SetPoint("TOPLEFT", 0, -164)
     local description = C.Field(fields, 340, 76)
-    description:SetPoint("TOPLEFT", 0, -116)
-    description:SetPoint("TOPRIGHT", 0, -116)
+    description:SetPoint("TOPLEFT", 0, -188)
+    description:SetPoint("TOPRIGHT", 0, -188)
     description:EnableMouse(true)
     description:SetScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" or not page.active then return end
@@ -414,10 +468,78 @@ UI.Pages.create = function(host, container, ctx)
         rosterList:SetViewport(math.max(56, rosterHeight - listTop - 16))
     end
 
+    function page:GetSoloRole()
+        local soloRoles, canTank, canHealer, canDPS
+        if UI.ResolveSoloRoles then
+            soloRoles, canTank, canHealer, canDPS = UI:ResolveSoloRoles(self.group)
+        else
+            local native = self.group and self.group.GetRoles and self.group:GetRoles() or nil
+            soloRoles, canTank, canHealer, canDPS = native, true, true, true
+        end
+        return PickSingleRole(soloRoles, canTank, canHealer, canDPS), canTank, canHealer, canDPS
+    end
+
+    function page:GetSelfGroupRole()
+        for _, member in ipairs(Roster:Get() or {}) do
+            if member.isSelf then
+                local role = member.role or member.assignedRole
+                if role == "TANK" or role == "HEALER" or role == "DAMAGER" then return role end
+                return nil
+            end
+        end
+        local role = type(UnitGroupRolesAssigned) == "function"
+            and A.Platform.Compat.CleanValue(UnitGroupRolesAssigned("player")) or nil
+        if role == "TANK" or role == "HEALER" or role == "DAMAGER" then return role end
+    end
+
+    function page:SyncRoles()
+        local grouped = self.rosterIsGrouped == true
+        local soloRole, canTank, canHealer, canDPS = self:GetSoloRole()
+        self.soloRole = soloRole
+        local avail = { tank = canTank, healer = canHealer, dps = canDPS }
+        local activeRole = grouped and self:GetSelfGroupRole() or soloRole
+        local pending = self.group and self.group:IsListingPending() == true
+        local sandbox = self.group and self.group.isGuideSandbox == true
+        for _, def in ipairs(roles) do
+            local key, roleToken = def[1], def[2]
+            local button = roleButtons[key]
+            local can = avail[key] == true
+            local active = can and activeRole == roleToken
+            button:SetEnabled(can and not pending and (not grouped or not sandbox))
+            button:SetActive(active)
+            button:SetPrimary(active)
+            button:SetAlpha(can and 1 or 0.35)
+            if button.roleIcon then button.roleIcon:SetAlpha(active and 1 or 0.65) end
+        end
+    end
+
+    function page:ToggleRole(key, roleToken)
+        if self.group and self.group:IsListingPending() then return end
+        local soloRole, canTank, canHealer, canDPS = self:GetSoloRole()
+        local avail = { tank = canTank, healer = canHealer, dps = canDPS }
+        if not avail[key] then return end
+        if self.rosterIsGrouped then
+            if self.group and self.group.isGuideSandbox then return end
+            if A.Platform.Compat.SetPlayerRole then A.Platform.Compat.SetPlayerRole(roleToken) end
+            self:SyncRoles()
+            return
+        end
+        if soloRole == roleToken then return end
+        local nextRoles = RoleTokenToTable(roleToken)
+        if UI.SaveSoloRoles then
+            UI:SaveSoloRoles(self.group, nextRoles)
+        elseif self.group and self.group.SetRoles then
+            self.group:SetRoles(nextRoles)
+        end
+        self:SyncRoles()
+        self:SyncRoster()
+    end
+
     function page:Payload()
         local data = self.draft
         return {
             categoryID = data.categoryID, activityIDs = CopyArray(data.activityIDs),
+            roles = not self.rosterIsGrouped and RoleTokenToTable(self:GetSoloRole()) or nil,
             lycheeBeacon = true,
         }
     end
@@ -496,6 +618,7 @@ UI.Pages.create = function(host, container, ctx)
         unlist:SetEnabled(enabled)
         activity:SetEnabled(enabled and not self.editing)
         presets:SetEnabled(enabled and not self.listing)
+        self:SyncRoles()
     end
 
     function page:SyncForm()
@@ -564,6 +687,8 @@ UI.Pages.create = function(host, container, ctx)
     function page:SyncRoster()
         local members = Roster:Get()
         local authority = Roster:GetAuthority()
+        self.rosterIsGrouped = authority and authority.isGrouped == true
+        self.soloRole = self:GetSoloRole()
         ctx:SetText(rosterTitle, authority.isRaid and UI:PageText("currentRaid") or UI:T("yourGroup"))
         ctx:SetText(rosterCount, UI:T("rosterCount", #members))
         raidStrip:SetShown(authority.isRaid == true)
@@ -639,6 +764,17 @@ UI.Pages.create = function(host, container, ctx)
         self.draft = {
             categoryID = preset.categoryID, activityIDs = CopyArray(preset.activityIDs),
         }
+        if not self.rosterIsGrouped and type(preset.roles) == "table"
+            and (preset.roles.tank or preset.roles.healer or preset.roles.dps) then
+            local _, canTank, canHealer, canDPS = self:GetSoloRole()
+            local single = RoleTokenToTable(PickSingleRole(preset.roles, canTank, canHealer, canDPS))
+            if UI.SaveSoloRoles then
+                UI:SaveSoloRoles(self.group, single)
+            elseif self.group and self.group.SetRoles then
+                self.group:SetRoles(single)
+            end
+            self:SyncRoster()
+        end
         self.message = nil
         self:AcquireComment()
         self:SyncForm()
@@ -690,6 +826,9 @@ UI.Pages.create = function(host, container, ctx)
             elseif event == "applicants" then self:SyncApplicants()
             elseif event == "whispers" then self:SyncWhispers()
             elseif event == "presets" then presets:Refresh()
+            elseif event == "roles" then
+                self:SyncRoles()
+                self:SyncRoster()
             elseif event == "permissions" then self:Validate()
             elseif event == "activities" then self:SyncForm() end
         end, self)
@@ -722,6 +861,7 @@ UI.Pages.create = function(host, container, ctx)
         applicantsList:Clear()
         rosterList:Clear()
         self.applicantByKey, self.rosterByKey = {}, {}
+        self.soloRole, self.rosterIsGrouped = nil, nil
         self.comment, self.editing, self.copyComment, self.listing, self.message = nil, nil, nil, nil, nil
     end
 

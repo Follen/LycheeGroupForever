@@ -101,6 +101,16 @@ $mutations = [ordered]@{
         'skip-dim-reset-on-refresh' = 'VisibleMatchesDimmedState'
         'leave-orphan-delisted-on-redraw' = 'NoOrphanOrDuplicateVisible'
     }
+    CreateRoleSyncFsm = [ordered]@{
+        'allow-empty-solo-role' = 'SoloExactlyOne'
+        'allow-multi-solo-role' = 'SoloExactlyOne'
+        'allow-unavailable-class-role' = 'RolesWithinClass'
+        'omit-player-roles-assigned-event' = 'GroupFollowsAssignedRole'
+        'ignore-native-solo-update' = 'SoloMatchesNativeWhenPresent'
+        'omit-payload-roles' = 'PublishContractExact'
+        'publish-solo-roles-when-grouped' = 'PublishContractExact'
+        'allow-combat-set-role' = 'NoCombatGroupRoleWrite'
+    }
 }
 $knownFindings = [ordered]@{
     SearchListingFsm = @('BrowseExitClearsBackoff')

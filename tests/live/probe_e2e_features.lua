@@ -320,6 +320,33 @@ Step(0.06, function()
     local lease = native.lease
     assert(comment:GetParent() == lease.shell and box:GetParent() == lease.stockBox.parent and box:IsVisible(),
         "the leased native edit box is not mounted in the Create form")
+    assert(create.roleButtons and create.roleButtons.tank and create.roleButtons.healer and create.roleButtons.dps,
+        "Create role selector buttons are missing")
+    local soloRole, canTank, canHealer, canDPS = create:GetSoloRole()
+    assert(soloRole == "TANK" or soloRole == "HEALER" or soloRole == "DAMAGER",
+        "Create solo role resolved invalid")
+    assert((not canTank) == (not create.roleButtons.tank:IsEnabled())
+        and (not canHealer) == (not create.roleButtons.healer:IsEnabled())
+        and (not canDPS) == (not create.roleButtons.dps:IsEnabled()),
+        "Create role button availability mismatch")
+    local payload = create:Payload()
+    if not create.rosterIsGrouped then
+        local activeCount = (payload and payload.roles and payload.roles.tank and 1 or 0)
+            + (payload and payload.roles and payload.roles.healer and 1 or 0)
+            + (payload and payload.roles and payload.roles.dps and 1 or 0)
+        assert(activeCount == 1, "Solo Create payload must carry exactly one selected role")
+    end
+    local selfRow = create.rosterList and create.rosterList.rows and create.rosterList.rows[1]
+    assert(selfRow and selfRow:IsVisible() and selfRow.roleIcon and selfRow.roleIcon:IsShown()
+        and (selfRow.roleToken == "TANK" or selfRow.roleToken == "HEALER" or selfRow.roleToken == "DAMAGER"),
+        "Create roster self row did not render a role icon")
+    assert(compat.SetPlayerRole("NONE") == false, "Compat.SetPlayerRole accepted invalid NONE role")
+    evidence.createRoles = {
+        grouped = create.rosterIsGrouped == true,
+        soloRole = soloRole,
+        rosterRole = selfRow.roleToken,
+        payloadSynced = true,
+    }
     Sample("create_leased")
     OpenPage("notes")
     assert(native:GetLeaseState() == "idle" and not native.lease, "lease did not return to idle")

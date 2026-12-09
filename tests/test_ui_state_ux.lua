@@ -5,8 +5,12 @@ local widget = {
     SetAllPoints = Noop, SetPoint = Noop, ClearAllPoints = Noop, SetSize = Noop, SetHeight = Noop, SetWidth = Noop,
     SetFrameStrata = Noop, SetFrameLevel = Noop, EnableMouse = Noop, RegisterForClicks = Noop,
     SetWordWrap = Noop, SetMaxLines = Noop, SetTexture = Noop, SetRotation = Noop, SetVertexColor = Noop, SetJustifyH = Noop, SetColorTexture = Noop,
-    SetGutter = Noop, SetStyle = Noop, SetRowInitializer = Noop, SetViewport = Noop, SetPixelOffset = Noop,
-    SetActive = Noop, SetPrimary = Noop, SetRadius = Noop, SetSurfaceColors = Noop, SetAlpha = Noop,
+    SetGutter = Noop, SetStyle = Noop, SetViewport = Noop, SetPixelOffset = Noop,
+    SetRadius = Noop, SetSurfaceColors = Noop, SetTextColor = Noop,
+    SetRowInitializer = function(self, fn) self.rowInit = fn end,
+    SetActive = function(self, value) self.active = value == true end,
+    SetPrimary = function(self, value) self.primary = value == true end,
+    SetAlpha = function(self, value) self.alpha = value end,
     SetParent = function(self, parent) self.parent = parent end,
     GetParent = function(self) return self.parent end,
     GetFrameLevel = function() return 1 end, GetWidth = function() return 800 end,
@@ -31,10 +35,23 @@ end
 function widget:IsShown() return self.shown end
 function widget:SetShown(value) if value then self:Show() else self:Hide() end end
 function widget:SetEnabled(value) self.enabled = value end
-function widget:SetItems(items) self.items = items end
+local Widget
+function widget:SetItems(items, render)
+    self.items = items
+    self.rendered = {}
+    if self.renderRows and render and self.rowInit then
+        for index, key in ipairs(items or {}) do
+            local row = Widget()
+            row.title, row.meta = Widget(), Widget()
+            self.rowInit(row)
+            render(row, key)
+            self.rendered[index] = row
+        end
+    end
+end
 function widget:Clear() self.items = {} end
 
-local function Widget()
+Widget = function()
     return setmetatable({ shown = true, enabled = true, scripts = {} }, widget)
 end
 
@@ -309,6 +326,162 @@ local function TestWhispers(eq, env, group, host, ctx)
     eq(UI:T("whispers"), "密語消息")
 end
 
+local function TestCreateRoles(eq, env, A, host, ctx)
+    local settings = { applyRoleTank = false, applyRoleHealer = false, applyRoleDps = true }
+    function A:GetSetting(key) return settings[key] end
+    function A:SetSetting(key, value) settings[key] = value end
+    A.Media = function(name) return name end
+    A.UIMedia = function(name) return name end
+    A.Platform.WorldData = { GetSpec = Noop, FindSpec = Noop }
+
+    local canTank, canHealer, canDPS = false, false, true
+    local grouped = false
+    local nativeRoles = { tank = false, healer = false, dps = false }
+    local setRolesCalls, setUnitRoleCalls = {}, {}
+    local assignedRole = "NONE"
+    local rosterMembers = {
+        { unit = "player", guid = "self", name = "MageSelf", isSelf = true, class = "MAGE", level = 20, role = "NONE" },
+    }
+    local subscribers = {}
+
+    env.UnitGetAvailableRoles = function() return canTank, canHealer, canDPS end
+    env.IsInGroup = function() return grouped end
+    env.LE_PARTY_CATEGORY_HOME = 1
+    env.UnitGroupRolesAssigned = function() return assignedRole end
+    env.InCombatLockdown = function() return false end
+    env.UnitSetRole = function(unit, role)
+        setUnitRoleCalls[#setUnitRoleCalls + 1] = unit .. ":" .. role
+        assignedRole = role
+        rosterMembers[1].role = role
+    end
+
+    local group = {
+        GetCategories = function() return { { id = 2 } } end,
+        GetActivities = function() return { { id = 805, name = "Graveyard", categoryID = 2 } } end,
+        GetActivity = function(_, id) if id == 805 then return { id = 805, name = "Graveyard", categoryID = 2 } end end,
+        GetCategory = Noop, GetListing = Noop, GetApplicants = Empty, ConsumeListingResult = Noop, IsListingPending = Noop,
+        GetWhisperCount = function() return 0, 0, 0 end,
+        CanManageListing = function() return true end, Attach = Noop, Detach = Noop,
+        Subscribe = function(_, fn) subscribers[#subscribers + 1] = fn end,
+        GetRoles = function() return { tank = nativeRoles.tank, healer = nativeRoles.healer, dps = nativeRoles.dps } end,
+        SetRoles = function(_, roles)
+            setRolesCalls[#setRolesCalls + 1] = roles
+            if grouped then return false end
+            nativeRoles = { tank = roles.tank == true, healer = roles.healer == true, dps = roles.dps == true }
+            return true
+        end,
+    }
+
+    local realUI = A.UI
+    local roleUI = {
+        GetGroup = function() return group end,
+        GetTheme = function() return ctx.Theme end,
+        T = function(_, key) return A:T(key) end,
+        PageText = function(_, key) return key end,
+        PageCategory = tostring,
+        ClassColor = function() return 1, 1, 1 end,
+        SetActivityIcon = Noop,
+        SetMemberIcon = Noop,
+        Members = { CreateRoster = Widget },
+        NewPresetsDrawer = function() return { frame = Widget(), Enter = Noop, Leave = Noop, SetEnabled = Noop, GetHeight = function() return 56 end } end,
+        Native = { AcquireComment = Noop, ReleaseComment = Noop, SyncFont = Noop, ClearText = Noop, CopyActiveEntryToFields = Noop },
+    }
+    A.UI = roleUI
+    setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Components.lua")), env)("LycheeGroupForever_UI", {})
+    roleUI.SetActivityIcon = Noop
+    roleUI.SetMemberIcon = Noop
+    roleUI.SetRoleIcon = function(_, icon, role)
+        icon.roleToken = role
+        return true
+    end
+    local savedRoster = A.Platform.Roster
+    A.Platform.Roster = {
+        Get = function() return rosterMembers end,
+        GetAuthority = function() return { isGrouped = grouped, isRaid = false, isLeader = grouped } end,
+        Acquire = Noop, Release = Noop,
+    }
+    setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Create/Page.lua")), env)("LycheeGroupForever_UI", {})
+
+    local page = roleUI.Pages.create(host, Widget(), ctx)
+    page.rosterList.renderRows = true
+    page:Enter()
+
+    eq(page.roleButtons.dps.active, true, "pure DPS solo defaults to DPS even when native roles are empty")
+    eq(page.roleButtons.tank.enabled, false, "pure DPS disables tank toggle")
+    eq(page.roleButtons.healer.enabled, false, "pure DPS disables healer toggle")
+    eq(page.rosterList.rendered[1].roleIcon:IsShown(), true, "solo roster shows self role icon")
+    eq(page.rosterList.rendered[1].roleIcon.roleToken, "DAMAGER", "solo Mage roster shows DAMAGER icon")
+    eq(page:Payload().roles.dps, true, "solo payload includes resolved DPS role")
+    eq(page:Payload().roles.tank, false)
+    eq(page:Payload().roles.healer, false)
+
+    page:ToggleRole("dps", "DAMAGER")
+    eq(page.roleButtons.dps.active, true, "clicking active solo role is a no-op")
+    eq(#setRolesCalls, 0, "clicking already-selected role does not call SetRoles")
+
+    canTank, canHealer, canDPS = true, true, true
+    nativeRoles = { tank = true, healer = false, dps = true }
+    for _, fn in ipairs(subscribers) do fn("roles") end
+    eq(page.roleButtons.tank.active, true, "solo hybrid reduces multi native roles to single canonical role")
+    eq(page.roleButtons.healer.active, false)
+    eq(page.roleButtons.dps.active, false)
+    eq(page.rosterList.rendered[1].roleIcon:IsShown(), true)
+    eq(page.rosterList.rendered[1].roleIcon.roleToken, "TANK")
+
+    page:ToggleRole("dps", "DAMAGER")
+    eq(#setRolesCalls, 1, "switching solo role writes single-select C_LFGListRoles")
+    eq(nativeRoles.tank, false)
+    eq(nativeRoles.healer, false)
+    eq(nativeRoles.dps, true)
+    eq(settings.applyRoleTank, false, "switching solo role updates character preference exclusively")
+    eq(settings.applyRoleDps, true)
+    eq(page.roleButtons.tank.active, false)
+    eq(page.roleButtons.dps.active, true)
+    eq(page.rosterList.rendered[1].roleIcon:IsShown(), true)
+    eq(page.rosterList.rendered[1].roleIcon.roleToken, "DAMAGER")
+
+    grouped = true
+    assignedRole = "HEALER"
+    rosterMembers = {
+        { unit = "player", guid = "self", name = "DruidSelf", isSelf = true, class = "DRUID", level = 60, role = "HEALER" },
+        { unit = "party1", guid = "p1", name = "TankMate", isSelf = false, class = "WARRIOR", level = 60, role = "TANK" },
+        { unit = "party2", guid = "p2", name = "Unassigned", isSelf = false, class = "MAGE", level = 60, role = "NONE" },
+    }
+    A.Events:Emit(A.Events.ROSTER_CHANGED)
+    eq(page.roleButtons.healer.active, true, "grouped mode follows assigned party role")
+    eq(page.roleButtons.tank.active, false)
+    eq(page.roleButtons.dps.active, false)
+    eq(page:Payload().roles, nil, "grouped payload does not overwrite solo C_LFGListRoles")
+    eq(page.rosterList.rendered[1].roleIcon:IsShown(), true)
+    eq(page.rosterList.rendered[1].roleIcon.roleToken, "HEALER")
+    eq(page.rosterList.rendered[2].roleIcon:IsShown(), true)
+    eq(page.rosterList.rendered[2].roleIcon.roleToken, "TANK")
+    eq(page.rosterList.rendered[3].roleIcon:IsShown(), false)
+
+    local prevSetRoles = #setRolesCalls
+    page:ToggleRole("tank", "TANK")
+    eq(#setRolesCalls, prevSetRoles, "grouped role click does not mutate C_LFGListRoles")
+    eq(setUnitRoleCalls[1], "player:TANK", "grouped role click calls UnitSetRole")
+    A.Events:Emit(A.Events.ROSTER_CHANGED)
+    eq(page.roleButtons.tank.active, true)
+    eq(page.rosterList.rendered[1].roleIcon.roleToken, "TANK")
+
+    grouped = false
+    assignedRole = "NONE"
+    rosterMembers = {
+        { unit = "player", guid = "self", name = "DruidSelf", isSelf = true, class = "DRUID", level = 60, role = "NONE" },
+    }
+    A.Events:Emit(A.Events.ROSTER_CHANGED)
+    eq(page.roleButtons.dps.active, true, "leaving group restores single solo role")
+    eq(page.roleButtons.tank.active, false)
+    eq(page.rosterList.rendered[1].roleIcon:IsShown(), true)
+    eq(page.rosterList.rendered[1].roleIcon.roleToken, "DAMAGER")
+
+    page:Leave()
+    A.Platform.Roster = savedRoster
+    A.UI = realUI
+end
+
 return function(eq, fixture)
     local env, load = fixture()
     local A = load("Locale", "Core/Events", "Platform/Compat")
@@ -354,4 +527,5 @@ return function(eq, fixture)
     TestPicker(eq, A.UI, host, ctx)
     TestDraft(eq, A.UI, host, ctx, group)
     TestWhispers(eq, env, group, host, ctx)
+    TestCreateRoles(eq, env, A, host, ctx)
 end

@@ -19,6 +19,7 @@ local strings = {
     whisperYou = { "You", "我", "我" },
     invitePlayer = { "Invite to group", "邀请入队", "邀請入隊" },
     delisted = { "Delisted", "已下架", "已下架" },
+    yourRole = { "Your role", "我的职责", "我的職責" },
     whisperPositive = { "★ Recommended", "★ 推荐", "★ 推薦" },
     whisperCaution = { "Avoid", "避雷", "避雷" },
     find = { "Find a Group", "寻求组队" },

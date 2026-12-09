@@ -204,7 +204,7 @@ $allowedGlobals = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
     "tonumber", "tostring", "type", "UIParent", "UISpecialFrames", "UNIT_NAME_FONT",
     "UnitClass", "UnitExists", "UnitGetAvailableRoles", "UnitGroupRolesAssigned",
     "UnitGUID", "UnitIsConnected", "UnitIsGroupAssistant", "UnitIsGroupLeader", "UnitIsPlayer", "UnitIsUnit",
-    "UnitLevel", "UnitName", "UnitNameUnmodified", "unpack", "wipe", "WOW_PROJECT_ID"
+    "UnitLevel", "UnitName", "UnitNameUnmodified", "UnitSetRole", "unpack", "wipe", "WOW_PROJECT_ID"
 ))
 
 $luacExe = Get-Command luac -ErrorAction SilentlyContinue

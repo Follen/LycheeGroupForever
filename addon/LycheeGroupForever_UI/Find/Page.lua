@@ -84,44 +84,13 @@ local function SetSafeTitle(ctx, label, result)
 end
 
 local function ReadSavedApplyRoles(group)
+    if UI.ResolveSoloRoles then return UI:ResolveSoloRoles(group) end
     local canTank, canHealer, canDPS = UI:GetAvailableRoles()
-    local fallback = group and group.GetRoles and group:GetRoles() or nil
-    if group and group.isGuideSandbox then
-        local roles = {
-            tank = canTank and fallback and fallback.tank == true or false,
-            healer = canHealer and fallback and fallback.healer == true or false,
-            dps = canDPS and fallback and fallback.dps == true or false,
-        }
-        if not (roles.tank or roles.healer or roles.dps) then
-            if canDPS then roles.dps = true
-            elseif canHealer then roles.healer = true
-            elseif canTank then roles.tank = true end
-        end
-        return roles, canTank, canHealer, canDPS
-    end
-    local roles = {
-        tank = canTank and (A:GetSetting("applyRoleTank") == true or (fallback and fallback.tank == true and A:GetSetting("applyRoleTank") == nil)) or false,
-        healer = canHealer and (A:GetSetting("applyRoleHealer") == true or (fallback and fallback.healer == true and A:GetSetting("applyRoleHealer") == nil)) or false,
-        dps = canDPS and (A:GetSetting("applyRoleDps") == true) or false,
-    }
-    if not (roles.tank or roles.healer or roles.dps) then
-        if canDPS then roles.dps = true
-        elseif canHealer then roles.healer = true
-        elseif canTank then roles.tank = true end
-    end
-    return roles, canTank, canHealer, canDPS
+    return { tank = false, healer = false, dps = canDPS == true }, canTank, canHealer, canDPS
 end
 
 local function SaveApplyPreferences(group, roles, note)
-    if group and group.isGuideSandbox then
-        if type(note) == "string" then group.sandboxApplyNote = note end
-        if group.SetRoles then group:SetRoles(roles) end
-        return
-    end
-    A:SetSetting("applyRoleTank", roles.tank == true)
-    A:SetSetting("applyRoleHealer", roles.healer == true)
-    A:SetSetting("applyRoleDps", roles.dps == true)
-    if type(note) == "string" then A:SetSetting("applyNote", note) end
+    if UI.SaveSoloRoles then return UI:SaveSoloRoles(group, roles, note) end
     if group and group.SetRoles then group:SetRoles(roles) end
 end
 
@@ -1552,6 +1521,8 @@ UI.Pages.find = function(host, container, ctx)
             elseif event == "applications" then
                 self:SyncApplications()
                 self:UpdateResults(nil, true)
+            elseif event == "roles" then
+                self:SyncApplications()
             elseif event == "activities" then
                 self.scopeCategory = nil
                 self:RefreshCategories()

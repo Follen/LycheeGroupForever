@@ -419,7 +419,13 @@ end
 
 function Sandbox:GetRoles() return self.roles end
 function Sandbox:GetSavedRoles() return self.roles end
-function Sandbox:SetRoles(r) if type(r) == "table" then self.roles = CopyTable(r) end return true end
+function Sandbox:SetRoles(r)
+    if type(r) == "table" then
+        self.roles = CopyTable(r)
+        self:Emit("roles")
+    end
+    return true
+end
 
 function Sandbox:GetSandboxActivities() return { self.defaultActivity.id } end
 function Sandbox:GetSandboxComment()

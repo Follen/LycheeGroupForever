@@ -277,7 +277,8 @@ return function(eq, fixture)
     env.GetNumGroupMembers = function() return 3 end
     env.UnitClass = function() return "Warrior", "WARRIOR" end
     env.UnitLevel = function() return 60 end
-    env.UnitGroupRolesAssigned = function() return "DAMAGER" end
+    local roleMap = { raid1 = "TANK", raid2 = "DAMAGER", raid3 = "HEALER" }
+    env.UnitGroupRolesAssigned = function(unit) return roleMap[unit] or "DAMAGER" end
     env.UnitIsConnected = function() return true end
     env.Enum = { LootMethod = { Masterlooter = 2 } }
     env.C_PartyInfo = { GetLootMethod = function() return 2, nil, 2 end }
@@ -344,9 +345,27 @@ return function(eq, fixture)
     env.C_PartyInfo.GetLootMethod = function() return 2, nil, 1 end
     frames[2]:Fire("PARTY_LOOT_METHOD_CHANGED")
     eq(roster:GetAuthority().isMasterLooter, false)
+    eq(frames[2].events.PLAYER_ROLES_ASSIGNED, true)
+    eq(roster:Get()[2].role, "DAMAGER")
+    roleMap.raid2 = "HEALER"
+    frames[2]:Fire("PLAYER_ROLES_ASSIGNED")
+    eq(roster:Get()[2].role, "HEALER")
     eq(roster:Release(consumer1), true)
     eq(callback, nil)
     eq(next(frames[2].events), nil)
+
+    local roleSetCalls = {}
+    env.UnitSetRole = function(unit, role)
+        roleSetCalls[#roleSetCalls + 1] = unit .. ":" .. role
+    end
+    eq(addon.Platform.Compat.SetPlayerRole("NONE"), false)
+    eq(#roleSetCalls, 0)
+    env.InCombatLockdown = function() return true end
+    eq(addon.Platform.Compat.SetPlayerRole("TANK"), false)
+    eq(#roleSetCalls, 0)
+    env.InCombatLockdown = function() return false end
+    eq(addon.Platform.Compat.SetPlayerRole("TANK"), true)
+    eq(roleSetCalls[1], "player:TANK")
 
     local savedScopes = {}
     local currentBindingSet = 0

@@ -95,6 +95,15 @@ function C.CanInviteToGroup()
         or (type(UnitIsGroupAssistant) == "function" and C.CleanValue(UnitIsGroupAssistant("player")) == true)
 end
 
+function C.SetPlayerRole(role)
+    role = C.CleanValue(role)
+    if role ~= "TANK" and role ~= "HEALER" and role ~= "DAMAGER" then return false end
+    if type(UnitSetRole) ~= "function" then return false end
+    if type(InCombatLockdown) == "function" and C.CleanValue(InCombatLockdown()) == true then return false end
+    local ok = pcall(UnitSetRole, "player", role)
+    return ok
+end
+
 function C.InviteUnit(target)
     target = C.CleanValue(target)
     if type(target) ~= "string" or target == "" then return false end

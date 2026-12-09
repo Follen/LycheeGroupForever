@@ -10,8 +10,8 @@ local frame, library, timer, pending
 local libraryWait, lastInspect = 0, -math.huge
 local eventNames = {
     "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "PARTY_LOOT_METHOD_CHANGED",
-    "PLAYER_SPECIALIZATION_CHANGED", "UNIT_NAME_UPDATE", "UNIT_CONNECTION",
-    "INSPECT_READY", "PLAYER_REGEN_ENABLED",
+    "PLAYER_ROLES_ASSIGNED", "PLAYER_SPECIALIZATION_CHANGED", "UNIT_NAME_UPDATE",
+    "UNIT_CONNECTION", "INSPECT_READY", "PLAYER_REGEN_ENABLED",
 }
 
 local function Positive(value)
