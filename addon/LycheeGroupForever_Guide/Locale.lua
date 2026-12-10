@@ -12,7 +12,7 @@ local strings = {
     finish = { "Done", "完成" },
     doneTitle = { "You're All Set", "上手完成" },
     doneBody = { "Switched back to your live data. You can find groups or post listings right away.", "已切回真实数据，现在可以直接寻队或发车。" },
-    doneTips = { "Tips: toggle the sidebar at bottom-left, drag bottom-right to resize, and click Guide at top-right anytime to replay.", "小贴士：左下角可收放侧边栏，拖动右下角可缩放窗口，点顶栏「引导」可随时重看。" },
+    doneTips = { "Tips: right-click any group to block its leader (manage in Settings → Blocked Leaders), toggle the sidebar at bottom-left, or click Guide anytime to replay.", "小贴士：右键队伍可屏蔽队长（在「设置 → 屏蔽列表」管理），左下角可收放侧边栏，点顶栏「引导」可随时重看。" },
     doneStart = { "Start Using", "开始使用" },
     counter = { "%d / %d", "%d / %d" },
     combat = { "Start the guide after combat ends.", "请在战斗结束后开始引导。" },
@@ -27,7 +27,7 @@ local strings = {
     searchConfirmBody = { "Click Search to view matching groups.", "点「搜索」查看匹配队伍。" },
 
     filterTitle = { "Open Filters", "打开筛选" },
-    filterBody = { "Click Filters to narrow groups by role, level, or social.", "点「筛选」按职责、等级或好友过滤队伍。" },
+    filterBody = { "Click Filters to narrow groups by role, level, class, or social; use the top-right pill to quickly filter solo listings.", "点「筛选」按职责、等级、职业或社交关系过滤；列表右上角还可一键切换单人队筛选。" },
     filterPickTitle = { "Try a Filter", "试选筛选条件" },
     filterPickBody = { "Click Healer inside the drawer to filter live.", "点一下「治疗」，实时过滤缺治疗的队伍。" },
     filterDoneTitle = { "Filtered Live", "已实时过滤" },
@@ -38,24 +38,24 @@ local strings = {
     applyDoubleTitle = { "Double-Click to Apply", "双击一键申请" },
     applyDoubleBody = { "Double-click this Lychee group to open the apply dialog.", "双击高亮荔枝队，打开申请弹窗。" },
     applySubmitTitle = { "Send Demo Application", "提交模拟申请" },
-    applySubmitBody = { "Click Apply to try it. Turning on Auto Apply skips this dialog later.", "点「申请」试试。以后开启「自动申请」双击可直接发送。" },
+    applySubmitBody = { "Click Apply to try it. With Auto Apply on, double-clicking a Lychee group applies immediately, and a regular group whispers your note directly.", "点「申请」试试。开启「自动申请」后，双击荔枝队直接申请，双击普通队若填了备注也会直接密语。" },
     applyTrackerTitle = { "Track & Cancel Anytime", "上方追踪与撤回" },
     applyTrackerBody = { "Your application appears here—click Cancel to withdraw, or enable Auto-accept for instant joins.", "申请已出现在上方申请栏，可点「取消」撤回；开「自动进组」后队长拉人自动进队。" },
 
-    notesMarkTitle = { "Inspect & Rate Leaders", "看详情与记口碑" },
-    notesMarkBody = { "Hover to read members and notes, then right-click this row and pick Recommend or Block.", "悬停可看成员与口碑标；右键高亮行，选「推荐」或「拉黑」试试实时标记。" },
-    notesNavTitle = { "Open Player Notes", "查看荔枝笔记" },
-    notesNavBody = { "Mark applied! Click Player Notes at the top to view the sandbox note list.", "标记已实时生效！点顶部「荔枝笔记」，看看记录汇总页。" },
-    notesPreviewTitle = { "All Notes in One Place", "口碑集中管理" },
-    notesPreviewBody = { "Sandbox records appear here. Search by first + surname, import/export, and get auto reminders on invite.", "所有标记都会汇总在这里（当前为沙盒数据），支持按名+姓检索、导入导出与受邀提醒。" },
+    notesMarkTitle = { "Inspect & Add Notes", "看详情与记笔记" },
+    notesMarkBody = { "Hover to inspect members and notes, then right-click this row to open Lychee Notes (or Block leader).", "悬停可看成员与笔记；右键高亮行点「编辑 · 荔枝笔记」即可记录备注，右键也可「屏蔽队长」。" },
+    notesNavTitle = { "Open Lychee Notes", "查看荔枝笔记" },
+    notesNavBody = { "Click Lychee Notes at the top to view and manage your sandbox note list.", "点顶部「荔枝笔记」，看看笔记汇总页。" },
+    notesPreviewTitle = { "All Notes in One Place", "笔记集中管理" },
+    notesPreviewBody = { "Sandbox notes appear here. Search by first + surname and get automatic Lychee Note reminders on invite or party join.", "所有笔记都会汇总在这里（当前为沙盒数据），支持按名+姓检索，受邀或入队时自动聊天提醒。" },
 
     createNavTitle = { "Create a Group", "切到创建组队" },
     createNavBody = { "Click Create at the top to post your own listing.", "点顶部「创建组队」，试试自己发车招募。" },
-    publishTitle = { "Post with Lychee Tag", "一键发车" },
-    publishBody = { "Click Publish to post a demo listing with the Lychee tag and receive applicants.", "点「发布招募」体验沙盒发车，自动带荔枝标并接收申请。" },
+    publishTitle = { "Choose Role & Post", "选职责并一键发车" },
+    publishBody = { "Pick your role on the right and select one or more activities, then click the bottom-right button to post a demo Lychee listing.", "右侧可随时切换「我的职责」，活动支持同分类多选；点右下角按钮体验沙盒发车，自动带荔枝标并接收申请。" },
 
     inviteTitle = { "Invite Applicants", "一键拉人" },
-    inviteBody = { "Applicants appear live—click the green Invite button to bring them in.", "申请者已实时进入列表，点绿色勾选图标「邀请」一键拉人。" },
+    inviteBody = { "Applicants appear live (noted players show a neutral Note tag)—click the green Invite button to bring them in, or switch to Whispers.", "申请者已实时进入列表（有荔枝笔记会显示「笔记」标签），点绿色勾选图标「邀请」一键拉人，也可切「密语消息」处理私聊。" },
 }
 
 function private.Text(key, ...)

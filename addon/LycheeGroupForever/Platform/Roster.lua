@@ -5,13 +5,13 @@ A.Platform.Roster = R
 
 local consumers, count = {}, 0
 local members, specs, attempted = {}, {}, {}
-local authority = { isGrouped = false, isRaid = false, isLeader = false, isMasterLooter = false }
+local authority = { isGrouped = false, isRaid = false, isLeader = false, isMasterLooter = false, canManageRoles = false }
 local frame, library, timer, pending
 local libraryWait, lastInspect = 0, -math.huge
 local eventNames = {
     "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "PARTY_LOOT_METHOD_CHANGED",
-    "PLAYER_ROLES_ASSIGNED", "PLAYER_SPECIALIZATION_CHANGED", "UNIT_NAME_UPDATE",
-    "UNIT_CONNECTION", "INSPECT_READY", "PLAYER_REGEN_ENABLED",
+    "PLAYER_ROLES_ASSIGNED", "ROLE_CHANGED_INFORM", "PLAYER_SPECIALIZATION_CHANGED",
+    "UNIT_NAME_UPDATE", "UNIT_CONNECTION", "INSPECT_READY", "PLAYER_REGEN_ENABLED",
 }
 
 local function Positive(value)
@@ -42,6 +42,8 @@ local function ReadAuthority()
     local isRaid = C.CleanValue(IsInRaid()) == true
     local grouped = isRaid or C.CleanValue(IsInGroup()) == true
     local leader = grouped and C.CleanValue(UnitIsGroupLeader("player")) == true
+    local assistant = grouped and type(UnitIsGroupAssistant) == "function" and C.CleanValue(UnitIsGroupAssistant("player")) == true
+    local canManageRoles = grouped and (leader or assistant)
     local master = false
     if grouped and C_PartyInfo and C_PartyInfo.GetLootMethod then
         local method, partyIndex, raidIndex = C_PartyInfo.GetLootMethod()
@@ -55,7 +57,7 @@ local function ReadAuthority()
             end
         end
     end
-    return { isGrouped = grouped, isRaid = isRaid, isLeader = leader, isMasterLooter = master }
+    return { isGrouped = grouped, isRaid = isRaid, isLeader = leader, isMasterLooter = master, canManageRoles = canManageRoles }
 end
 
 local function CancelTimer()
@@ -199,7 +201,7 @@ function R:Release(owner)
         CancelTimer()
         pending, libraryWait = nil, 0
         members, specs, attempted = {}, {}, {}
-        authority = { isGrouped = false, isRaid = false, isLeader = false, isMasterLooter = false }
+        authority = { isGrouped = false, isRaid = false, isLeader = false, isMasterLooter = false, canManageRoles = false }
     end
     return true
 end

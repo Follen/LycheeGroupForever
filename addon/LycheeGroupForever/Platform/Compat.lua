@@ -95,12 +95,33 @@ function C.CanInviteToGroup()
         or (type(UnitIsGroupAssistant) == "function" and C.CleanValue(UnitIsGroupAssistant("player")) == true)
 end
 
-function C.SetPlayerRole(role)
-    role = C.CleanValue(role)
+function C.CanManageRoles()
+    local grouped = (type(IsInRaid) == "function" and C.CleanValue(IsInRaid()) == true)
+        or (type(IsInGroup) == "function" and C.CleanValue(IsInGroup()) == true)
+    if not grouped then return false end
+    return (type(UnitIsGroupLeader) == "function" and C.CleanValue(UnitIsGroupLeader("player")) == true)
+        or (type(UnitIsGroupAssistant) == "function" and C.CleanValue(UnitIsGroupAssistant("player")) == true)
+end
+
+function C.SetUnitRole(unit, role)
+    unit, role = C.CleanValue(unit), C.CleanValue(role)
+    if type(unit) ~= "string" or unit == "" then return false end
     if role ~= "TANK" and role ~= "HEALER" and role ~= "DAMAGER" then return false end
     if type(UnitSetRole) ~= "function" then return false end
     if type(InCombatLockdown) == "function" and C.CleanValue(InCombatLockdown()) == true then return false end
-    local ok = pcall(UnitSetRole, "player", role)
+    local ok, result = pcall(UnitSetRole, unit, role)
+    return ok and C.CleanValue(result) ~= false
+end
+
+function C.SetPlayerRole(role)
+    return C.SetUnitRole("player", role)
+end
+
+function C.InitiateRolePoll()
+    if not C.CanManageRoles() then return false end
+    if type(InCombatLockdown) == "function" and C.CleanValue(InCombatLockdown()) == true then return false end
+    if type(InitiateRolePoll) ~= "function" then return false end
+    local ok = pcall(InitiateRolePoll)
     return ok
 end
 

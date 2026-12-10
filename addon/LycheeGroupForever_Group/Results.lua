@@ -461,25 +461,21 @@ local function CollectParty(row, readSpecs, readClassRoles)
     return facts
 end
 
-local ratings = { recommended = "positive", none = "neutral", blocked = "caution" }
-
 local function DecorateNote(row, key, notes)
-    row.noteType, row.noteReason, row.blocked = nil, nil, false
+    row.noteType, row.noteReason = nil, nil
     if key and notes then
         if notes.FindSummary then
-            local rating, summary = notes:FindSummary(key)
-            if rating then
-                row.noteType = ratings[rating]
+            local hasNote, summary = notes:FindSummary(key)
+            if hasNote then
+                row.noteType = "neutral"
                 row.noteReason = summary
-                row.blocked = rating == "blocked"
             end
         elseif notes.Find then
             local note = PublicTable(notes:Find(key))
             if note then
-                local rating, summary = PublicString(note.rating), PublicString(note.note)
-                row.noteType = ratings[rating]
+                local summary = PublicString(note.note)
+                row.noteType = "neutral"
                 row.noteReason = summary and summary:match("[^\r\n]+")
-                row.blocked = rating == "blocked"
             end
         end
     end
@@ -489,9 +485,10 @@ local function DecorateNote(row, key, notes)
         if descriptor.id ~= "notes" and type(descriptor.decorate) == "function" then
             local ok, data = pcall(descriptor.decorate, key)
             if ok and PublicTable(data) then
-                row.noteType = PublicString(data.noteType) or row.noteType
-                row.noteReason = PublicString(data.noteReason) or row.noteReason
-                if C.CleanValue(data.blocked) == true then row.blocked = true end
+                if data.noteType or data.noteReason or data.summary then
+                    row.noteType = "neutral"
+                end
+                row.noteReason = PublicString(data.noteReason) or PublicString(data.summary) or row.noteReason
             end
         end
     end
@@ -502,13 +499,12 @@ local function NotesService()
     return A.Registry:GetService("notes")
 end
 
-local function DecorateRow(row, needRoles, needParty, needClassRoles, level, notes)
-    local bBNet, bChar, bFriend, bGuild, bNote, bReason, bBlocked = row.isBNetFriend, row.isCharFriend, row.isFriend, row.isGuildMate, row.noteType, row.noteReason, row.blocked
+local function DecorateRow(row, needRoles, needParty, needClassRoles, notes)
+    local bBNet, bChar, bFriend, bGuild, bNote, bReason = row.isBNetFriend, row.isCharFriend, row.isFriend, row.isGuildMate, row.noteType, row.noteReason
     G.Relations:Decorate(row, row.leaderKey)
     DecorateNote(row, row.leaderKey, notes)
     if row.isBNetFriend ~= bBNet or row.isCharFriend ~= bChar or row.isFriend ~= bFriend
-        or row.isGuildMate ~= bGuild or row.noteType ~= bNote
-        or row.noteReason ~= bReason or row.blocked ~= bBlocked then
+        or row.isGuildMate ~= bGuild or row.noteType ~= bNote or row.noteReason ~= bReason then
         revisionCounter = revisionCounter + 1
         row.rev = revisionCounter
     end
@@ -523,12 +519,6 @@ local function DecorateRow(row, needRoles, needParty, needClassRoles, level, not
     else
         ReleasePartyFacts(row.id)
         row.classes, row.specs = nil, nil
-    end
-    row.recommended = false
-    if filters.recommendedOnly then
-        for _, activity in ipairs(row.activities) do
-            if G.Catalog:IsRecommended(activity, level) then row.recommended = true; break end
-        end
     end
 end
 
@@ -554,22 +544,22 @@ local function Rebuild(forcedChanged, onlyIDs)
     local needParty = filters.bloodlust or filters.sameClass or filters.sameSpec or needClassRoles
         or (filters.includedClasses and next(filters.includedClasses) ~= nil)
     local needRoles = filters.tank or filters.healer or filters.dps
-    local level = filters.recommendedOnly and C.CleanValue(UnitLevel("player")) or nil
     local notes = NotesService()
     scratchPlayer.specID = filters.sameSpec and W.GetPlayerSpec() or nil
 
     if onlyIDs then
         for id in pairs(onlyIDs) do
             local row = records[id]
-            if row then DecorateRow(row, needRoles, needParty, needClassRoles, level, notes) end
+            if row then DecorateRow(row, needRoles, needParty, needClassRoles, notes) end
         end
     else
         for _, row in pairs(records) do
-            DecorateRow(row, needRoles, needParty, needClassRoles, level, notes)
+            DecorateRow(row, needRoles, needParty, needClassRoles, notes)
         end
     end
 
-    visible, visibleAlt = F.Select(records, filters, scratchPlayer, visibleAlt), visible
+    local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
+    visible, visibleAlt = F.Select(records, filters, scratchPlayer, visibleAlt, blockedSet), visible
     visibleByID, visibleByIDAlt = Wipe(visibleByIDAlt), visibleByID
     Wipe(nextPos)
     Wipe(nextRev)
@@ -706,13 +696,12 @@ local function PrepareDecorateContext()
     local needParty = filters.bloodlust or filters.sameClass or filters.sameSpec or needClassRoles
         or (filters.includedClasses and next(filters.includedClasses) ~= nil)
     local needRoles = filters.tank or filters.healer or filters.dps
-    local level = filters.recommendedOnly and C.CleanValue(UnitLevel("player")) or nil
     local notes = NotesService()
     scratchPlayer.specID = filters.sameSpec and W.GetPlayerSpec() or nil
-    return needRoles, needParty, needClassRoles, level, notes
+    return needRoles, needParty, needClassRoles, notes
 end
 
-local function UpdateStableVisibleRow(id, prev, forceRoster, needRoles, needParty, needClassRoles, level, notes)
+local function UpdateStableVisibleRow(id, prev, forceRoster, needRoles, needParty, needClassRoles, notes)
     if prev and prev.isDelisted then return end
     local prevLeaderKey = prev and prev.leaderKey
     local row, delistedGUID = Capture(id, prev, forceRoster)
@@ -730,10 +719,14 @@ local function UpdateStableVisibleRow(id, prev, forceRoster, needRoles, needPart
     visibleByID[id] = row
     local pos = prevPos[id]
     if pos and visible[pos] ~= row then visible[pos] = row end
-    DecorateRow(row, needRoles, needParty, needClassRoles, level, notes)
+    DecorateRow(row, needRoles, needParty, needClassRoles, notes)
     if prevRev[id] ~= row.rev then
         prevRev[id] = row.rev
         nextChanged[id] = true
+    end
+    local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
+    if blockedSet and row.leaderKey and blockedSet[row.leaderKey] then
+        R:InvalidateView()
     end
 end
 
@@ -794,7 +787,7 @@ function R:Flush()
     elseif background and not redraw and #visible > 0 then
         Wipe(nextChanged)
         Wipe(scratchLiveIDs)
-        local needRoles, needParty, needClassRoles, level, notes = PrepareDecorateContext()
+        local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
         local count, ids = C_LFGList.GetSearchResults()
         total = PublicNumber(count) or total
         G.Catalog:GetGroups(category)
@@ -806,7 +799,7 @@ function R:Flush()
                     scratchLiveIDs[id] = true
                     local prev = records[id]
                     if visibleByID[id] then
-                        UpdateStableVisibleRow(id, prev, pending[id] == true, needRoles, needParty, needClassRoles, level, notes)
+                        UpdateStableVisibleRow(id, prev, pending[id] == true, needRoles, needParty, needClassRoles, notes)
                     else
                         local reuse = prev and not prev.isDelisted and prev or nil
                         local prevLeaderKey = reuse and reuse.leaderKey
@@ -847,11 +840,11 @@ function R:Flush()
         if next(changed) then G:Notify("results", changed) end
     elseif next(pending) and not redraw and #visible > 0 then
         Wipe(nextChanged)
-        local needRoles, needParty, needClassRoles, level, notes = PrepareDecorateContext()
+        local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
         for id in pairs(pending) do
             local prev = records[id]
             if visibleByID[id] then
-                UpdateStableVisibleRow(id, prev, true, needRoles, needParty, needClassRoles, level, notes)
+                UpdateStableVisibleRow(id, prev, true, needRoles, needParty, needClassRoles, notes)
             else
                 local prevLeaderKey = prev and prev.leaderKey
                 local row, delistedGUID = Capture(id, prev, true)

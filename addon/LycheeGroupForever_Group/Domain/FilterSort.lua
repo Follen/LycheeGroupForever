@@ -124,8 +124,9 @@ local function HasGuild(row)
     return row.isGuildMate == true or (row.numGuildMates or 0) > 0
 end
 
-local function Matches(row, filters, player, keyword, included)
+local function Matches(row, filters, player, keyword, included, blockedLeaders)
     if row.isDelisted or row.hasSelf or not MatchesActivities(row, filters) then return false end
+    if blockedLeaders and row.leaderKey and blockedLeaders[row.leaderKey] then return false end
     if filters.lycheeOnly and not row.isLychee then return false end
     local level = row.leaderLevel
     if filters.minLevel and (not level or level < filters.minLevel) then return false end
@@ -133,15 +134,7 @@ local function Matches(row, filters, player, keyword, included)
     local members = row.numMembers
     if filters.minMembers and (not members or members < filters.minMembers) then return false end
     if filters.maxMembers and (not members or members > filters.maxMembers) then return false end
-    if filters.recommendedOnly and not row.recommended then return false end
     if filters.friendsOnly and not HasFriend(row) or filters.guildOnly and not HasGuild(row) then return false end
-    local note = row.noteType
-    if filters.hideBlocked and row.blocked then return false end
-    if filters.notes == "noCaution" then
-        if note == "caution" then return false end
-    elseif filters.notes and (not note or filters.notes ~= "any" and filters.notes ~= note) then
-        return false
-    end
     return MatchesText(row, keyword, filters.searchMode)
         and MatchesRoles(row, filters) and MatchesParty(row, filters, player, included)
 end
@@ -156,8 +149,6 @@ end
 
 local function SortCompare(left, right)
     if sortOrder == "default" then
-        local cautionLeft, cautionRight = left.noteType == "caution", right.noteType == "caution"
-        if cautionLeft ~= cautionRight then return cautionRight end
         if left.isLychee ~= right.isLychee then return left.isLychee == true end
         local socialLeft, socialRight = HasFriend(left) or HasGuild(left), HasFriend(right) or HasGuild(right)
         if socialLeft ~= socialRight then return socialLeft end
@@ -175,7 +166,7 @@ local function SortCompare(left, right)
     return left.id < right.id
 end
 
-function F.Select(rows, filters, player, out)
+function F.Select(rows, filters, player, out, blockedLeaders)
     local selected = out and Wipe(out) or {}
     Wipe(sortValues)
     local keyword = filters.keyword:lower()
@@ -183,7 +174,7 @@ function F.Select(rows, filters, player, out)
     sortOrder, sortDesc = filters.sort, filters.sortDescending == true
     local n = 0
     for _, row in pairs(rows) do
-        if Matches(row, filters, player, keyword, included) then
+        if Matches(row, filters, player, keyword, included, blockedLeaders) then
             n = n + 1
             selected[n] = row
             sortValues[row.id] = SortValue(row, sortOrder)
@@ -196,7 +187,7 @@ end
 local compareFields = {
     "rev", "activityID", "activityName", "fullActivityName", "name", "leaderName", "leaderClass", "leaderLevel",
     "numMembers", "age", "comment", "commentSecret", "isDelisted", "isLychee", "isFriend", "isGuildMate",
-    "numBNetFriends", "numCharFriends", "numGuildMates", "noteType", "noteReason", "blocked",
+    "numBNetFriends", "numCharFriends", "numGuildMates", "noteType", "noteReason",
 }
 
 function F.RowEqual(left, right)

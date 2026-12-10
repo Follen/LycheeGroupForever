@@ -79,9 +79,8 @@ function UI:NewWhispersView(parent, page, ctx)
                 lines[#lines + 1] = classHex .. entry.name .. ":|r |cffF0F0F0" .. message.text .. "|r"
             end
         end
-        local statusColor = entry.noteType == "caution" and theme.warning or theme.good
         UI:ShowHintTooltip(row, title, table.concat(lines, "\n"), {
-            width = 300, preferBelow = false, rev = entry.messageCount, status = entry.noteReason, statusColor = statusColor,
+            width = 300, preferBelow = false, rev = entry.messageCount, status = entry.noteReason, statusColor = theme.muted,
         })
     end
 
@@ -204,8 +203,8 @@ function UI:NewWhispersView(parent, page, ctx)
         row.ratingChip = CreateFrame("Frame", nil, row)
         row.ratingChip:EnableMouse(false)
         row.ratingChip:SetHeight(20)
-        row.ratingBg = C.Panel(row.ratingChip, goodTint, 6)
-        row.rating = C.Text(row.ratingChip, "", "font12", "good")
+        row.ratingBg = C.Panel(row.ratingChip, "surfaceHigh", 6)
+        row.rating = C.Text(row.ratingChip, "", "font12", "muted")
         row.rating:SetPoint("CENTER")
         row.ratingChip:Hide()
         row.dismiss = C.IconButton(row, nil, 30, function() page.group:DismissWhisper(row.key) end, {
@@ -270,16 +269,13 @@ function UI:NewWhispersView(parent, page, ctx)
         else
             row.role:Hide()
         end
-        local rating = entry.noteType
-        local ratingLabel = rating == "positive" and UI:T("whisperPositive") or rating == "caution" and UI:T("whisperCaution") or ""
-        if ratingLabel ~= "" then
-            ctx:SetText(row.rating, ratingLabel)
-            ctx:Color(row.rating, rating == "caution" and theme.warning or theme.good)
-            if row.ratingBg and row.ratingBg.SetColor then
-                row.ratingBg:SetColor(rating == "caution" and warnTint or goodTint)
-            end
-            local rw = row.rating.GetStringWidth and math.ceil(row.rating:GetStringWidth()) or 40
-            row.ratingChip:SetWidth(rw + 12)
+        local hasNote = (not A.GetSetting or A:GetSetting("noteMarks") ~= false)
+            and (entry.noteType ~= nil or (type(entry.noteReason) == "string" and entry.noteReason ~= ""))
+        if hasNote then
+            ctx:SetText(row.rating, UI:T("noteTag"))
+            ctx:Color(row.rating, theme.muted)
+            local rw = row.rating.GetStringWidth and math.ceil(row.rating:GetStringWidth()) or 28
+            row.ratingChip:SetWidth(math.max(34, rw + 12))
             row.ratingChip:ClearAllPoints()
             row.ratingChip:SetPoint("LEFT", anchor, "RIGHT", 6, 0)
             row.ratingChip:Show()

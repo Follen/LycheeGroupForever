@@ -52,7 +52,7 @@ function N:Save(player, changes)
     if not key then return nil, Text("badIdentity") end
     if type(changes) ~= "table" then return nil, Text("invalidRecord") end
     local details = {}
-    for _, field in ipairs({ "guid", "classFile", "specID", "rating", "note", "tags" }) do
+    for _, field in ipairs({ "guid", "classFile", "specID", "note", "tags" }) do
         details[field] = C.CleanValue(changes[field])
     end
     if details.guid == nil then details.guid = GUID(player) end
@@ -74,18 +74,6 @@ function N:Remove(player)
     return key ~= nil and Records.Remove(key)
 end
 
-function N:Export()
-    local text, err = Records.Export()
-    if not text then return nil, Text(err) end
-    return text
-end
-
-function N:Import(text, mode)
-    local changed, err = Records.Import(text, mode)
-    if not changed then return nil, Text(err) end
-    return changed
-end
-
 function N:OnPartyInviteRequest(...)
     return Reminder.OnPartyInviteRequest(...)
 end
@@ -97,7 +85,7 @@ local function Decorate(player)
     if not key then return end
     local decoration = {}
     if record and A:GetSetting("noteMarks") then
-        if record.rating ~= "none" then decoration.badge = { id = record.rating, label = Text(record.rating) } end
+        decoration.badge = { id = "note", label = Text("noteTag") }
         decoration.summary = record.note:match("[^\r\n]+")
     end
     decoration.action = {
@@ -114,7 +102,8 @@ function N:Initialize()
     A.Registry:RegisterService("notes", self)
     A.Registry:RegisterPlayerDecorator({ id = "notes", order = 10, decorate = Decorate })
     E:On(E.CONFIGURATION_CHANGED, function(changes)
-        if changes["settings.notesEnabled"] or changes["settings.notesHasRecords"] or changes["settings.reminders"] then
+        if changes["settings.notesEnabled"] or changes["settings.notesHasRecords"] or changes["settings.reminders"]
+            or changes["settings.notesRemindOnInvite"] or changes["settings.notesRemindOnParty"] then
             Reminder.Sync()
         end
     end, self)

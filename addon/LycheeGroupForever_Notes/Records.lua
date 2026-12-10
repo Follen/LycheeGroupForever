@@ -55,15 +55,3 @@ function Records.Remove(name)
     Publish(changed)
     return next(changed) ~= nil
 end
-
-function Records.Export()
-    if not store then return nil, "exportFailed" end
-    return store:Export()
-end
-
-function Records.Import(text, mode)
-    local changed, err = store:Import(text, mode)
-    if not changed then return nil, err end
-    Publish(changed)
-    return changed
-end

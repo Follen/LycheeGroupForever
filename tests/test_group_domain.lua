@@ -50,7 +50,7 @@ local function TestDomain(eq)
     eq(filters.rolesMode, "any")
     eq(filters.sort, "default")
     eq(filters.searchMode, "activity")
-    eq(filters.notes, false)
+    eq(filters.notes, nil)
     eq(filters.keyword, "ZF")
     eq(filters.selectedActivities[805], true)
     eq(filters.selectedActivities[811], true)
@@ -78,25 +78,25 @@ local function TestDomain(eq)
     local rows = {
         {
             id = 14, rev = 1, categoryID = 2, isLychee = false, leaderLevel = 60, leaderName = "Zed Surname",
-            leaderClass = "MAGE", leaderSpecID = 63, age = 30, activityName = scarlet.name, activities = { scarlet },
+            leaderKey = "Zed Surname", leaderClass = "MAGE", leaderSpecID = 63, age = 30, activityName = scarlet.name, activities = { scarlet },
             comment = "bring water [%", memberCounts = { DAMAGER_REMAINING = 1 }, isFriend = true,
-            noteType = "caution", blocked = true,
+            noteType = "neutral",
         },
         {
             id = 9, rev = 1, categoryID = 2, isLychee = true, leaderLevel = 45, leaderName = "Anna Surname",
-            leaderClass = "WARRIOR", age = 25, activityName = library.name, activities = { library, direMaul },
+            leaderKey = "Anna Surname", leaderClass = "WARRIOR", age = 25, activityName = library.name, activities = { library, direMaul },
             memberCounts = { TANK_REMAINING = 1, HEALER_REMAINING = 2, DAMAGER_REMAINING = 0 },
             classes = { SHAMAN = true, DRUID = true }, specs = { [105] = true }, numGuildMates = 1,
-            noteType = "positive", recommended = true,
+            noteType = "neutral",
         },
         {
             id = 5, rev = 1, categoryID = 2, isLychee = false, leaderName = "Tara Surname",
-            leaderClass = "DRUID", age = 12, activityName = direMaul.name, activities = { direMaul },
+            leaderKey = "Tara Surname", leaderClass = "DRUID", age = 12, activityName = direMaul.name, activities = { direMaul },
             memberCounts = { TANK_REMAINING = 1 }, classes = { MAGE = true, EVOKER = true },
         },
         {
             id = 6, rev = 1, categoryID = 2, isLychee = true, leaderName = "Ben Surname",
-            leaderClass = "SHAMAN", age = 12, activityName = direMaul.name, activities = { direMaul },
+            leaderKey = "Ben Surname", leaderClass = "SHAMAN", age = 12, activityName = direMaul.name, activities = { direMaul },
             memberCounts = { HEALER_REMAINING = 1 }, numBNetFriends = 2, noteType = "neutral",
         },
         { id = 20, rev = 1, categoryID = 114, leaderLevel = 60 },
@@ -104,13 +104,14 @@ local function TestDomain(eq)
         { id = 22, rev = 1, categoryID = 2, leaderLevel = 60, isDelisted = true },
     }
 
-    local function Select(expected, options, player)
+    local function Select(expected, options, player, blockedLeaders)
         local ids = {}
-        for index, row in ipairs(F.Select(rows, P.Normalize(options), player or {})) do ids[index] = row.id end
+        for index, row in ipairs(F.Select(rows, P.Normalize(options), player or {}, nil, blockedLeaders)) do ids[index] = row.id end
         eq(table.concat(ids, ","), expected)
     end
 
-    Select("6,9,5,14")
+    Select("6,9,14,5")
+    Select("6,9,5", nil, nil, { ["Zed Surname"] = true })
     Select("20", { category = "114" })
     Select("14", { minLevel = 50, maxLevel = 60 })
     Select("9", { minLevel = 45, maxLevel = 45 })
@@ -127,15 +128,9 @@ local function TestDomain(eq)
     Select("14", { dps = true })
     Select("6,14", { friendsOnly = true })
     Select("9", { guildOnly = true })
-    Select("6,9,5", { hideBlocked = true })
-    Select("9", { recommendedOnly = true })
-    Select("6,9,14", { notes = "any" })
-    Select("9", { notes = "positive" })
-    Select("14", { notes = "caution" })
-    Select("6,9,5", { notes = "noCaution" })
     Select("6,9", { bloodlust = true })
     Select("6,9", { sameClass = true }, { class = "MAGE" })
-    Select("6,5,14", { sameSpec = true }, { specID = 105 })
+    Select("6,14,5", { sameSpec = true }, { specID = 105 })
     rows[1].numMembers, rows[2].numMembers, rows[3].numMembers = 1, 5, 4
     F.AddClassRole(rows[2].classes, "WARRIOR", "TANK")
     F.AddClassRole(rows[2].classes, "SHAMAN", "DAMAGER")
@@ -143,9 +138,9 @@ local function TestDomain(eq)
     F.AddClassRole(rows[3].classes, "WARRIOR", "HEALER")
     F.AddClassRole(rows[3].classes, "WARRIOR", "DAMAGER")
     Select("6,9,14", { sameClassRole = true }, { class = "WARRIOR", role = "DAMAGER" })
-    Select("6,5,14", { sameClassRole = true }, { class = "WARRIOR", role = "TANK" })
+    Select("6,14,5", { sameClassRole = true }, { class = "WARRIOR", role = "TANK" })
     Select("6,9,14", { sameClassRole = true }, { class = "WARRIOR", role = "HEALER" })
-    Select("6,9,5,14", { sameClassRole = true }, { class = "WARRIOR" })
+    Select("6,9,14,5", { sameClassRole = true }, { class = "WARRIOR" })
     Select("6,9,5", { includedClasses = { WARRIOR = true, SHAMAN = true } })
     Select("", { includedClasses = { PRIEST = true, WARLOCK = true } })
     Select("9", { includedClasses = { WARRIOR = true, SHAMAN = true }, minMembers = 5, maxMembers = 5 })
@@ -193,7 +188,7 @@ end
 local function TestAdapters(eq, fixture)
     local env, load = fixture()
     local A = load("Locale", "Core/Events", "Core/Registry", "Core/Loader", "Platform/Compat",
-        "Platform/Identity", "Platform/WorldData", "Configuration", "FindPreferences", "Core")
+        "Platform/Identity", "Platform/WorldData", "Configuration", "FindPreferences", "BlockedLeaders", "Core")
     local now, timers, frame, calls, tells, invites = 0, {}, nil, {}, {}, {}
     local bulkReads, rowReads, friendReads, activityRequests = 0, 0, 0, 0
     local pending, active, grouped, authority, assistant, locked = nil, nil, false, true, false, false
@@ -260,7 +255,13 @@ local function TestAdapters(eq, fixture)
     }
     env.InCombatLockdown = function() return false end
     env.C_LFGInfo = { CanPlayerUsePremadeGroup = function() return true end }
-    env.C_ChatInfo = { InChatMessagingLockdown = function() return locked end }
+    local chatSent = {}
+    env.C_ChatInfo = {
+        InChatMessagingLockdown = function() return locked end,
+        SendChatMessage = function(msg, chatType, lang, target)
+            chatSent[#chatSent + 1] = { msg = msg, chatType = chatType, lang = lang, target = target }
+        end,
+    }
     env.ChatFrameUtil = { SendTell = function(target) tells[#tells + 1] = target end }
     env.C_Discord = { IsVoiceEnabled = function() return voiceEnabled end }
     env.C_VoiceChat = {
@@ -499,29 +500,53 @@ local function TestAdapters(eq, fixture)
     eq(group:GetChangedResults()[7], true)
     eq(frame.scripts.OnUpdate, nil)
 
-    local note = { rating = "blocked", note = "Avoid\nDetails" }
+    local note = { rating = "none", note = "Avoid\nDetails" }
     A.Registry:RegisterService("notes", { Find = function(_, key) return key == raid.leaderName and note end })
     A.Events:Emit("notes:changed", { Unknown = true })
     eq(frame.scripts.OnUpdate, nil)
     A.Events:Emit("notes:changed", { [raid.leaderName] = true })
     Advance(0)
     eq(group:GetChangedResults()[7], true)
-    eq(group:GetResult(7).noteType, "caution")
+    eq(group:GetResult(7).noteType, "neutral")
     eq(group:GetResult(7).noteReason, "Avoid")
-    eq(group:SetFilters({ hideBlocked = true }), true)
+    eq(group:SetFilters({ hideBlocked = true }), false)
+
+    local added, isNew = A.BlockedLeaders:Add(raid.leaderName, { classFile = "MAGE" })
+    eq(added and added.key, "Jaina Proudmoore")
+    eq(isNew, true)
+    eq(A.BlockedLeaders:IsBlocked("jaina proudmoore"), true)
+    eq(A.BlockedLeaders:Count(), 1)
     Advance(0)
     eq(#group:GetResultsView().rows, 0)
-    note = { rating = "recommended", note = "Good" }
+    eq(A.BlockedLeaders:Remove("JAINA PROUDMOORE"), true)
+    eq(A.BlockedLeaders:Count(), 0)
+    Advance(0)
+    eq(#group:GetResultsView().rows, 1)
+    eq(group:GetResult(7).noteType, "neutral")
+    note = { note = "Good" }
     A.Events:Emit("notes:changed", { [raid.leaderName] = true })
     Advance(0)
-    eq(group:GetResult(7).noteType, "positive")
+    eq(group:GetResult(7).noteType, "neutral")
+    eq(group:GetResult(7).noteReason, "Good")
 
     local id, guid, leader = 7, raid.partyGUID, raid.leaderName
     eq(group:WhisperResult(id, guid, leader), true)
     eq(tells[1], "Jaina-Proudmoore")
+    eq(#chatSent, 0)
+    eq(group:WhisperResult(id, guid, leader, "   "), true)
+    eq(#tells, 2)
+    eq(#chatSent, 0)
+    eq(group:WhisperResult(id, guid, leader, "  60法师求组  "), true)
+    eq(#tells, 2)
+    eq(#chatSent, 1)
+    eq(chatSent[1].msg, "60法师求组")
+    eq(chatSent[1].chatType, "WHISPER")
+    eq(chatSent[1].target, "Jaina-Proudmoore")
     local readsBeforeLock = rowReads
     locked = true
     eq(group:WhisperResult(id, guid, leader), false)
+    eq(group:WhisperResult(id, guid, leader, "60法师求组"), false)
+    eq(#chatSent, 1)
     eq(rowReads, readsBeforeLock)
     locked = false
     eq(group:WhisperResult(id, secret, leader), false)
@@ -541,7 +566,8 @@ local function TestAdapters(eq, fixture)
     nativeRows[id] = secret
     eq(group:WhisperResult(id, guid, leader), false)
     nativeRows[id] = raid
-    eq(#tells, 1)
+    eq(#tells, 2)
+    eq(#chatSent, 1)
 
     local origMembers = raid.numMembers
     eq(group:CanInviteResult(group:GetResult(id)), false)
@@ -786,9 +812,9 @@ local function TestAdapters(eq, fixture)
     eq(timers[#timers].cancelled, true)
     search = nil
     eq(group:SearchFromClick(2, 805), true)
-    Advance(12)
+    Advance(40)
     eq(group:GetSearchState(), "searching")
-    Advance(28)
+    Advance(20)
     eq(group:GetSearchState(), "failed")
     eq(group:GetSearchError(), group:T("searchTimeout"))
     eq(group:SearchFromClick(2, 805), true)
@@ -961,6 +987,51 @@ local function TestAdapters(eq, fixture)
     eq(frame.events.PLAYER_ROLES_ASSIGNED, nil)
     eq(frame.events.GROUP_ROSTER_UPDATE, nil)
     eq(frame.events.LFG_LIST_ROLE_UPDATE, nil)
+
+    local autoRoleCalls = {}
+    local savedSetUnitRole = A.Platform.Compat.SetUnitRole
+    A.Platform.Compat.SetUnitRole = function(unit, role)
+        autoRoleCalls[#autoRoleCalls + 1] = unit .. ":" .. role
+        return true
+    end
+    local savedInvite = A.Platform.Compat.InviteUnit
+    A.Platform.Compat.InviteUnit = function() return true end
+    local savedRosterGet = A.Platform.Roster.Get
+    local mockRoster = {}
+    A.Platform.Roster.Get = function() return mockRoster end
+    active = { activityIDs = { 805 }, name = "AutoRole", comment = "LF Tank" }
+    grouped, authority = false, false
+    group.Listing:Restore()
+    group.Apply:SyncListing()
+    local tankPayload = group.ApplyProtocol.EncodeApply("Party-Auto", "WARRIOR", 73, { tank = true }, 60, 62, "")
+    local multiPayload = group.ApplyProtocol.EncodeApply("Party-Auto", "DRUID", 104, { tank = true, healer = true }, 60, 62, "")
+    local healPayload = group.ApplyProtocol.EncodeApply("Party-Auto", "PRIEST", 257, { healer = true }, 60, 62, "")
+    group.Apply:OnAddonMessage(group.ApplyProtocol.PREFIX, tankPayload, "WHISPER", "Tank One")
+    group.Apply:OnAddonMessage(group.ApplyProtocol.PREFIX, multiPayload, "WHISPER", "Multi Two")
+    group.Apply:OnAddonMessage(group.ApplyProtocol.PREFIX, healPayload, "WHISPER", "Heal Three")
+    local k1 = A.Platform.Identity.CanonicalKey("Tank One")
+    local k2 = A.Platform.Identity.CanonicalKey("Multi Two")
+    local k3 = A.Platform.Identity.CanonicalKey("Heal Three")
+    eq(group:InviteApplicant(k1), true)
+    eq(group:InviteApplicant(k2), true)
+    eq(group:InviteApplicant(k3), true)
+    grouped, authority = true, true
+    mockRoster = {
+        { unit = "player", nameKey = A.Platform.Identity.CanonicalKey("Self Leader"), isSelf = true, role = "DAMAGER" },
+        { unit = "party1", nameKey = k1, isSelf = false, role = "NONE" },
+        { unit = "party2", nameKey = k2, isSelf = false, role = "NONE" },
+        { unit = "party3", nameKey = k3, isSelf = false, role = "DAMAGER" },
+    }
+    group.Apply:OnRosterChanged()
+    eq(#autoRoleCalls, 1, "only single-role unassigned invited applicant auto-gets UnitSetRole")
+    eq(autoRoleCalls[1], "party1:TANK", "invited tank auto-assigned TANK on join")
+    active = nil
+    grouped, authority = false, false
+    group.Listing:Restore()
+    group.Apply:SyncListing()
+    A.Platform.Roster.Get = savedRosterGet
+    A.Platform.Compat.InviteUnit = savedInvite
+    A.Platform.Compat.SetUnitRole = savedSetUnitRole
 end
 
 local function TestGroupTitle(eq, fixture)

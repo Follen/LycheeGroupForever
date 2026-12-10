@@ -20,7 +20,6 @@ local numberSections = {
 local sections = {
     { key = "classFilter", options = { "sameClass", "sameClassRole" } },
     { key = "socialFilter", options = { "friendsOnly", "guildOnly" } },
-    { key = "notes", options = { "recommendedOnly", "hideBlocked" } },
 }
 
 local function Choices(keys, labels)
@@ -208,7 +207,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         for _, field in pairs(fields) do field.box:ClearFocus() end
         drawer.syncing = nil
         local changes = {
-            minLevel = false, maxLevel = false, rolesMode = "any", notes = false,
+            minLevel = false, maxLevel = false, rolesMode = "any",
             bloodlust = false, sameSpec = false, minMembers = false, maxMembers = false, includedClasses = {},
         }
         for key in pairs(checks) do changes[key] = false end
@@ -287,14 +286,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
             Put(button, column * (iconSize + iconGap), y + 26 + line * (iconSize + iconGap))
         end
         y = y + 34 + math.ceil(#classChecks / classColumns) * (iconSize + iconGap)
-        if wide then
-            local leftY = Section(sections[2], 0, y, 1, half)
-            local rightY = Section(sections[3], half + 12, y, 1, half)
-            y = math.max(leftY, rightY)
-        else
-            y = Section(sections[2], 0, y, 1, span)
-            y = Section(sections[3], 0, y, 1, span)
-        end
+        y = Section(sections[2], 0, y, wide and 2 or 1, span)
 
         local contentHeight = y + 8
         body:SetHeight(contentHeight)

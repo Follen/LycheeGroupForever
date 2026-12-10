@@ -68,7 +68,7 @@ function G:GetFilters(category)
     if cached then return cached end
     local filters = A.FindPreferences:Category(category)
     local session = extras[category]
-    if session then filters.keyword, filters.notes = session.keyword, session.notes end
+    if session then filters.keyword = session.keyword end
     cached = P.Normalize(filters, category)
     filterCache[category] = cached
     return cached
@@ -96,8 +96,8 @@ function G:SetFilters(changes)
     end
     local category = filters.category
     filters = P.Normalize(filters, category)
-    local session = { keyword = filters.keyword, notes = filters.notes }
-    filters.category, filters.keyword, filters.notes = nil, nil, nil
+    local session = { keyword = filters.keyword }
+    filters.category, filters.keyword = nil, nil
     local ok, reason = A.FindPreferences:SetFilters(category, filters)
     if not ok then return false, reason end
     extras[category] = session
@@ -141,7 +141,7 @@ function G:GetResultDetails(id) return self.Results:GetDetails(id) end
 function G:GetSnapshot() return self.Results:GetSnapshot() end
 function G:GetChangedResults() return self.Results:GetChangedResults() end
 function G:GetIDsForNote(key) return self.Results:GetIDsForNote(key) end
-function G:WhisperResult(id, guid, leader) return self.Whisper:Send(id, guid, leader) end
+function G:WhisperResult(id, guid, leader, message) return self.Whisper:Send(id, guid, leader, message) end
 function G:CanInviteResult(result) return self.Whisper:CanInviteResult(result) end
 function G:InviteResult(id, guid, leader) return self.Whisper:Invite(id, guid, leader) end
 function G:ApplyToResult(id, guid, leader, roles, note) return self.Apply:ApplyToResult(id, guid, leader, roles, note) end
@@ -196,6 +196,9 @@ function G:Initialize()
     E:On("notes:changed", function(keys)
         if not self:HasViews("search") then return end
         for key in pairs(keys) do self.Results:NoteChanged(key) end
+    end, self)
+    E:On(E.BLOCKED_LEADERS_CHANGED, function()
+        if self:HasViews("search") then self.Results:InvalidateView() end
     end, self)
     E:On(E.CONFIGURATION_CHANGED, function(changes)
         Wipe(filterCache)

@@ -19,12 +19,12 @@ local function DefaultFilters(cat)
         category = tostring(cat or 2),
         minLevel = false, maxLevel = false, minMembers = false, maxMembers = false,
         onlySelectedDungeons = false, lycheeOnly = false,
-        recommendedOnly = false, friendsOnly = false, guildOnly = false, hideBlocked = false,
+        friendsOnly = false, guildOnly = false,
         tank = false, healer = false, dps = false, rolesMode = "any",
         bloodlust = false, sameClass = false, sameClassRole = false, sameSpec = false,
         includedClasses = {},
         sort = "default", sortDescending = false,
-        searchMode = "activity", notes = false, keyword = "",
+        searchMode = "activity", keyword = "",
         selectedActivities = {}, selectedGroups = {},
     }
 end
@@ -90,10 +90,10 @@ function Sandbox:New(realGroup, onAction)
             comment = zh and "效率全通来奶和法系，荔枝队一键进组" or "Fast full clear LF healer & caster, 1-click Lychee",
             numBNetFriends = 1, numCharFriends = 0, numGuildMates = 0,
             isFriend = false, isGuildMate = false, isLychee = true,
-            noteType = "positive", noteReason = zh and "靠谱防战，路线清晰" or "Reliable tank, clean pulls",
-            blocked = false, isDelisted = false, hasSelf = false,
+            noteType = "neutral", noteReason = zh and "靠谱防战，路线清晰" or "Reliable tank, clean pulls",
+            isDelisted = false, hasSelf = false,
             rosterMembers = {
-                { name = zh and "苏野 六十" or "Aiden Vale", nameKey = zh and "苏野 六十" or "Aiden Vale", class = "WARRIOR", level = 60, assignedRole = "TANK", isLeader = true, isBNetFriend = true, noteType = "positive", noteReason = zh and "靠谱防战，路线清晰" or "Reliable tank, clean pulls" },
+                { name = zh and "苏野 六十" or "Aiden Vale", nameKey = zh and "苏野 六十" or "Aiden Vale", class = "WARRIOR", level = 60, assignedRole = "TANK", isLeader = true, isBNetFriend = true, noteType = "neutral", noteReason = zh and "靠谱防战，路线清晰" or "Reliable tank, clean pulls" },
                 { name = zh and "星落 霜语" or "Lyra Frost", nameKey = "lyra frost", class = "MAGE", level = 60, assignedRole = "DAMAGER", isLeader = false },
                 { name = zh and "惊鸿 影刃" or "Kael Shade", nameKey = "kael shade", class = "ROGUE", level = 60, assignedRole = "DAMAGER", isLeader = false },
             },
@@ -438,13 +438,22 @@ function Sandbox:IsListingPending() return false end
 function Sandbox:ConsumeListingResult() return nil end
 
 function Sandbox:Publish(data)
-    local actID = data and data.activityIDs and data.activityIDs[1] or self.defaultActivity.id
-    local act = self:GetActivity(actID)
+    local ids = {}
+    if data and type(data.activityIDs) == "table" then
+        for _, id in ipairs(data.activityIDs) do ids[#ids + 1] = id end
+    end
+    if #ids == 0 then ids[1] = self.defaultActivity.id end
+    local act = self:GetActivity(ids[1])
+    local names = {}
+    for _, id in ipairs(ids) do
+        local entry = self:GetActivity(id)
+        if entry and entry.name then names[#names + 1] = entry.name end
+    end
     self.listing = {
         activityID = act.id,
-        activityIDs = { act.id },
+        activityIDs = ids,
         categoryID = act.categoryID or 2,
-        activityName = act.name,
+        activityName = #names > 0 and table.concat(names, " · ") or act.name,
         comment = self:GetSandboxComment(),
     }
     for _, app in ipairs(self.demoApplicants) do app.status = "pending" end
@@ -522,7 +531,7 @@ function Sandbox:GetNotesSandbox()
     records[firstKey] = {
         key = firstKey,
         classFile = "WARRIOR",
-        rating = "recommended",
+        rating = "none",
         note = zh and "靠谱防战，路线清晰" or "Reliable tank, clean pulls",
         createdAt = now - 86400,
         updatedAt = now - 3600,
@@ -530,7 +539,7 @@ function Sandbox:GetNotesSandbox()
     records[secondKey] = {
         key = secondKey,
         classFile = "ROGUE",
-        rating = "blocked",
+        rating = "none",
         note = zh and "半路跳车不打招呼" or "Left mid-run without saying anything",
         createdAt = now - 172800,
         updatedAt = now - 7200,
@@ -562,14 +571,19 @@ function SandboxNotes:Find(player)
     return nil, key
 end
 
+function SandboxNotes:FindSummary(player)
+    local rec, key = self:Find(player)
+    if not rec then return nil, nil, key end
+    local summary = type(rec.note) == "string" and rec.note:match("[^\r\n]+") or nil
+    return "note", summary, key
+end
+
 function SandboxNotes:List(opts)
-    local rating = opts and opts.rating
     local query = opts and type(opts.query) == "string" and opts.query:lower() or ""
     local out = {}
     for _, rec in pairs(self.records) do
         local keep = true
-        if rating and (rec.rating or "none") ~= rating then keep = false end
-        if keep and query ~= "" then
+        if query ~= "" then
             local hay = ((rec.key or "") .. " " .. (rec.note or "")):lower()
             if not hay:find(query, 1, true) then keep = false end
         end
@@ -587,13 +601,10 @@ function SandboxNotes:SyncRowMarks(key, record)
         local rName = row.leaderName and row.leaderName:lower()
         if lower and (rKey == lower or rName == lower) then
             if record then
-                local rating = record.rating or "none"
-                row.noteType = rating == "recommended" and "positive" or rating == "blocked" and "caution" or "neutral"
-                row.blocked = rating == "blocked"
+                row.noteType = "neutral"
                 row.noteReason = record.note or ""
             else
                 row.noteType = nil
-                row.blocked = false
                 row.noteReason = nil
             end
             changed = true
@@ -611,7 +622,6 @@ function SandboxNotes:Save(source, changes)
     local now = time and time() or 1700000000
     local rec = existing or { key = key, createdAt = now }
     if changes then
-        if changes.rating ~= nil then rec.rating = changes.rating end
         if changes.note ~= nil then rec.note = changes.note end
         if changes.classFile ~= nil then rec.classFile = changes.classFile end
         if changes.specID ~= nil then rec.specID = changes.specID end
@@ -619,7 +629,7 @@ function SandboxNotes:Save(source, changes)
     if not rec.classFile and type(source) == "table" then
         rec.classFile = source.classFile or source.class
     end
-    rec.rating = rec.rating or "none"
+    rec.rating = "none"
     rec.updatedAt = now
     self.records[rec.key] = rec
     self:SyncRowMarks(rec.key, rec)

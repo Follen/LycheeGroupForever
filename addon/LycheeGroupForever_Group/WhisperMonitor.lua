@@ -98,7 +98,6 @@ function Monitor:DismissSender(key) return Notify(Inbox.RemoveSender(state, key)
 function Monitor:Clear() return Notify(Inbox.Clear(state)) end
 function Monitor:GetCounts() return Inbox.GetCounts(state) end
 
-local badgeTypes = { recommended = "positive", blocked = "caution" }
 local noDecorators = {}
 
 function Monitor:GetEntries(filterMode)
@@ -109,7 +108,9 @@ function Monitor:GetEntries(filterMode)
             local ok, data = pcall(descriptor.decorate, entry.key)
             if ok and type(C.CleanValue(data)) == "table" then
                 local badge = C.CleanValue(data.badge)
-                entry.noteType = C.CleanValue(data.noteType) or (type(badge) == "table" and badgeTypes[C.CleanValue(badge.id)]) or entry.noteType
+                if C.CleanValue(data.noteType) or type(badge) == "table" or C.CleanValue(data.noteReason) or C.CleanValue(data.summary) then
+                    entry.noteType = "neutral"
+                end
                 entry.noteReason = C.CleanValue(data.noteReason) or C.CleanValue(data.summary) or entry.noteReason
             end
         end

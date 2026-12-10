@@ -375,7 +375,6 @@ Step(0.06, function()
     for _, fixture in ipairs(fixtures) do
         assert(not notes:Find(fixture.name), "a verification note already exists for " .. fixture.name)
     end
-    Click(page.filter.buttons[1])
     for _, fixture in ipairs(fixtures) do
         Click(page.actions[3])
         page.name.box:SetText(fixture.name)

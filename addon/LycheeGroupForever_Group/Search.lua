@@ -5,7 +5,7 @@ local S = { state = "idle", failures = 0 }
 G.Search = S
 
 local delays = { 5, 10, 20, 40, 60 }
-local requestTimeout = 40
+local requestTimeout = 60
 
 local function IsThrottle(reason)
     reason = C.CleanValue(reason)

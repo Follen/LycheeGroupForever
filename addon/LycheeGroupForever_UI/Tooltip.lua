@@ -47,8 +47,9 @@ local function Decorate(member)
             summary = summary or Text(decoration.summary)
         end
     end
-    if member.blocked then Badge("blocked", UI:T("blocked")) end
-    if member.noteType == "positive" then Badge("recommended", UI:T("recommended")) end
+    if A:GetSetting("noteMarks") ~= false and (member.noteType or Text(member.noteReason)) then
+        Badge("note", UI:T("noteTag"))
+    end
     if member.isBNetFriend then Badge("friendBnet", UI:T("friendBnet"))
     elseif member.isCharFriend or member.isFriend then Badge("friendChar", UI:T("friendChar")) end
     if member.isGuildMate then Badge("friendGuild", UI:T("friendGuild")) end
@@ -62,7 +63,7 @@ local function Leader(data)
     return {
         name = data.leaderName, nameKey = data.leaderKey, class = data.leaderClass,
         specName = data.leaderSpecName, level = data.leaderLevel, factionGroup = data.leaderFactionGroup,
-        isLeader = true, blocked = data.blocked, noteType = data.noteType,
+        isLeader = true, noteType = data.noteType,
         noteReason = data.noteReason,
         isBNetFriend = data.isBNetFriend == true,
         isCharFriend = data.isCharFriend == true or data.isFriend == true,
@@ -81,7 +82,6 @@ local function MergeLeader(base, member)
         if v ~= nil then out[k] = v end
     end
     out.isLeader = true
-    out.blocked = member.blocked == true or base.blocked == true
     out.noteType = member.noteType or base.noteType
     out.noteReason = Text(member.noteReason) or Text(base.noteReason)
     out.isBNetFriend = member.isBNetFriend == true or base.isBNetFriend == true
@@ -306,8 +306,7 @@ function Tooltip:Row(text, options)
         local subText = options.sub
         if subText and subText ~= "" then
             ctx:SetText(row.sub, subText)
-            local subColor = member.blocked and ctx.Theme.warning or member.noteType == "positive" and ctx.Theme.good or ctx.Theme.dim
-            ctx:Color(row.sub, subColor)
+            ctx:Color(row.sub, ctx.Theme.muted)
             row.sub:ClearAllPoints()
             row.sub:SetWidth(textW)
             row.sub:SetPoint("TOPLEFT", textX, -(y + 2))

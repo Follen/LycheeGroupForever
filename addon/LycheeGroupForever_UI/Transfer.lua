@@ -25,23 +25,17 @@ end
 local function Export(opts)
     if opts.text ~= nil then return opts.text end
     if opts.kind == "theme" then return ThemeText(opts.themeID) end
-    local notes, err = A.Loader:EnsureModule("notes")
-    if not notes then return nil, err end
-    return notes:Export()
 end
 
 local function Import(opts, text)
     if opts.onImport then return opts.onImport(text, opts) end
     if opts.kind == "theme" then return ImportTheme(text, opts.activate) end
-    local notes, err = A.Loader:EnsureModule("notes")
-    if not notes then return nil, err end
-    return notes:Import(text, opts.importMode or "merge")
 end
 
 local function Title(opts, importing)
     if opts.title then return opts.title end
     if opts.kind == "theme" then return UI:T(importing and "importTheme" or "exportTheme") end
-    return UI:T(importing and "importNotes" or "exportNotes")
+    return UI:T(importing and "import" or "export")
 end
 
 local function Build(host)
@@ -69,12 +63,7 @@ local function Build(host)
             ctx:Color(status, ctx.Theme.warning)
             return
         end
-        local imported = modal.options.kind == "theme" and UI:T("themeImportResult") or UI:T("importResult", tonumber(result) or 0)
-        if type(result) == "table" then
-            local count = 0
-            for _ in pairs(result) do count = count + 1 end
-            imported = UI:T("importResult", count)
-        end
+        local imported = modal.options.kind == "theme" and UI:T("themeImportResult") or UI:T("import")
         ctx:SetText(status, type(err) == "string" and err or imported)
         ctx:Color(status, ctx.Theme.good)
         if modal.options.onImported then modal.options.onImported(result) end
@@ -96,8 +85,7 @@ local function Build(host)
         self.title:SetWidth(self:GetWidth() - ctx.Theme.modalTitleReserve)
         if self.options then
             ctx:SetText(self.title, Title(self.options, self.importing))
-            ctx:SetText(help, self.options.help or UI:T(self.importing
-                and (self.options.kind == "theme" and "themeImportHelp" or "importHelp") or "copyHint"))
+            ctx:SetText(help, self.options.help or UI:T(self.importing and "themeImportHelp" or "copyHint"))
             help:SetHeight(math.max(ctx:GetLineHeight("line20"), help:GetStringHeight()))
             ctx:SetText(button.label, UI:T(self.importing and "import" or "selectAll"))
         end

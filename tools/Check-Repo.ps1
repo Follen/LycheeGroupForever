@@ -190,7 +190,7 @@ $allowedGlobals = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
     "GetMinimapShape", "GetNumGroupMembers", "GetNumSubgroupMembers",
     "GetPlayerInfoByGUID", "GetRaidRosterInfo", "GetSpecializationInfoForClassID",
     "GetSpecializationInfoForSpecID", "GetTime", "GetWorldPVPQueueStatus",
-    "hooksecurefunc", "InCombatLockdown", "InspectFrame", "ipairs",
+    "hooksecurefunc", "InCombatLockdown", "InitiateRolePoll", "InspectFrame", "ipairs",
     "IsActiveBattlefieldArena", "IsAltKeyDown", "IsControlKeyDown", "IsInGroup",
     "IsInLFDBattlefield", "IsInRaid", "IsLoggedIn", "IsMouseButtonDown",
     "issecretvalue", "IsShiftKeyDown", "ItemLocation", "LE_PARTY_CATEGORY_HOME",

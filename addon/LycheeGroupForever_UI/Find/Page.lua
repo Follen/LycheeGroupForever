@@ -18,7 +18,6 @@ local columns = {
 local colToSort = { activities = "activity", leader = "leader", members = "members", level = "level", age = "newest" }
 local sortToCol = { activity = "activities", leader = "leader", members = "members", level = "level", newest = "age", oldest = "age" }
 local relationColors = {
-    blocked = { 1, 64 / 255, 72 / 255, 1 },
     bnet = { 0, 180 / 255, 1, 1 },
     friend = { 196 / 255, 92 / 255, 1, 1 },
     guild = { 64 / 255, 232 / 255, 96 / 255, 1 },
@@ -60,9 +59,6 @@ local function EqualKeys(left, right)
 end
 
 local function TitleRelationColor(result)
-    if A:GetSetting("noteMarks") ~= false and (result.blocked or result.noteType == "caution") then
-        return relationColors.blocked
-    end
     if A:GetSetting("relations") ~= false then
         if result.isBNetFriend or (result.numBNetFriends or 0) > 0 then return relationColors.bnet end
         if result.isCharFriend or result.isFriend or (result.numCharFriends or 0) > 0 then return relationColors.friend end
@@ -658,10 +654,18 @@ UI.Pages.find = function(host, container, ctx)
     local count = Text(ctx, main, "", "font16", "dim")
     count:SetPoint("TOPRIGHT", -24, -148)
 
-    local lycheeToggle, favButton
+    local lycheeToggle, soloToggle, favButton
     local lycheeActiveRest = { 0.34, 0.16, 0.19, 1 }
     local lycheeActiveHover = { 0.40, 0.19, 0.23, 1 }
     local lycheeActivePress = { 0.45, 0.22, 0.26, 1 }
+    local function SoloFilterMode(f)
+        if not f then return "all" end
+        if f.maxMembers == 1 and (not f.minMembers or f.minMembers == 1) then return "solo" end
+        if f.minMembers == 2 and not f.maxMembers then return "group" end
+        return "all"
+    end
+    local soloModeLabels = { all = "soloFilterAll", solo = "soloFilterOnly", group = "soloFilterHide" }
+    local soloModeStatus = { all = "soloFilterStatusAll", solo = "soloFilterStatusOnly", group = "soloFilterStatusHide" }
     local function ShowLycheeTooltip(btn)
         local on = page.cachedFilters and page.cachedFilters.lycheeOnly == true
         UI:ShowHintTooltip(btn, UI:T("lycheeOnlyTitle"), UI:T("lycheeOnlyDesc"), {
@@ -669,6 +673,15 @@ UI.Pages.find = function(host, container, ctx)
             status = UI:T(on and "lycheeOnlyOn" or "lycheeOnlyOff"),
             statusColor = on and theme.good or theme.dim,
             rev = on and "on" or "off",
+        })
+    end
+    local function ShowSoloTooltip(btn)
+        local modeKey = SoloFilterMode(page.cachedFilters)
+        UI:ShowHintTooltip(btn, UI:T("soloOnlyTitle"), UI:T("soloOnlyDesc"), {
+            width = 272,
+            status = UI:T(soloModeStatus[modeKey]),
+            statusColor = modeKey ~= "all" and theme.good or theme.dim,
+            rev = modeKey,
         })
     end
     lycheeToggle = C.Button(main, UI:T("lycheeOnly"), 120, function(btn)
@@ -698,6 +711,28 @@ UI.Pages.find = function(host, container, ctx)
         if UI.Tooltip and UI.Tooltip:IsOwned(btn) then UI:HideTooltip(true) end
     end)
 
+    soloToggle = C.Button(main, UI:T("soloFilterAll"), 96, function(btn)
+        local modeKey = SoloFilterMode(page.group:GetFilters())
+        if modeKey == "all" then
+            page:Apply({ minMembers = 1, maxMembers = 1 })
+        elseif modeKey == "solo" then
+            page:Apply({ minMembers = 2, maxMembers = false })
+        else
+            page:Apply({ minMembers = false, maxMembers = false })
+        end
+        if btn:IsMouseOver() then ShowSoloTooltip(btn) end
+    end, { variant = "compact", height = 28, radius = 14, surfaceColors = { "surfaceContainer", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
+    local function LayoutSoloToggle()
+        local textW = math.ceil(C.MeasureTextWidth(soloToggle.label))
+        soloToggle:SetWidth(math.max(84, textW + 24))
+    end
+    LayoutSoloToggle()
+    soloToggle:SetPoint("RIGHT", lycheeToggle, "LEFT", -8, 0)
+    soloToggle:HookScript("OnEnter", ShowSoloTooltip)
+    soloToggle:HookScript("OnLeave", function(btn)
+        if UI.Tooltip and UI.Tooltip:IsOwned(btn) then UI:HideTooltip(true) end
+    end)
+
     favButton = C.IconButton(main, nil, 28, function()
         if page.group and page.group.isGuideSandbox then return end
         local current = page.group:GetFilters()
@@ -719,8 +754,8 @@ UI.Pages.find = function(host, container, ctx)
     favButton:HookScript("OnLeave", function(btn)
         if not page.currentFavorite then btn.icon:SetAlpha(0.55) end
     end)
-    activity:SetPoint("RIGHT", lycheeToggle, "LEFT", -42, 0)
-    page.favNav, page.favButton, page.lycheeToggle = favNav, favButton, lycheeToggle
+    activity:SetPoint("RIGHT", soloToggle, "LEFT", -42, 0)
+    page.favNav, page.favButton, page.lycheeToggle, page.soloToggle = favNav, favButton, lycheeToggle, soloToggle
 
     local function MemberColumnMin()
         local scale = (A:GetSetting("memberIconScale") or 100) / 100
@@ -959,7 +994,10 @@ UI.Pages.find = function(host, container, ctx)
                         self:OpenApply(result)
                     end
                 else
-                    self:Whisper(result)
+                    local autoNote = A:GetSetting("autoApply") == true
+                        and not (self.group and self.group.isGuideSandbox)
+                        and (A:GetSetting("applyNote") or "") or nil
+                    self:Whisper(result, autoNote)
                 end
             end
             self.clickRow = nil
@@ -991,8 +1029,7 @@ UI.Pages.find = function(host, container, ctx)
             ctx:Color(row.cells.age, theme.muted)
         end
 
-        local leaderColor = result.blocked and relationColors.blocked
-            or ClassColorTable(result.leaderClass, theme.text)
+        local leaderColor = ClassColorTable(result.leaderClass, theme.text)
         ctx:Color(row.cells.leader, leaderColor)
 
         UI.Members:BindGroupMarks(row.marks, result)
@@ -1038,8 +1075,8 @@ UI.Pages.find = function(host, container, ctx)
         local isSandbox = self.group and self.group.isGuideSandbox == true
         favButton:SetShown(not isSandbox)
         if isSandbox then return end
-        local maxW = (lycheeToggle:GetLeft() and activity:GetLeft())
-            and math.max(40, lycheeToggle:GetLeft() - activity:GetLeft() - 40)
+        local maxW = (soloToggle:GetLeft() and activity:GetLeft())
+            and math.max(40, soloToggle:GetLeft() - activity:GetLeft() - 40)
             or 260
         local textW = math.min(maxW, math.ceil(C.MeasureTextWidth(activity)))
         favButton:ClearAllPoints()
@@ -1055,7 +1092,9 @@ UI.Pages.find = function(host, container, ctx)
         count:SetPoint("TOPRIGHT", -24, -(148 + appsH))
         lycheeToggle:ClearAllPoints()
         lycheeToggle:SetPoint("RIGHT", count, "LEFT", -12, 0)
-        activity:SetPoint("RIGHT", lycheeToggle, "LEFT", -42, 0)
+        soloToggle:ClearAllPoints()
+        soloToggle:SetPoint("RIGHT", lycheeToggle, "LEFT", -8, 0)
+        activity:SetPoint("RIGHT", soloToggle, "LEFT", -42, 0)
         self:PositionFavButton()
         header:ClearAllPoints()
         header:SetPoint("TOPLEFT", 24, -(184 + appsH))
@@ -1308,8 +1347,8 @@ UI.Pages.find = function(host, container, ctx)
 
     local function CountActiveFilters(current, category)
         local n = 0
-        for _, key in ipairs({ "lycheeOnly", "recommendedOnly", "tank", "healer", "dps", "sameClass",
-            "sameClassRole", "friendsOnly", "guildOnly", "hideBlocked", "minLevel", "maxLevel", "minMembers", "maxMembers" }) do
+        for _, key in ipairs({ "lycheeOnly", "tank", "healer", "dps", "sameClass",
+            "sameClassRole", "friendsOnly", "guildOnly", "minLevel", "maxLevel", "minMembers", "maxMembers" }) do
             if current[key] then n = n + 1 end
         end
         if category == 2 and current.onlySelectedDungeons then n = n + 1 end
@@ -1348,6 +1387,19 @@ UI.Pages.find = function(host, container, ctx)
             end
         end
         if lycheeToggle.lycheeIcon then lycheeToggle.lycheeIcon:SetAlpha(lycheeActive and 1 or 0.78) end
+        local soloMode = SoloFilterMode(current)
+        if soloToggle._soloMode ~= soloMode then
+            soloToggle._soloMode = soloMode
+            ctx:SetText(soloToggle.label, UI:T(soloModeLabels[soloMode]))
+            LayoutSoloToggle()
+            if soloMode ~= "all" then
+                soloToggle:SetSurfaceColors(lycheeActiveRest, lycheeActiveHover, lycheeActivePress)
+                soloToggle:SetTextColors("onPrimaryContainer", "onPrimaryContainer", "onPrimaryContainer")
+            else
+                soloToggle:SetSurfaceColors("surfaceContainer", "surfaceHighest", "secondaryContainer")
+                soloToggle:SetTextColors("muted", "text", "onPrimaryContainer")
+            end
+        end
         self:SyncScope(current)
         if drawer and drawer:IsOpen() then drawer:Sync(self.category, current, self.visible) end
     end
@@ -1417,9 +1469,15 @@ UI.Pages.find = function(host, container, ctx)
         end
     end
 
-    function page:Whisper(result)
-        local ok, reason = self.group:WhisperResult(result.id, result.partyGUID, result.leaderName)
-        if not ok and reason then UI:ShowNotice(reason) end
+    function page:Whisper(result, message)
+        local trimmed = type(message) == "string" and message:match("^%s*(.-)%s*$") or ""
+        local direct = trimmed ~= ""
+        local ok, reason = self.group:WhisperResult(result.id, result.partyGUID, result.leaderName, direct and trimmed or nil)
+        if ok and direct then
+            UI:ShowNotice(UI:T("whisperSent", result.leaderName or UI:T("unknown")))
+        elseif not ok and reason then
+            UI:ShowNotice(reason)
+        end
     end
 
     function page:HideTooltip()
@@ -1471,8 +1529,8 @@ UI.Pages.find = function(host, container, ctx)
         end
         menu[#menu + 1] = { value = "whisper", label = UI:PageText("whisperLeader"), disabled = delisted or not (result.leaderName and result.partyGUID) }
         menu[#menu + 1] = { value = "edit", label = UI:T("edit") .. " · " .. UI:T("notes"), disabled = not canNote }
-        menu[#menu + 1] = { value = "blocked", label = UI:PageText("block"), disabled = not canNote }
-        menu[#menu + 1] = { value = "recommended", label = UI:PageText("recommend"), disabled = not canNote }
+        local canBlock = not isSandbox and not result.hasSelf and result.leaderKey ~= nil and A.BlockedLeaders ~= nil
+        menu[#menu + 1] = { value = "blockLeader", label = UI:T("blockLeader"), disabled = not canBlock }
         menu[#menu + 1] = { value = "copy", label = UI:PageText("copyLeader"), disabled = not result.leaderName }
 
         ctx:OpenMenu(row, menu, function(action)
@@ -1492,14 +1550,16 @@ UI.Pages.find = function(host, container, ctx)
                 UI:OpenTransferModal({ title = UI:PageText("copyLeader"), text = result.leaderName })
             elseif action == "edit" then
                 UI:OpenNoteEditor(identity)
-            else
-                local savedNotes, unavailable = UI:GetNotes()
-                if not savedNotes then savedNotes, unavailable = A:EnsureModule("notes") end
-                if savedNotes then
-                    local note, err = savedNotes:Save(identity, { rating = action })
-                    if not note and err then UI:ShowNotice(err) end
-                elseif unavailable then
-                    UI:ShowNotice(unavailable)
+            elseif action == "blockLeader" then
+                if A.BlockedLeaders then
+                    local entry, added = A.BlockedLeaders:Add(identity, { classFile = result.leaderClass })
+                    if not entry then
+                        if added then UI:ShowNotice(added) end
+                    elseif added then
+                        UI:ShowNotice(UI:T("leaderBlockedNotice", entry.name or result.leaderName or result.leaderKey))
+                    else
+                        UI:ShowNotice(UI:T("leaderAlreadyBlocked", entry.name or result.leaderName or result.leaderKey))
+                    end
                 end
             end
         end, { cursor = true })
@@ -1605,6 +1665,7 @@ UI.Pages.find = function(host, container, ctx)
         end
         if changes["settings.font"] or changes["settings.fontScale"] then
             LayoutLycheeToggle()
+            LayoutSoloToggle()
             self.tableWidth = nil
             if self.width then self:LayoutColumns(self.width) end
             self:PositionFavButton()

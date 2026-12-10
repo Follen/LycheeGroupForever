@@ -179,15 +179,14 @@ local function Runtime(eq, fixture)
     eq(summary.count, 2)
     eq(summary.pillText, "1 app · 1 msg")
     eq(summary.detail, summary.pillText)
-    local rating = "recommended"
+    local hasNote = true
     A.Registry:RegisterPlayerDecorator({ id = "notes", decorate = function(key)
-        if key == "New Person" and rating then return { badge = { id = rating }, summary = "Note" } end
+        if key == "New Person" and hasNote then return { badge = { id = "note", label = "Note" }, summary = "Note" } end
     end })
-    eq(group:GetWhispers()[1].noteType, "positive")
+    eq(group:GetWhispers()[1].noteType, "neutral")
     eq(entry.noteReason, "Note")
-    rating = "blocked"
-    eq(group:GetWhispers()[1].noteType, "caution")
-    rating = nil
+    hasNote = false
+    eq(group:GetWhispers()[1].noteType, nil)
     eq(group:GetWhispers()[1].noteReason, nil)
     eq(group:InviteApplicant("App User"), true)
     eq(group.Listing:GetFloatingSummary().count, 1)

@@ -40,9 +40,18 @@ function W:Invite(id, guid, leader)
     return true
 end
 
-function W:Send(id, guid, leader)
+function W:Send(id, guid, leader, message)
     local ok, err, _, target = self:ValidateTarget(id, guid, leader)
     if not ok then return false, err end
+    message = C.CleanValue(message)
+    if type(message) == "string" then
+        message = message:match("^%s*(.-)%s*$")
+        if message ~= "" then
+            local callOk, sent, reason = pcall(C.SendWhisper, target, message)
+            if not callOk then return false, G:T("whisperUnavailable") end
+            return sent, reason
+        end
+    end
     local callOk, sent, reason = pcall(C.SendTell, target)
     if not callOk then return false, G:T("whisperUnavailable") end
     return sent, reason

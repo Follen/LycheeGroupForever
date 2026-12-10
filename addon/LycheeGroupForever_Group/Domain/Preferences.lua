@@ -7,8 +7,6 @@ G.Preferences = P
 local categories = {}
 for _, id in ipairs(P.categoryOrder) do categories[id] = true end
 
-local notesChoices = { [false] = true, any = true, positive = true, neutral = true, caution = true, noCaution = true }
-
 function P.CategoryID(value)
     local id = tonumber(value)
     if categories[id] then return id end
@@ -32,7 +30,6 @@ function P.Normalize(source, category)
     local filters = F:NormalizeFilters(source, category)
     filters.category = category
     filters.keyword = NormalizeKeyword(source.keyword)
-    filters.notes = notesChoices[source.notes] and source.notes or false
     return filters
 end
 
@@ -44,8 +41,6 @@ function P.Validate(source, category)
             if not P.CategoryID(value) then return false end
         elseif key == "keyword" then
             if value ~= NormalizeKeyword(value) then return false end
-        elseif key == "notes" then
-            if not notesChoices[value] then return false end
         else
             stored[key] = value
         end

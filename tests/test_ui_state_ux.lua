@@ -111,8 +111,18 @@ local function TestPicker(eq, UI, host, ctx)
     eq(#calls, 0, "Create requires an activity")
     create:Open(anchor, 2, {}, {})
     create:Choose(805)
-    eq(#calls, 1, "Create accepts a selected activity")
+    eq(#calls, 0, "Create multi-select waits for confirm")
+    eq(create.confirm.enabled, true, "Create enables confirm once at least one activity is selected")
+    create:Choose(827)
+    create:Commit()
+    eq(#calls, 1, "Create commits multi-selected activities in same category")
+    eq(#calls[1].ids, 2)
     eq(calls[1].ids[1], 805)
+    eq(calls[1].ids[2], 827)
+    create:Open(anchor, 2, { [805] = true }, {})
+    create:SetCategory(114)
+    eq(next(create.activities), nil, "Switching 1st-level category clears previous category selections")
+    create:Close()
 end
 
 local function TestDraft(eq, UI, host, ctx, group)
@@ -355,11 +365,13 @@ local function TestCreateRoles(eq, env, A, host, ctx)
         rosterMembers[1].role = role
     end
 
+    local activeListing = nil
     local group = {
         GetCategories = function() return { { id = 2 } } end,
         GetActivities = function() return { { id = 805, name = "Graveyard", categoryID = 2 } } end,
         GetActivity = function(_, id) if id == 805 then return { id = 805, name = "Graveyard", categoryID = 2 } end end,
-        GetCategory = Noop, GetListing = Noop, GetApplicants = Empty, ConsumeListingResult = Noop, IsListingPending = Noop,
+        GetCategory = Noop, GetListing = function() return activeListing end,
+        GetApplicants = Empty, ConsumeListingResult = Noop, IsListingPending = Noop,
         GetWhisperCount = function() return 0, 0, 0 end,
         CanManageListing = function() return true end, Attach = Noop, Detach = Noop,
         Subscribe = function(_, fn) subscribers[#subscribers + 1] = fn end,
@@ -372,11 +384,26 @@ local function TestCreateRoles(eq, env, A, host, ctx)
         end,
     }
 
+    local openedMenu, menuCallback, labelTexts = nil, nil, {}
+    local roleCtx = setmetatable({
+        SetText = function(_, region, text) labelTexts[region] = text end,
+        OpenMenu = function(_, anchor, items, callback)
+            openedMenu = { anchor = anchor, items = items }
+            menuCallback = callback
+        end,
+    }, { __index = ctx })
+
     local realUI = A.UI
     local roleUI = {
         GetGroup = function() return group end,
         GetTheme = function() return ctx.Theme end,
-        T = function(_, key) return A:T(key) end,
+        T = function(_, key, ...)
+            if key == "publishSolo" then return "Find a Group" end
+            if key == "rolePoll" then return "Role check" end
+            if key == "roleUnset" then return "No role" end
+            if key == "unassignedRolesNotice" then return ("%d without role"):format(...) end
+            return A:T(key, ...)
+        end,
         PageText = function(_, key) return key end,
         PageCategory = tostring,
         ClassColor = function() return 1, 1, 1 end,
@@ -397,14 +424,19 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     local savedRoster = A.Platform.Roster
     A.Platform.Roster = {
         Get = function() return rosterMembers end,
-        GetAuthority = function() return { isGrouped = grouped, isRaid = false, isLeader = grouped } end,
+        GetAuthority = function() return { isGrouped = grouped, isRaid = false, isLeader = grouped, canManageRoles = grouped } end,
         Acquire = Noop, Release = Noop,
     }
     setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Create/Page.lua")), env)("LycheeGroupForever_UI", {})
 
-    local page = roleUI.Pages.create(host, Widget(), ctx)
+    local page = roleUI.Pages.create(host, Widget(), roleCtx)
     page.rosterList.renderRows = true
     page:Enter()
+
+    eq(page.roleSection:IsShown(), true, "roleSection shown in form mode")
+    eq(labelTexts[page.submitButton.label], "Find a Group", "solo Create uses publishSolo label")
+    eq(page.rolePollButton:IsShown(), false, "solo hides role poll button")
+    eq(page.rosterRoleWarn:IsShown(), false, "solo hides unassigned role warning")
 
     eq(page.roleButtons.dps.active, true, "pure DPS solo defaults to DPS even when native roles are empty")
     eq(page.roleButtons.tank.enabled, false, "pure DPS disables tank toggle")
@@ -439,6 +471,9 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     eq(page.roleButtons.dps.active, true)
     eq(page.rosterList.rendered[1].roleIcon:IsShown(), true)
     eq(page.rosterList.rendered[1].roleIcon.roleToken, "DAMAGER")
+    eq(labelTexts[page.submitButton.label], "Find a Group", "leaving group restores publishSolo label")
+    eq(page.rolePollButton:IsShown(), false)
+    eq(page.rosterRoleWarn:IsShown(), false)
 
     grouped = true
     assignedRole = "HEALER"
@@ -457,11 +492,26 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     eq(page.rosterList.rendered[2].roleIcon:IsShown(), true)
     eq(page.rosterList.rendered[2].roleIcon.roleToken, "TANK")
     eq(page.rosterList.rendered[3].roleIcon:IsShown(), false)
+    eq(page.rosterList.rendered[3].unsetText:IsShown(), true, "unassigned party member shows roleUnset label")
+    eq(page.rolePollButton:IsShown(), true, "leader sees role poll button when grouped")
+    eq(page.rosterRoleWarn:IsShown(), true, "unassigned member triggers rosterRoleWarn")
+    eq(labelTexts[page.submitButton.label], A:T("publish"), "grouped Create uses publish label")
+
+    page:OpenMemberRoleMenu(page.rosterList.rendered[3].roleBtn, "p2")
+    eq(openedMenu ~= nil and #openedMenu.items == 3, true, "leader opens teammate role menu")
+    menuCallback("TANK")
+    eq(setUnitRoleCalls[#setUnitRoleCalls], "party2:TANK", "selecting teammate role calls UnitSetRole on party2")
+
+    activeListing = { active = true, activityID = 805, activityIDs = { 805 }, categoryID = 2, activityName = "Graveyard", comment = "LFG" }
+    page:SyncListing()
+    eq(page.roleSection:IsShown(), true, "roleSection stays permanently visible in summary mode")
+    activeListing = nil
+    page:SyncListing()
 
     local prevSetRoles = #setRolesCalls
     page:ToggleRole("tank", "TANK")
     eq(#setRolesCalls, prevSetRoles, "grouped role click does not mutate C_LFGListRoles")
-    eq(setUnitRoleCalls[1], "player:TANK", "grouped role click calls UnitSetRole")
+    eq(setUnitRoleCalls[#setUnitRoleCalls], "player:TANK", "grouped role click calls UnitSetRole")
     A.Events:Emit(A.Events.ROSTER_CHANGED)
     eq(page.roleButtons.tank.active, true)
     eq(page.rosterList.rendered[1].roleIcon.roleToken, "TANK")
@@ -476,6 +526,9 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     eq(page.roleButtons.tank.active, false)
     eq(page.rosterList.rendered[1].roleIcon:IsShown(), true)
     eq(page.rosterList.rendered[1].roleIcon.roleToken, "DAMAGER")
+    eq(labelTexts[page.submitButton.label], "Find a Group", "leaving group restores publishSolo label")
+    eq(page.rolePollButton:IsShown(), false)
+    eq(page.rosterRoleWarn:IsShown(), false)
 
     page:Leave()
     A.Platform.Roster = savedRoster
