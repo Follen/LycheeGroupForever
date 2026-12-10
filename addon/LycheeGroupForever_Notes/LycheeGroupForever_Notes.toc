@@ -2,7 +2,7 @@
 ## AllowLoadGameType: camelot
 ## Title: Lychee LFG - Player Notes
 ## Title-zhCN: 荔枝组队 - 玩家记录
-## Version: 1.0.9
+## Version: 1.0.10
 ## Dependencies: LycheeGroupForever
 ## LoadOnDemand: 1
 ## SavedVariables: LycheeGroupForeverNotesDB

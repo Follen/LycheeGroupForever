@@ -38,10 +38,10 @@ local function LogoSize(record, view)
     local refIcon = qg and qg.active and qg.icon
     if refIcon then
         local ref = math.max(refIcon:GetWidth() or 23, refIcon:GetHeight() or 23)
-        return math.max(26, math.min(36, math.floor(ref * 1.42 + 0.5)))
+        return math.max(22, math.min(30, math.floor(ref * 1.06 + 0.5)))
     end
     local raw = math.max(record.icon:GetWidth() or 32, record.icon:GetHeight() or 32)
-    return math.max(26, math.min(34, raw))
+    return math.max(22, math.min(30, raw))
 end
 
 local function AddNearbyFrame(frame, top, bottom)
@@ -99,7 +99,7 @@ function R:ApplyLayout(view)
     local logo = LogoSize(record, view)
     API:Refresh(self, logo)
     local textWidth = MeasureLabel(record.text)
-    local visualLogo = math.ceil(logo * 0.72)
+    local visualLogo = math.ceil(logo * 0.92)
     local width = math.max(77, visualLogo + textWidth + 10)
     record.frame:SetWidth(width)
     record.text:SetWidth(textWidth + 2)

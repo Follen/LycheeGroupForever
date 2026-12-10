@@ -350,7 +350,7 @@ function F:Build()
     anchor:SetPoint("LEFT", button, "LEFT", T.floatingLogoAnchorLeftX, 0)
     self.logoAnchor = anchor
     local texture = anchor:CreateTexture(nil, "ARTWORK")
-    texture:SetTexture(T.productMedia .. "lychee-logo.tga")
+    texture:SetTexture(T.productMedia .. "addon-logo.tga")
     self.motion = A:CreateBrandMotion(self.context, texture, anchor, T.floatingLogoSize)
     self.motion:Stop()
     self.count = C.Text(button, "", 16, "text", T.floatingCountMinWidth, 22)

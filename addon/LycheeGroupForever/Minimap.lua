@@ -59,9 +59,11 @@ end
 function M:ApplyStartupTheme()
     if not self.button then return end
     local configured = false
+    local customBackground = false
     if A.Appearance:HasCustomElements("main") then
         local elements = A.Appearance:GetElements("main")
-        configured = elements["minimap.entry"] or elements["minimap.background"] or elements["minimap.icon"]
+        customBackground = elements["minimap.background"] ~= nil
+        configured = elements["minimap.entry"] or customBackground or elements["minimap.icon"]
     end
     if configured and not self.context then
         self.context = A.Appearance:CreateContext("main")
@@ -73,10 +75,11 @@ function M:ApplyStartupTheme()
     local theme = self.context and self.context.Theme or A.Appearance:GetStartupTokens("main")
     local defaults = A.StyleDefaults.main
     local function Tok(key) return theme[key] ~= nil and theme[key] or defaults[key] end
+    self.customBackground = customBackground
     self.theme = {
         minimapButtonSize = Tok("minimapButtonSize") or 32,
         minimapFrameLevelOffset = Tok("minimapFrameLevelOffset") or 5,
-        minimapIconSize = Tok("minimapIconSize") or 24,
+        minimapIconSize = Tok("minimapIconSize") or 26,
         minimapOrbitInset = Tok("minimapOrbitInset") or 6,
         minimapPressedAlpha = Tok("minimapPressedAlpha") or 0.75,
         minimapTooltipTextColor = Tok("minimapTooltipTextColor") or { 1, 1, 1, 1 },
@@ -88,9 +91,20 @@ function M:ApplyStartupTheme()
     self.button:SetSize(self.theme.minimapButtonSize, self.theme.minimapButtonSize)
     self.button:SetFrameLevel(Minimap:GetFrameLevel() + self.theme.minimapFrameLevelOffset)
     self.button.icon:SetSize(self.theme.minimapIconSize, self.theme.minimapIconSize)
-    self.background:SetTexture(self.theme.media .. "circle.tga")
-    self.background:SetVertexColor(unpack(self.inside and self.theme.surfaceLowHover or self.theme.surfaceLow))
-    self.button.icon:SetTexture(self.theme.productMedia .. "lychee-logo.tga")
+    if customBackground then
+        self.background:SetTexture(self.theme.media .. "circle.tga")
+        self.background:SetVertexColor(unpack(self.inside and self.theme.surfaceLowHover or self.theme.surfaceLow))
+        self.background:Show()
+    else
+        self.background:SetTexture(nil)
+        self.background:Hide()
+    end
+    local iconPath = self.theme.productMedia .. "addon-logo.tga"
+    self.button.icon:SetTexture(iconPath)
+    if self.highlight then
+        self.highlight:SetTexture(iconPath)
+        self.highlight:SetShown(self.inside == true and not self.dragging)
+    end
     self:UpdatePosition()
     self:ApplyElements()
 end
@@ -103,32 +117,51 @@ function M:Initialize()
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:RegisterForDrag("LeftButton")
     local background = button:CreateTexture(nil, "BACKGROUND")
-    self.background=background
+    self.background = background
     background:SetAllPoints()
+    background:Hide()
     local icon = button:CreateTexture(nil, "ARTWORK")
     button.icon = icon
     icon:SetPoint("CENTER")
+    local highlight = button:CreateTexture(nil, "OVERLAY")
+    self.highlight = highlight
+    highlight:SetAllPoints(icon)
+    highlight:SetBlendMode("ADD")
+    highlight:SetAlpha(0.18)
+    highlight:Hide()
     button:SetScript("OnEnter", function()
-        M.inside=true
-        background:SetVertexColor(unpack(M.theme.surfaceLowHover));M:ApplyElements()
+        M.inside = true
+        if M.customBackground then background:SetVertexColor(unpack(M.theme.surfaceLowHover)) end
+        if not M.dragging then highlight:Show() end
+        M:ApplyElements()
         if M.dragging then return end
         local zh = GetLocale() == "zhCN"
         GameTooltip:SetOwner(button, "ANCHOR_LEFT")
         GameTooltip:AddLine(A:T("brand"))
-        GameTooltip:AddLine(zh and "左键：打开／关闭荔枝组队" or "Left-click: toggle Lychee Group Forever", unpack(M.theme.minimapTooltipTextColor,1,3))
-        GameTooltip:AddLine(zh and "右键：快捷菜单" or "Right-click: quick menu", unpack(M.theme.minimapTooltipTextColor,1,3))
+        GameTooltip:AddLine(zh and "左键：打开／关闭荔枝组队" or "Left-click: toggle Lychee Group Forever", unpack(M.theme.minimapTooltipTextColor, 1, 3))
+        GameTooltip:AddLine(zh and "右键：快捷菜单" or "Right-click: quick menu", unpack(M.theme.minimapTooltipTextColor, 1, 3))
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function()
-        M.inside=nil
-        background:SetVertexColor(unpack(M.theme.surfaceLow));M:ApplyElements()
+        M.inside = nil
+        if M.customBackground then background:SetVertexColor(unpack(M.theme.surfaceLow)) end
+        highlight:Hide()
+        M:ApplyElements()
         GameTooltip:Hide()
     end)
     button:SetScript("OnMouseDown", function(_, mouseButton)
         M.suppressClick = nil
-        if mouseButton == "LeftButton" then icon:SetAlpha(M.theme.minimapPressedAlpha);M:ApplyElements() end
+        if mouseButton == "LeftButton" then
+            icon:SetAlpha(M.theme.minimapPressedAlpha)
+            highlight:Hide()
+            M:ApplyElements()
+        end
     end)
-    button:SetScript("OnMouseUp", function() icon:SetAlpha(1);M:ApplyElements() end)
+    button:SetScript("OnMouseUp", function()
+        icon:SetAlpha(1)
+        if M.inside and not M.dragging then highlight:Show() end
+        M:ApplyElements()
+    end)
     button:SetScript("OnClick", function(_, mouseButton)
         if M.suppressClick then return end
         if mouseButton == "RightButton" then
@@ -139,6 +172,7 @@ function M:Initialize()
     end)
     button:SetScript("OnDragStart", function()
         M.dragging, M.suppressClick = true, true
+        highlight:Hide()
         GameTooltip:Hide()
         button:SetScript("OnUpdate", function() M:Drag() end)
         M:Drag()
@@ -147,12 +181,15 @@ function M:Initialize()
         if M.dragging then M:Drag() end
         M:StopDragging()
         icon:SetAlpha(1)
+        if M.inside then highlight:Show() end
     end)
     button:SetScript("OnHide", function()
         M:StopDragging()
         icon:SetAlpha(1)
-        M.inside=nil
-        background:SetVertexColor(unpack(M.theme.surfaceLow));M:ApplyElements()
+        M.inside = nil
+        if M.customBackground then background:SetVertexColor(unpack(M.theme.surfaceLow)) end
+        highlight:Hide()
+        M:ApplyElements()
         if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
     end)
     self:ApplyStartupTheme()
