@@ -787,6 +787,8 @@ local function TestAdapters(eq, fixture)
     search = nil
     eq(group:SearchFromClick(2, 805), true)
     Advance(12)
+    eq(group:GetSearchState(), "searching")
+    Advance(28)
     eq(group:GetSearchState(), "failed")
     eq(group:GetSearchError(), group:T("searchTimeout"))
     eq(group:SearchFromClick(2, 805), true)
