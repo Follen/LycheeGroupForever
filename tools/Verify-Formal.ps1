@@ -46,6 +46,9 @@ $mutations = [ordered]@{
         'append-pending-search' = 'SearchQueueBound'
         'keep-pending-on-exit' = 'BrowseExitDropsPending'
         'keep-backoff-on-exit' = 'BrowseExitClearsBackoff'
+        'keep-results-watching-on-exit' = 'DetachedSearchIdle'
+        'keep-results-on-category-switch' = 'RetainedResultsMatchDone'
+        'drop-flush-on-suspend-without-resume' = 'DoneAttachedHasResultsOrFlush'
         'skip-voice-rollback' = 'VoiceRolledBackOnRejection'
         'omit-listing-timer-cancel' = 'ListingTimeoutCleared'
     }
@@ -77,6 +80,36 @@ $mutations = [ordered]@{
         'skip-start-reentry-guard' = 'NoDoubleStartCorruption'
         'ignore-combat-stop' = 'CombatTerminatesGuide'
         'skip-host-onhide-stop' = 'ClosedHostTerminatesSandbox'
+    }
+    WhisperMonitorFsm = [ordered]@{
+        'keep-whisper-events-when-inactive' = 'WhisperEventsRequireActiveManagedListing'
+        'omit-authority-watch' = 'AuthorityWatchedWhenUnmanagedActive'
+        'keep-inbox-on-delist' = 'InactiveListingClearsInbox'
+        'skip-unread-decrement-on-evict' = 'UnreadCountExact'
+        'skip-sender-cap' = 'OrderAndCapsValid'
+        'reunread-invited-on-incoming' = 'JoinedAndInvitedMonotonic'
+        'create-thread-on-outgoing' = 'ExcludedSendersNeverCaptured'
+        'accept-applicant-whisper' = 'ExcludedSendersNeverCaptured'
+    }
+    StableResultsFsm = [ordered]@{
+        'remove-delisted-on-pending' = 'StableOrderOnLiveUpdates'
+        'reorder-on-pending-update' = 'StableOrderOnLiveUpdates'
+        'full-refresh-on-background-event' = 'StableOrderOnLiveUpdates'
+        'leak-party-facts-on-delist' = 'DelistedReleasesPartyFacts'
+        'resurrect-delisted-row' = 'DelistedMonotonicUntilRefresh'
+        'allow-click-delisted-row' = 'NoDelistedInteraction'
+        'skip-dim-reset-on-refresh' = 'VisibleMatchesDimmedState'
+        'leave-orphan-delisted-on-redraw' = 'NoOrphanOrDuplicateVisible'
+    }
+    CreateRoleSyncFsm = [ordered]@{
+        'allow-empty-solo-role' = 'SoloExactlyOne'
+        'allow-multi-solo-role' = 'SoloExactlyOne'
+        'allow-unavailable-class-role' = 'RolesWithinClass'
+        'omit-player-roles-assigned-event' = 'GroupFollowsAssignedRole'
+        'ignore-native-solo-update' = 'SoloMatchesNativeWhenPresent'
+        'omit-payload-roles' = 'PublishContractExact'
+        'publish-solo-roles-when-grouped' = 'PublishContractExact'
+        'allow-combat-set-role' = 'NoCombatGroupRoleWrite'
     }
 }
 $knownFindings = [ordered]@{

@@ -3,10 +3,15 @@ local function Noop() end
 local widget = {
     ClearAllPoints = Noop, SetPoint = Noop, SetWidth = Noop, SetHeight = Noop, SetSize = Noop,
     SetWordWrap = Noop, SetMaxLines = Noop, SetJustifyH = Noop, SetTexture = Noop, SetVertexColor = Noop,
-    HookScript = Noop, SetScript = Noop, SetTextColors = Noop, SetValue = Noop, GetLeft = Noop,
+    HookScript = Noop, SetTextColors = Noop, SetValue = Noop, GetLeft = Noop,
     SetGutter = Noop, SetStyle = Noop, SetState = Noop, SetViewport = Noop, SetAvailableWidth = Noop, Update = Noop,
 }
 widget.__index = widget
+function widget:SetScript(name, fn)
+    self.scripts = self.scripts or {}
+    self.scripts[name] = fn
+end
+function widget:SetAlpha(value) self.alpha = value end
 function widget:SetText(value) self.text = value end
 function widget:SetTextColor(...) self.color = table.concat({ ... }, ",") end
 function widget:GetStringWidth() return #(self.text or "") * 6 end
@@ -70,7 +75,7 @@ return function(eq, fixture)
     env.CreateFrame = Widget
     env.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
     local rendered = {}
-    local theme = { media = "", text = { 1, 1, 1, 1 }, muted = { 0.5, 0.5, 0.5, 1 } }
+    local theme = { media = "", text = { 1, 1, 1, 1 }, muted = { 0.5, 0.5, 0.5, 1 }, dim = { 0.4, 0.4, 0.4, 1 } }
     local ctx = setmetatable({ C = Components(rendered), Theme = theme }, env.LycheeUI.Context)
     A.Appearance = { GetTableState = Noop }
     A.UI = {
@@ -137,4 +142,85 @@ return function(eq, fixture)
     page:UpdateResults(nil, true)
     eq(row.cells.title.color, friendColor, "same friend color on a default title")
     eq(friendColor ~= table.concat(theme.muted, ","), true, "friend color overrides default title color")
+
+    result.isBNetFriend = true
+    page:UpdateResults(nil, true)
+    local bnetColor = row.cells.title.color
+    eq(bnetColor ~= friendColor, true, "local BNet friend uses BNet blue instead of char friend purple")
+    result.isBNetFriend, result.isFriend, result.isGuildMate = nil, nil, true
+    page:UpdateResults(nil, true)
+    local guildColor = row.cells.title.color
+    eq(guildColor ~= bnetColor and guildColor ~= friendColor, true, "guild mate uses distinct guild green")
+    result.isGuildMate = nil
+
+    function group:GetFilters() return { selectedActivities = {}, selectedGroups = {} } end
+    result.activities = { { id = 11, name = "血色大教堂" }, { id = 12, name = "血色军械库" } }
+    page:UpdateResults(nil, true)
+    eq(row.actPairs[1].label.text, "血色大教堂", "unfiltered multi-activity shows primary only")
+    eq(row.actPairs[2].label:IsShown(), false, "second activity pair stays hidden")
+    eq(row.activityMore.text, "+1", "remaining activities collapse into +N")
+    eq(row.activityMore:IsShown(), true, "more indicator shown for multi-activity row")
+
+    local openedMenu, menuAction, invitedArgs
+    ctx.OpenMenu = function(_, _, items, onPick) openedMenu, menuAction = items, onPick end
+    local canInviteSolo = true
+    function group:CanInviteResult(rec) return canInviteSolo and (rec.numMembers or 0) == 1 end
+    function group:InviteResult(id, guid, leader)
+        invitedArgs = { id, guid, leader }
+        return true
+    end
+    A.UI.HideTooltip = Noop
+    A.UI.ShowNotice = Noop
+
+    local function FindMenuItem(items, value)
+        for _, item in ipairs(items or {}) do
+            if item.value == value then return item end
+        end
+    end
+
+    result.leaderName, result.leaderKey, result.numMembers = "Jaina Proudmoore", "jaina proudmoore", 4
+    page:UpdateResults(nil, true)
+    page:Select(17, "RightButton", row)
+    eq(FindMenuItem(openedMenu, "invite"), nil, "multi-member group omits invite action")
+
+    result.numMembers = 1
+    canInviteSolo = true
+    page:UpdateResults(nil, true)
+    page:Select(17, "RightButton", row)
+    local inviteItem = FindMenuItem(openedMenu, "invite")
+    eq(inviteItem ~= nil and inviteItem.disabled == false, true, "solo listing shows enabled invite action")
+    menuAction("invite")
+    eq(invitedArgs and invitedArgs[1], 17, "invite menu triggers group:InviteResult with id")
+    eq(invitedArgs and invitedArgs[2], "P17", "invite menu passes partyGUID")
+    eq(invitedArgs and invitedArgs[3], "Jaina Proudmoore", "invite menu passes leaderName")
+
+    canInviteSolo = false
+    page:Select(17, "RightButton", row)
+    inviteItem = FindMenuItem(openedMenu, "invite")
+    eq(inviteItem ~= nil and inviteItem.disabled == true, true, "solo listing disables invite without permission")
+
+    group.isGuideSandbox = true
+    page:Select(17, "RightButton", row)
+    eq(FindMenuItem(openedMenu, "invite"), nil, "guide sandbox omits invite action")
+    group.isGuideSandbox = nil
+
+    local whispered = 0
+    function group:WhisperResult() whispered = whispered + 1; return true end
+    result.isDelisted, result.isLychee, result.numMembers = true, true, 1
+    function group:GetApplicationForGUID() return nil end
+    page:UpdateResults(nil, true)
+    eq(row.alpha, 0.45, "delisted row renders dimmed")
+    eq(row.cells.age.text, A:T("delisted"), "delisted row displays delisted label")
+    page:Select(17, "LeftButton", row)
+    row._hitVisible = true
+    row.scripts.OnDoubleClick(row, "LeftButton")
+    eq(whispered, 0, "double-click on delisted row does nothing")
+    page:Select(17, "RightButton", row)
+    eq(FindMenuItem(openedMenu, "apply"), nil, "delisted row omits apply action")
+    eq(FindMenuItem(openedMenu, "invite"), nil, "delisted row omits invite action")
+    local whisperItem = FindMenuItem(openedMenu, "whisper")
+    eq(whisperItem ~= nil and whisperItem.disabled == true, true, "delisted row disables whisper action")
+    result.isDelisted = false
+    page:UpdateResults(nil, true)
+    eq(row.alpha, 1, "reused live row restores full alpha")
 end

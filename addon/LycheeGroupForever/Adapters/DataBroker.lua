@@ -37,10 +37,10 @@ function B:Initialize()
   return false
  end
  self.object=ldb:GetDataObjectByName(BROKER_NAME) or ldb:NewDataObject(BROKER_NAME,{
-  type="data source",icon=A.Media("lychee-logo.tga"),text=Name(),OnClick=Click,OnEnter=Enter,OnLeave=Leave,
+  type="data source",icon=A.Media("addon-logo.tga"),text=Name(),OnClick=Click,OnEnter=Enter,OnLeave=Leave,
  })
- self.object.type="data source";self.object.icon=A.Media("lychee-logo.tga")
- self.object.iconCoords={20/128,106/128,19/128,105/128}
+ self.object.type="data source";self.object.icon=A.Media("addon-logo.tga")
+ self.object.iconCoords=nil
  self.object.OnClick,self.object.OnEnter,self.object.OnLeave=Click,Enter,Leave
  self.object.OnTooltipShow=nil
  events:UnregisterEvent("ADDON_LOADED")

@@ -7,7 +7,7 @@
 ## Notes-zhCN: 无限服组队与玩家记录。
 ## Notes-zhTW: 無限服組隊與玩家紀錄。
 ## Author: FollenFang
-## Version: 1.0.3
+## Version: 1.0.10
 ## SavedVariables: LycheeGroupForeverDB
 ## SavedVariablesPerCharacter: LycheeGroupForeverPrefsDB
 ## OptionalDeps: EllesmereUI, EllesmereUIDataBars
@@ -23,6 +23,7 @@ Platform\WorldData.lua
 Platform\Roster.lua
 Configuration.lua
 FindPreferences.lua
+BlockedLeaders.lua
 Core.lua
 Theme\Defaults.lua
 Theme\Elements.lua

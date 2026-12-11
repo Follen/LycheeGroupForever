@@ -15,7 +15,7 @@ function Add-Failure([string]$msg) {
 $allowedRootMd = @("AGENTS.md")
 Get-ChildItem -Path $repoRoot -Recurse -File -Filter "*.md" -ErrorAction SilentlyContinue | ForEach-Object {
     $rel = $_.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
-    if ($rel -like ".git/*" -or $rel -like "analyze/*" -or $rel -like "dist/*" -or $rel -like ".agents/*") { return }
+    if ($rel -like ".git/*" -or $rel -like "analyze/*" -or $rel -like "dist/*" -or $rel -like ".agents/*" -or $rel -like ".tmp/*") { return }
     if ($allowedRootMd -notcontains $rel) {
         Add-Failure "Disallowed markdown file: $rel"
     }
@@ -190,7 +190,7 @@ $allowedGlobals = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
     "GetMinimapShape", "GetNumGroupMembers", "GetNumSubgroupMembers",
     "GetPlayerInfoByGUID", "GetRaidRosterInfo", "GetSpecializationInfoForClassID",
     "GetSpecializationInfoForSpecID", "GetTime", "GetWorldPVPQueueStatus",
-    "hooksecurefunc", "InCombatLockdown", "InspectFrame", "ipairs",
+    "hooksecurefunc", "InCombatLockdown", "InitiateRolePoll", "InspectFrame", "ipairs",
     "IsActiveBattlefieldArena", "IsAltKeyDown", "IsControlKeyDown", "IsInGroup",
     "IsInLFDBattlefield", "IsInRaid", "IsLoggedIn", "IsMouseButtonDown",
     "issecretvalue", "IsShiftKeyDown", "ItemLocation", "LE_PARTY_CATEGORY_HOME",
@@ -203,8 +203,8 @@ $allowedGlobals = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
     "SlashCmdList", "STANDARD_TEXT_FONT", "StaticPopup_Show", "string", "table", "time",
     "tonumber", "tostring", "type", "UIParent", "UISpecialFrames", "UNIT_NAME_FONT",
     "UnitClass", "UnitExists", "UnitGetAvailableRoles", "UnitGroupRolesAssigned",
-    "UnitGUID", "UnitIsConnected", "UnitIsGroupLeader", "UnitIsPlayer", "UnitIsUnit",
-    "UnitLevel", "UnitName", "UnitNameUnmodified", "unpack", "wipe", "WOW_PROJECT_ID"
+    "UnitGUID", "UnitIsConnected", "UnitIsGroupAssistant", "UnitIsGroupLeader", "UnitIsPlayer", "UnitIsUnit",
+    "UnitLevel", "UnitName", "UnitNameUnmodified", "UnitSetRole", "unpack", "wipe", "WOW_PROJECT_ID"
 ))
 
 $luacExe = Get-Command luac -ErrorAction SilentlyContinue

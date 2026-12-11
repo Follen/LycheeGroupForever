@@ -9,7 +9,7 @@ G.CHANGED = "GROUP_CHANGED"
 G.Roster = A.Platform.Roster
 
 function G:Notify(kind, ...)
-    if (kind == "listing" or kind == "applications" or kind == "applicants") and A.Floating and A.Floating.initialized then
+    if (kind == "listing" or kind == "applications" or kind == "applicants" or kind == "whispers") and A.Floating and A.Floating.initialized then
         A.Floating:Update()
     end
     E:Emit(self.CHANGED, kind, ...)
@@ -41,6 +41,10 @@ function G:Attach(owner, kind)
     if kind == "search" then
         current = current or A.FindPreferences:InitialCategory()
         self.Search:SelectCategory(current)
+        if self.Search.state == "done" then
+            if C.InChatLockdown() then self.Results:Reset(self.Search.category)
+            else self.Results:Resume() end
+        end
         self.Results:SetFilters(self:GetFilters())
         EnsureNotes()
     end
@@ -54,7 +58,7 @@ function G:Detach(owner)
     if not kind then return end
     views[owner] = nil
     self.Relations:Release(owner)
-    if kind == "search" and not self:HasViews("search") then self.Search:EndBrowse() end
+    if kind == "search" and not self:HasViews("search") then self.Search:SuspendBrowse() end
     self.Game:RefreshSubscriptions()
 end
 
@@ -64,7 +68,7 @@ function G:GetFilters(category)
     if cached then return cached end
     local filters = A.FindPreferences:Category(category)
     local session = extras[category]
-    if session then filters.keyword, filters.notes = session.keyword, session.notes end
+    if session then filters.keyword = session.keyword end
     cached = P.Normalize(filters, category)
     filterCache[category] = cached
     return cached
@@ -92,8 +96,8 @@ function G:SetFilters(changes)
     end
     local category = filters.category
     filters = P.Normalize(filters, category)
-    local session = { keyword = filters.keyword, notes = filters.notes }
-    filters.category, filters.keyword, filters.notes = nil, nil, nil
+    local session = { keyword = filters.keyword }
+    filters.category, filters.keyword = nil, nil
     local ok, reason = A.FindPreferences:SetFilters(category, filters)
     if not ok then return false, reason end
     extras[category] = session
@@ -137,7 +141,9 @@ function G:GetResultDetails(id) return self.Results:GetDetails(id) end
 function G:GetSnapshot() return self.Results:GetSnapshot() end
 function G:GetChangedResults() return self.Results:GetChangedResults() end
 function G:GetIDsForNote(key) return self.Results:GetIDsForNote(key) end
-function G:WhisperResult(id, guid, leader) return self.Whisper:Send(id, guid, leader) end
+function G:WhisperResult(id, guid, leader, message) return self.Whisper:Send(id, guid, leader, message) end
+function G:CanInviteResult(result) return self.Whisper:CanInviteResult(result) end
+function G:InviteResult(id, guid, leader) return self.Whisper:Invite(id, guid, leader) end
 function G:ApplyToResult(id, guid, leader, roles, note) return self.Apply:ApplyToResult(id, guid, leader, roles, note) end
 function G:CancelApplication(partyGUID) return self.Apply:CancelApplication(partyGUID) end
 function G:GetApplications(categoryID) return self.Apply:GetApplications(categoryID) end
@@ -147,6 +153,16 @@ function G:GetApplicants() return self.Apply:GetApplicants() end
 function G:GetApplicantCount() return self.Apply:GetApplicantCount() end
 function G:InviteApplicant(key) return self.Apply:InviteApplicant(key) end
 function G:DeclineApplicant(key) return self.Apply:DeclineApplicant(key) end
+function G:GetWhispers(filterMode)
+    EnsureNotes()
+    return self.WhisperMonitor:GetEntries(filterMode)
+end
+function G:GetWhisperCount() return self.WhisperMonitor:GetCounts() end
+function G:MarkWhispersRead(key) return self.WhisperMonitor:MarkRead(key) end
+function G:InviteWhisper(key) return self.WhisperMonitor:InviteSender(key) end
+function G:ReplyWhisper(key, text) return self.WhisperMonitor:ReplySender(key, text) end
+function G:DismissWhisper(key) return self.WhisperMonitor:DismissSender(key) end
+function G:ClearWhispers() return self.WhisperMonitor:Clear() end
 function G:GetListing() return self.Listing:GetListing() end
 function G:CanManageListing() return self.Listing:CanManage() end
 function G:Publish(data) return self.Listing:Publish(data) end
@@ -170,14 +186,19 @@ function G:Initialize()
     self.Game:Initialize()
     self.Apply:Initialize()
     self.playerDecorators = registry:GetPlayerDecorators()
+    self.WhisperMonitor:Initialize()
     E:On(E.CONTRIBUTION_REGISTERED, function(kind)
         if kind == "playerDecorator" then
             self.playerDecorators = registry:GetPlayerDecorators()
-            self.Results:NoteChanged()
+            if self:HasViews("search") then self.Results:NoteChanged() end
         end
     end, self)
     E:On("notes:changed", function(keys)
+        if not self:HasViews("search") then return end
         for key in pairs(keys) do self.Results:NoteChanged(key) end
+    end, self)
+    E:On(E.BLOCKED_LEADERS_CHANGED, function()
+        if self:HasViews("search") then self.Results:InvalidateView() end
     end, self)
     E:On(E.CONFIGURATION_CHANGED, function(changes)
         Wipe(filterCache)

@@ -23,7 +23,8 @@ return function(eq, fixture)
     eq(base.sort, "default")
     eq(base.searchMode, "activity")
     eq(base.rolesMode, "any")
-    eq(base.hideBlocked, false)
+    eq(base.hideBlocked, nil)
+    eq(base.recommendedOnly, nil)
     eq(next(base.selectedActivities), nil)
     eq(next(base.selectedGroups), nil)
     eq(env.LycheeGroupForeverPrefsDB, nil)
@@ -43,10 +44,12 @@ return function(eq, fixture)
     eq(filters.sort, "leader")
     eq(filters.searchMode, "leader")
     eq(filters.healer, false)
-    for _, key in ipairs({ "lycheeOnly", "tank", "dps", "friendsOnly", "guildOnly", "hideBlocked", "recommendedOnly",
+    for _, key in ipairs({ "lycheeOnly", "tank", "dps", "friendsOnly", "guildOnly",
         "bloodlust", "sameClass", "sameSpec", "onlySelectedDungeons" }) do
         eq(filters[key], true, key)
     end
+    eq(filters.hideBlocked, nil)
+    eq(filters.recommendedOnly, nil)
     eq(filters.rating, nil)
     eq(filters.selectedActivities[827], true)
     eq(filters.selectedActivities[829], nil)

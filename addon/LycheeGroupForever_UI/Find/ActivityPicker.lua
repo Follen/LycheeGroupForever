@@ -13,8 +13,6 @@ local text = {
     resultCount = { "%d of %d results", "%d / %d 条结果", "%d / %d 筆結果" },
     whisperLeader = { "Whisper leader", "密语队长", "密語隊長" },
     copyLeader = { "Copy leader name", "复制队长名称", "複製隊長名稱" },
-    block = { "Block player", "屏蔽玩家", "封鎖玩家" },
-    recommend = { "Recommend player", "推荐玩家", "推薦玩家" },
     startSearch = { "Start a search to find listings", "点击搜索，开始找队伍", "點擊搜尋，開始找隊伍" },
     noListings = { "No listings found", "暂无招募", "暫無招募" },
     noActivities = { "No activities available", "没有可用活动", "沒有可用活動" },
@@ -71,7 +69,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     local C, theme = ctx.C, ctx.Theme
     local parent, overlays = host.frame, host.overlays
     local overlayKey = creating and "create.activityPicker" or "find.activityPicker"
-    local picker = {}
+    local picker = { reversedByCategory = {} }
     local scrim = CreateFrame("Button", nil, parent)
     scrim:SetAllPoints(parent)
     scrim:SetFrameStrata("DIALOG")
@@ -117,6 +115,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     titleBtn:SetScript("OnLeave", SyncTitleSort)
     titleBtn:SetScript("OnClick", function()
         picker.reversed = not picker.reversed
+        picker.reversedByCategory[picker.category] = picker.reversed
         SyncTitleSort()
         picker:Refresh()
         if picker.list then picker.list:SetPixelOffset(0, false) end
@@ -129,7 +128,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     local listLeft = creating and 188 or 0
     local panel = CreateFrame("Frame", nil, body)
     panel:SetPoint("TOPLEFT", listLeft, 0)
-    panel:SetPoint("BOTTOMRIGHT", 0, creating and 0 or 50)
+    panel:SetPoint("BOTTOMRIGHT", 0, 50)
     C.Panel(panel, "surfaceLow", 12)
     local list = C.List(panel, creating and 408 or 316, 340, 44, function(key, button)
         if button == "LeftButton" then picker:Choose(key) end
@@ -141,11 +140,17 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     local all = not creating and C.Button(body, UI:T("all"), 148, function() picker:Commit(true) end,
         { variant = "tonal", height = 40 })
     if all then all:SetPoint("BOTTOMLEFT", 0, 0) end
-    local confirm = C.Button(body, UI:T(creating and "save" or "search"), 136, function() picker:Commit() end,
+    local clearBtn = creating and C.Button(body, UI:T("clear"), 88, function()
+        picker.activities, picker.groups = {}, {}
+        picker:Refresh()
+    end, { variant = "tonal", height = 40 })
+    if clearBtn then clearBtn:SetPoint("BOTTOMLEFT", listLeft, 0) end
+    local confirm = C.Button(body, creating and UI:PageText("done") or UI:T("search"), 136, function() picker:Commit() end,
         { variant = "primary", height = 40 })
     confirm:SetPoint("BOTTOMRIGHT")
     picker.confirm = confirm
     picker.all = all
+    picker.clearBtn = clearBtn
     picker.list = list
     local categoryButtons = {}
 
@@ -241,13 +246,13 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
             local children = group.children
             if children and #children > 0 then
                 for _, area in ipairs(children) do
-                    if self.multi then
+                    if self.multi and not creating then
                         Add(-area.activity.id, area.name, area.variants, area.key)
                     else
                         Add(area.activity.id, area.name, { area.activity }, nil)
                     end
                 end
-            elseif self.multi then
+            elseif self.multi and not creating then
                 Add(group.key, group.name, group.variants, group.key)
             else
                 for _, activity in ipairs(group.variants) do
@@ -267,23 +272,32 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         message:SetShown(#ids == 0)
         if all then all:SetEnabled(#ids > 0) end
         confirm:SetShown(self.multi)
-        confirm:SetEnabled(next(self.activities) ~= nil or next(self.groups) ~= nil)
+        if clearBtn then clearBtn:SetShown(self.multi) end
+        if creating then
+            local selectedCount = 0
+            for _ in pairs(self.activities) do selectedCount = selectedCount + 1 end
+            confirm:SetEnabled(selectedCount > 0 or next(self.groups) ~= nil)
+            if clearBtn then clearBtn:SetEnabled(selectedCount > 0) end
+            ctx:SetText(confirm.label, selectedCount > 0 and ("%s (%d)"):format(UI:PageText("done"), selectedCount) or UI:PageText("done"))
+        else
+            confirm:SetEnabled(#ids > 0)
+        end
         A.Events:Emit("picker:changed")
     end
 
     function picker:Commit(everything)
-        local ids, activities, groups = {}, {}, {}
+        local ids = {}
+        local activities, groups = self.activities, self.groups
         if not everything then
-            activities, groups = self.activities, self.groups
             for _, group in ipairs(self.catalog) do
                 for _, activity in ipairs(group.variants) do
                     if IsSelected(activity, activities, groups) then ids[#ids + 1] = activity.id end
                 end
             end
-            if #ids == 0 then return end
+            if #ids == 0 and creating then return end
         end
+        if #ids == 0 then ids, activities, groups = nil, {}, {} end
         self:Close()
-        if everything then ids = nil end
         onConfirm(self.category, ids, activities, groups)
     end
 
@@ -293,6 +307,26 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         if not self.multi then
             self.activities, self.groups = { [option.variants[1].id] = true }, {}
             self:Commit()
+            return
+        end
+
+        if creating then
+            local actID = option.variants[1] and option.variants[1].id
+            if not actID then return end
+            if self.activities[actID] then
+                self.activities[actID] = nil
+            else
+                local selectedCount = 0
+                for _ in pairs(self.activities) do selectedCount = selectedCount + 1 end
+                local maxCap = Constants and Constants.LFGConstsExposed and Constants.LFGConstsExposed.GROUP_FINDER_MAX_ACTIVITY_CAPACITY or 16
+                if selectedCount >= maxCap then
+                    local group = UI:GetGroup()
+                    if UI.ShowNotice and group and group.T then UI:ShowNotice(group:T("listingCapacity")) end
+                    return
+                end
+                self.activities[actID] = true
+            end
+            self:Refresh()
             return
         end
 
@@ -321,10 +355,16 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
 
     function picker:SetCategory(category, activities, groups)
         self.category = category
-        self.catalog = UI:GetGroup():GetActivityGroups(category)
-        self.multi = not creating and (category == 2 or category == 116 or category == 118)
+        local group = UI:GetGroup()
+        self.catalog = group:GetActivityGroups(category)
+        if creating then
+            local catInfo = group.GetCategory and group:GetCategory(category)
+            self.multi = category ~= 120 and not (catInfo and catInfo.autoChooseActivity == true)
+        else
+            self.multi = category == 2 or category == 116 or category == 118
+        end
         self.activities, self.groups = CopySet(activities), CopySet(groups)
-        self.reversed = false
+        self.reversed = self.reversedByCategory[category] == true
         local name = UI:PageCategory(category)
         ctx:SetText(frame.title, name)
         SyncTitleSort()
@@ -344,7 +384,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
             frame:SetSize(width, height)
             SyncTitleSort()
             list:SetWidth(width - 40 - listLeft - 8)
-            list:SetViewport(math.max(48, height - 84 - (creating and 8 or 58)))
+            list:SetViewport(math.max(48, height - 84 - 58))
         end
         local x, y
         if self.anchor and parent:GetTop() and parent:GetLeft() and self.anchor:GetTop() and self.anchor:GetLeft() then

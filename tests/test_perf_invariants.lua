@@ -227,6 +227,19 @@ local function TestResultsPooling(eq)
     eq(g.Results:GetIDsForNote(oldLeaderKey)[201], nil, "old leader evicted on pending leader transfer")
     eq(g.Results:GetIDsForNote(newLeaderKey)[201], true, "new leader indexed on pending leader transfer")
 
+    local delistedRow = g.Results:GetRawResult(201)
+    infoByID[201].isDelisted = true
+    g.Results:QueueUpdate(201)
+    g.Results:Flush()
+    eq(g.Results:GetRawResult(201) == delistedRow, true, "delisted visible row stays pooled in place")
+    eq(delistedRow.isDelisted, true, "delisted visible row flagged isDelisted")
+    eq(g.Results:GetIDsForNote(newLeaderKey)[201], true, "delisted placeholder retains leader index until purge")
+    g.Results:SetFilters({ tank = true })
+    g.Results:Flush()
+    eq(g.Results:GetRawResult(201), nil, "explicit filter redraw purges delisted placeholder")
+    eq(g.Results:GetIDsForNote(newLeaderKey)[201], nil, "purged delisted placeholder releases leader index")
+    infoByID[201].isDelisted = false
+
     for id = 141, 200 do Dungeon(id) end
     for id = 1, 220 do searchIDs[id] = id end
     g.Results:SetFilters({})
@@ -342,7 +355,7 @@ local function TestGroupZeroCopyGetters(eq)
     A.Loader:RegisterManifest("group", "LycheeGroupForever_Group")
     A.Configuration:Bind()
     local g = {}
-    LoadGroup(env, g, "Locale", "Domain/Preferences", "Domain/FilterSort", "Domain/ApplyProtocol", "Catalog", "Relations", "Results", "Search", "Voice", "Listing", "Whisper", "Apply", "CreationPresets", "Game", "Group")
+    LoadGroup(env, g, "Locale", "Domain/Preferences", "Domain/FilterSort", "Domain/ApplyProtocol", "Domain/WhisperInbox", "Catalog", "Relations", "Results", "Search", "Voice", "Listing", "Whisper", "Apply", "WhisperMonitor", "CreationPresets", "Game", "Group")
     eq(g:GetCategories() == g:GetCategories(), true, "GetCategories returns cached table")
     eq(g:GetActivityGroups(2) == g:GetActivityGroups(2), true, "GetActivityGroups returns cached table")
     eq(g:GetActivities(2) == g:GetActivities(2), true, "GetActivities returns cached table")

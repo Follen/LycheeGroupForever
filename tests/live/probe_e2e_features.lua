@@ -160,15 +160,20 @@ Step(0.5, function()
             availableSet[id] = true
         end
     end
+    local findGroup = ui:GetGroup()
     for _, id in ipairs({ 2, 114, 116, 118, 120 }) do
         if availableSet[id] then
             local button = categories[id]
             if button then
+                local catInfo = findGroup:GetCategory(id)
+                local catActs = findGroup:GetActivities(id) or {}
+                local directSwitch = id == 120 or (catInfo and catInfo.autoChooseActivity) or #catActs <= 1
                 Click(button)
-                if id == 120 then
+                if directSwitch then
                     local picker = ui.overlays.entries["find.activityPicker"]
-                    assert(not picker or not picker.frame:IsShown(), "Custom category 120 should not open an empty picker")
-                    assert(find.category == 120, "Custom category 120 did not switch directly")
+                    assert(not picker or not picker.frame:IsShown(),
+                        "Direct-switch category " .. id .. " should not open an activity picker")
+                    assert(find.category == id, "Direct-switch category " .. id .. " did not switch directly")
                     observed[#observed + 1] = id
                     Sample("find_category_" .. id)
                 else
@@ -246,6 +251,57 @@ Step(0.5, function()
         ownedFavKey = nil
     end
     evidence.favoritesAndPill = { lycheePillToggled = true, favoriteFlyoutVerified = not wasFav }
+    local filterBtn = find:GetGuideTarget("filterBtn")
+    assert(filterBtn, "Find filter button missing")
+    Click(filterBtn)
+    local filterOverlay = ui.overlays.entries["find.filters"]
+    assert(filterOverlay and filterOverlay.frame:IsVisible(), "FilterDrawer did not open")
+    local classBtns = {}
+    local function CollectClassBtns(frame)
+        if not frame then return end
+        if frame.classKey then classBtns[frame.classKey] = frame end
+        for _, child in ipairs({ frame:GetChildren() }) do CollectClassBtns(child) end
+    end
+    CollectClassBtns(filterOverlay.frame)
+    local classCount = 0
+    for _ in pairs(classBtns) do classCount = classCount + 1 end
+    assert(classCount == 9 and classBtns.MAGE and classBtns.MAGE.classIcon and classBtns.MAGE.classRing,
+        "FilterDrawer did not render 9 class icon buttons")
+    local origMage = group:GetFilters().includedClasses and group:GetFilters().includedClasses.MAGE == true
+    Click(classBtns.MAGE)
+    local afterClick = group:GetFilters().includedClasses and group:GetFilters().includedClasses.MAGE == true
+    assert(afterClick == (not origMage) and classBtns.MAGE.classRing:IsShown() == afterClick,
+        "FilterDrawer class icon click did not toggle class filter and ring")
+    Click(classBtns.MAGE)
+    local afterRestore = group:GetFilters().includedClasses and group:GetFilters().includedClasses.MAGE == true
+    assert(afterRestore == origMage and classBtns.MAGE.classRing:IsShown() == origMage,
+        "FilterDrawer class icon second click did not restore class filter")
+    ui:HandleEscape()
+    assert(not filterOverlay.frame:IsShown(), "Escape did not close FilterDrawer")
+    assert(group.WhisperMonitor and not group.WhisperMonitor:IsActive(),
+        "WhisperMonitor should be idle when no listing is active")
+    local parsedLevel, parsedRole = group.WhisperInbox.ParseHints("39防战", "WARRIOR")
+    assert(parsedLevel == 39 and parsedRole == "TANK", "WhisperInbox.ParseHints failed live")
+    assert(type(group.CanInviteResult) == "function" and type(group.InviteResult) == "function",
+        "Solo right-click invite API missing")
+    assert(group:CanInviteResult({ numMembers = 1, leaderName = "Verify Solo", isDelisted = false, hasSelf = false }) == true,
+        "CanInviteResult rejected eligible solo listing")
+    assert(group:CanInviteResult({ numMembers = 2, leaderName = "Verify Group", isDelisted = false, hasSelf = false }) == false,
+        "CanInviteResult accepted multi-member listing")
+    assert(group:CanInviteResult({ numMembers = 1, leaderName = "Verify Delisted", isDelisted = true, hasSelf = false }) == false,
+        "CanInviteResult accepted delisted listing")
+    assert(type(group.Results.QueueBackgroundRefresh) == "function",
+        "Results.QueueBackgroundRefresh missing")
+    local sqBorder = ui:GetMemberBorderPath(ui:GetContext(), false)
+    assert(type(sqBorder) == "string" and sqBorder:find("member-square-border.tga", 1, true) ~= nil,
+        "Square member border texture mismatch")
+    assert(ui:T("delisted") ~= "delisted" and ui:T("invitePlayer") ~= "invitePlayer",
+        "Delisted or invitePlayer localization missing")
+    evidence.classIconsAndWhispers = {
+        classIconCount = classCount, classToggleVerified = true,
+        whisperMonitorIdle = true, parsedLevel = parsedLevel, parsedRole = parsedRole,
+        soloInviteEligible = true, stableBgRefresh = true, squareBorderPath = sqBorder,
+    }
     Sample("find_visual_and_protocol")
 end)
 
@@ -264,6 +320,33 @@ Step(0.06, function()
     local lease = native.lease
     assert(comment:GetParent() == lease.shell and box:GetParent() == lease.stockBox.parent and box:IsVisible(),
         "the leased native edit box is not mounted in the Create form")
+    assert(create.roleButtons and create.roleButtons.tank and create.roleButtons.healer and create.roleButtons.dps,
+        "Create role selector buttons are missing")
+    local soloRole, canTank, canHealer, canDPS = create:GetSoloRole()
+    assert(soloRole == "TANK" or soloRole == "HEALER" or soloRole == "DAMAGER",
+        "Create solo role resolved invalid")
+    assert((not canTank) == (not create.roleButtons.tank:IsEnabled())
+        and (not canHealer) == (not create.roleButtons.healer:IsEnabled())
+        and (not canDPS) == (not create.roleButtons.dps:IsEnabled()),
+        "Create role button availability mismatch")
+    local payload = create:Payload()
+    if not create.rosterIsGrouped then
+        local activeCount = (payload and payload.roles and payload.roles.tank and 1 or 0)
+            + (payload and payload.roles and payload.roles.healer and 1 or 0)
+            + (payload and payload.roles and payload.roles.dps and 1 or 0)
+        assert(activeCount == 1, "Solo Create payload must carry exactly one selected role")
+    end
+    local selfRow = create.rosterList and create.rosterList.rows and create.rosterList.rows[1]
+    assert(selfRow and selfRow:IsVisible() and selfRow.roleIcon and selfRow.roleIcon:IsShown()
+        and (selfRow.roleToken == "TANK" or selfRow.roleToken == "HEALER" or selfRow.roleToken == "DAMAGER"),
+        "Create roster self row did not render a role icon")
+    assert(compat.SetPlayerRole("NONE") == false, "Compat.SetPlayerRole accepted invalid NONE role")
+    evidence.createRoles = {
+        grouped = create.rosterIsGrouped == true,
+        soloRole = soloRole,
+        rosterRole = selfRow.roleToken,
+        payloadSynced = true,
+    }
     Sample("create_leased")
     OpenPage("notes")
     assert(native:GetLeaseState() == "idle" and not native.lease, "lease did not return to idle")
@@ -292,7 +375,6 @@ Step(0.06, function()
     for _, fixture in ipairs(fixtures) do
         assert(not notes:Find(fixture.name), "a verification note already exists for " .. fixture.name)
     end
-    Click(page.filter.buttons[1])
     for _, fixture in ipairs(fixtures) do
         Click(page.actions[3])
         page.name.box:SetText(fixture.name)
@@ -406,10 +488,21 @@ Step(0.06, function()
     assert(guide.index == 1 and ui:GetGroup() == guide.sandbox, "Reentrant Guide:Start broke active sandbox")
     guide:Move(1)
     assert(guide.index == 2, "Guide:Move(1) did not advance to step 2")
+    guide:Move(4)
+    assert(guide.index == 6 and ui.pageID == "create", "Guide did not reach step 6 Create summary")
+    local createCtrl = ui.current and ui.current.controller
+    assert(createCtrl and createCtrl.tabButtons and createCtrl.tabButtons.whispers,
+        "Create summary is missing whispers tab button")
+    Click(createCtrl.tabButtons.whispers)
+    assert(createCtrl.tab == "whispers", "Create whispers tab did not activate")
+    Click(createCtrl.tabButtons.applicants)
+    assert(createCtrl.tab == "applicants", "Create applicants tab did not restore")
     guide:Stop()
     assert(not guide.active and not guide.sandbox and ui.activeGuide == nil and not ui:GetGroup().isGuideSandbox,
         "Guide:Stop did not cleanly restore real Host providers")
-    evidence.guideSandbox = { opened = true, sandboxIsolated = true, stepped = true, restored = true }
+    evidence.guideSandbox = {
+        opened = true, sandboxIsolated = true, stepped = true, whispersTabToggled = true, restored = true,
+    }
     Sample("guide_sandbox_verified")
     Click(ui.closeButton)
     closeAt = GetTimePreciseSec()

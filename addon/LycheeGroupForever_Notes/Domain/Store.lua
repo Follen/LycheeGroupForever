@@ -3,13 +3,10 @@ local Store = {}
 Store.__index = Store
 private.Store = Store
 
-local prefix = "LGFN1:"
-local ratingOrder = { blocked = 1, recommended = 2, none = 3 }
-local ratingCodes = { none = "n", recommended = "r", blocked = "b" }
-local codeRatings = { n = "none", r = "recommended", b = "blocked" }
+local allowedRatings = { none = true, recommended = true, blocked = true }
 local optionalFields = { "guid", "classFile", "specID" }
-local editableFields = { "rating", "note", "tags" }
-local valueFields = { "key", "guid", "classFile", "specID", "rating", "note", "createdAt", "updatedAt" }
+local editableFields = { "note", "tags" }
+local valueFields = { "key", "guid", "classFile", "specID", "note", "createdAt", "updatedAt" }
 
 local function Integer(value, minimum)
     return type(value) == "number" and value >= minimum and value <= 9007199254740991 and value % 1 == 0
@@ -58,13 +55,14 @@ local function Normalize(identity, name, data)
     if (guid ~= nil and (type(guid) ~= "string" or guid == "" or guid:find("[%s%c|]")))
         or (classFile ~= nil and (type(classFile) ~= "string" or not classFile:find("^[A-Z]+$")))
         or (specID ~= nil and not Integer(specID, 1))
-        or type(rating) ~= "string" or not ratingOrder[rating] or type(note) ~= "string" or not tags
+        or (rating ~= nil and (type(rating) ~= "string" or not allowedRatings[rating]))
+        or type(note) ~= "string" or not tags
         or not Integer(data.createdAt, 0) or not Integer(data.updatedAt, data.createdAt) then
         return nil, "invalidRecord"
     end
     return {
         key = key, displayName = key, firstName = firstName, surname = surname,
-        guid = guid, classFile = classFile, specID = specID, rating = rating, note = note, tags = tags,
+        guid = guid, classFile = classFile, specID = specID, rating = "none", note = note, tags = tags,
         createdAt = data.createdAt, updatedAt = data.updatedAt,
     }
 end
@@ -117,7 +115,7 @@ function Store:FindSummary(name, surname)
     key = key and self.byName[key:lower()]
     local record = key and self.records[key]
     if not record then return nil, nil, key end
-    return record.rating, record.note:match("[^\r\n]+"), key
+    return "note", record.note:match("[^\r\n]+"), key
 end
 
 function Store:FindByGUID(guid)
@@ -162,19 +160,14 @@ function Store:List(options)
     options = options or {}
     local query = type(options.query) == "string" and options.query:match("^%s*(.-)%s*$"):lower() or ""
     local matches = {}
-    for key, record in pairs(self.records) do
-        if (not options.rating or options.rating == record.rating)
-            and (query == "" or self.search[key]:find(query, 1, true)) then
+    for key in pairs(self.records) do
+        if query == "" or self.search[key]:find(query, 1, true) then
             matches[#matches + 1] = key
         end
     end
     table.sort(matches, function(left, right)
         local a, b = self.records[left], self.records[right]
-        if options.sort == "rating" and a.rating ~= b.rating then
-            if options.descending then return ratingOrder[a.rating] > ratingOrder[b.rating] end
-            return ratingOrder[a.rating] < ratingOrder[b.rating]
-        end
-        if options.sort ~= "name" and options.sort ~= "rating" and a.updatedAt ~= b.updatedAt then
+        if options.sort ~= "name" and a.updatedAt ~= b.updatedAt then
             if options.descending == false then return a.updatedAt < b.updatedAt end
             return a.updatedAt > b.updatedAt
         end
@@ -183,96 +176,4 @@ function Store:List(options)
     end)
     for index, key in ipairs(matches) do matches[index] = Copy(self.records[key]) end
     return matches
-end
-
-local function Escape(value)
-    return (value:gsub("[%c%%,;|]", function(byte) return ("%%%02X"):format(byte:byte()) end))
-end
-
-function Store:Export()
-    local keys, rows = {}, {}
-    for key in pairs(self.records) do keys[#keys + 1] = key end
-    table.sort(keys)
-    for _, key in ipairs(keys) do
-        local record = self.records[key]
-        local fields = {
-            key, record.guid or "", record.classFile or "", record.specID and ("%.0f"):format(record.specID) or "",
-            ratingCodes[record.rating], ("%.0f"):format(record.updatedAt), ("%.0f"):format(record.createdAt), record.note,
-        }
-        for _, tag in ipairs(record.tags) do fields[#fields + 1] = tag end
-        for index, value in ipairs(fields) do fields[index] = Escape(value) end
-        rows[#rows + 1] = table.concat(fields, ",")
-    end
-    return prefix .. table.concat(rows, ";")
-end
-
-local function Unescape(value)
-    local decoded = value:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
-    if not value:gsub("%%%x%x", ""):find("%", 1, true) then return decoded end
-end
-
-local function ParseNumber(value)
-    if value:find("^%d+$") then return tonumber(value) end
-end
-
-local function Decode(store, text)
-    if type(text) ~= "string" or text:sub(1, #prefix) ~= prefix or text:find("[%c|]") then return end
-    local payload = text:sub(#prefix + 1)
-    local records, names, guids = {}, {}, {}
-    if payload == "" then return records end
-    for row in (payload .. ";"):gmatch("(.-);") do
-        local fields, tags = {}, {}
-        for value in (row .. ","):gmatch("(.-),") do
-            value = Unescape(value)
-            if not value then return end
-            fields[#fields + 1] = value
-        end
-        if #fields < 8 then return end
-        local key, guid, classFile, spec, rating, updatedAt, createdAt, note = unpack(fields, 1, 8)
-        local specID = ParseNumber(spec)
-        if spec ~= "" and not specID then return end
-        for index = 9, #fields do tags[#tags + 1] = fields[index] end
-        local record = Normalize(store.identity, key, {
-            guid = guid ~= "" and guid or nil, classFile = classFile ~= "" and classFile or nil, specID = specID,
-            rating = codeRatings[rating], updatedAt = ParseNumber(updatedAt), createdAt = ParseNumber(createdAt),
-            note = note, tags = tags,
-        })
-        if not record or names[record.key:lower()] or (record.guid and guids[record.guid]) then return end
-        records[record.key], names[record.key:lower()] = record, true
-        if record.guid then guids[record.guid] = true end
-    end
-    return records
-end
-
-function Store:Import(text, mode)
-    mode = mode or "merge"
-    if mode ~= "merge" and mode ~= "replace" then return nil, "invalidMode" end
-    local incoming = Decode(self, text)
-    if not incoming then return nil, "invalidFormat" end
-    local records = incoming
-    if mode == "merge" then
-        records = {}
-        for key, record in pairs(self.records) do records[key] = record end
-        for key, record in pairs(incoming) do
-            local storedKey = self.byName[key:lower()] or key
-            local existing = self.records[storedKey]
-            if not existing or record.updatedAt > existing.updatedAt then
-                if storedKey ~= key then record = Normalize(self.identity, storedKey, record) end
-                records[storedKey] = record
-            end
-        end
-    end
-    local changed = {}
-    for key, record in pairs(records) do
-        if not Equal(record, self.records[key]) then changed[key] = true end
-    end
-    for key in pairs(self.records) do
-        if not records[key] then changed[key] = true end
-    end
-    if not next(changed) then return changed end
-    local replacement, err = Store.New(self.identity, records)
-    if not replacement then return nil, err end
-    self.records, self.byName, self.byGUID, self.search =
-        replacement.records, replacement.byName, replacement.byGUID, replacement.search
-    return changed
 end

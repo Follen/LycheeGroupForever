@@ -4,23 +4,27 @@ local function Zero() return 0 end
 return function(eq, fixture)
     local env, load = fixture()
     local A = load("Locale", "Platform/Compat", "Platform/WorldData")
-    local width, checks, choices, hint, hovered = 560, {}, {}, nil, false
+    local width, checks, classButtons, hint, hovered = 560, {}, {}, nil, false
+    local buttons, inputs, changes, focused = {}, {}, {}, nil
+    local choices, closedMenu = {}, nil
     local methods = setmetatable({
         GetWidth = function() return width end,
         GetHeight = function() return 800 end,
         GetFrameLevel = Zero, GetValue = Zero,
         IsShown = function(self) return self.shown end,
-        SetShown = function(self, shown) self.shown = shown end,
         Show = function(self) self.shown = true end,
         Hide = function(self) self.shown = false end,
+        SetShown = function(self, value) self.shown = value == true end,
+        SetDesaturated = function(self, value) self.desaturated = value == true end,
+        SetAlpha = function(self, value) self.alpha = value end,
         SetPoint = function(self, point, parent, relative, x, y) self.x, self.y = x, y end,
         SetValue = function(self, value, label) self.value, self.choiceLabel = value, label end,
         SetScript = function(self, name, callback) self.scripts[name] = callback end,
         HookScript = function(self, name, callback)
             local prior = self.scripts[name]
-            self.scripts[name] = function(control)
-                if prior then prior(control) end
-                callback(control)
+            self.scripts[name] = function(...)
+                if prior then prior(...) end
+                callback(...)
             end
         end,
     }, { __index = function() return Noop end })
@@ -37,17 +41,53 @@ return function(eq, fixture)
         checks[label] = check
         return check
     end
+    function components.Button(_, label, _, click)
+        local button = Widget()
+        button:SetScript("OnClick", click)
+        buttons[label] = button
+        return button
+    end
+    function components.Number(_, _, _, onChange)
+        local field, box = Widget(), Widget()
+        field.box = box
+        function field:SetPlaceholder(label) inputs[label] = box end
+        function box:HasFocus() return focused == self end
+        function box:SetFocus()
+            focused = self
+            if self.scripts.OnEditFocusGained then self.scripts.OnEditFocusGained(self) end
+        end
+        function box:ClearFocus()
+            if focused ~= self then return end
+            focused = nil
+            self.scripts.OnEditFocusLost(self)
+        end
+        function box:SetText(text, userInput)
+            self.text = text
+            if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self, userInput == true) end
+        end
+        function box:GetText() return self.text end
+        box:SetScript("OnTextChanged", function() if onChange then onChange(box:GetText()) end end)
+        return field
+    end
+    env.CreateFrame = function()
+        local w = Widget()
+        classButtons[#classButtons + 1] = w
+        return w
+    end
     function components.Choice(_, _, entries, onChange)
         local choice = Widget()
         choice.entries, choice.onChange = entries, onChange
         choices[#choices + 1] = choice
         return choice
     end
-    env.CreateFrame = Widget
     local overlays = {}
     function overlays:Register(_, frame, opts) self.frame, self.opts = frame, opts end
     function overlays:Show() self.frame:Show(); self.opts.reflow() end
-    function overlays:Close() self.frame:Hide(); self.opts.onClose() end
+    function overlays:Close()
+        self.frame:Hide()
+        self.opts.onClose()
+        if focused then focused:ClearFocus() end
+    end
     local host = {
         frame = Widget(), overlays = overlays,
         ShowHintTooltip = function(_, anchor, title, body, opts)
@@ -55,32 +95,54 @@ return function(eq, fixture)
         end,
         HideTooltip = function(_, immediate) if immediate then hint = nil end end,
     }
-    A.UI = { T = function(_, key) return A:T(key) end, PageText = Noop, SetRoleIcon = Noop }
+    A.UI = {
+        T = function(_, key) return A:T(key) end,
+        PageText = function(_, key) return key end,
+        SetRoleIcon = Noop,
+        ClassColor = function() return 0.78, 0.61, 0.43 end,
+        SetClassIcon = function(_, icon, class) icon.classTexture = class end,
+    }
     setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Find/FilterDrawer.lua")), env)()
-    local closedMenu, changes
     local ctx = {
         C = components, Theme = {}, Motion = Widget(), SetText = Noop, CloseMenu = Noop,
         CloseMenuFor = function(_, anchor) closedMenu = anchor end,
     }
-    local drawer = A.UI:NewFilterDrawer(host, ctx, function(value) changes = value end)
+    local drawer = A.UI:NewFilterDrawer(host, ctx, function(update) changes[#changes + 1] = update end)
+    local byClass = {}
+    for _, w in ipairs(classButtons) do
+        if w.classKey then byClass[w.classKey] = w end
+    end
+    local minLevel, done, reset = inputs[A:T("minLevel")], buttons.done, buttons[A:T("reset")]
     drawer:Open(2, {}, 0)
     eq(drawer:IsOpen(), true, "filter drawer opened")
-    eq(checks.PALADIN.y == checks.WARRIOR.y, true, "two classes share the narrow first row")
-    eq(checks.HUNTER.y < checks.WARRIOR.y, true, "third class wraps in a 382-pixel grid")
+    eq(byClass.WARRIOR.classIcon.desaturated, true, "unselected class icon is gray")
+    eq(byClass.WARRIOR.classRing:IsShown(), false, "unselected class ring is hidden")
+    eq(byClass.PRIEST.y == byClass.WARRIOR.y, true, "five classes share the narrow first row")
+    eq(byClass.SHAMAN.y < byClass.WARRIOR.y, true, "sixth class wraps in a 382-pixel grid")
     width = 800
     drawer:Reflow()
-    eq(checks.HUNTER.y == checks.WARRIOR.y, true, "third class fits in a 462-pixel grid")
+    eq(byClass.DRUID.y == byClass.WARRIOR.y, true, "all nine class icons fit in one wide row")
+    byClass.MAGE.scripts.OnClick(byClass.MAGE)
+    eq(changes[#changes] and changes[#changes].includedClasses and changes[#changes].includedClasses.MAGE, true, "clicking class icon selects it")
+    drawer:Sync(2, { includedClasses = { MAGE = true } }, 0)
+    eq(byClass.MAGE.classIcon.desaturated, false, "selected class icon is colored")
+    eq(byClass.MAGE.classRing:IsShown(), true, "selected class ring is visible")
+    byClass.MAGE.scripts.OnEnter(byClass.MAGE)
+    eq(hint and hint[1], byClass.MAGE, "class icon hover opens tooltip")
+    byClass.MAGE.scripts.OnLeave(byClass.MAGE)
+    eq(hint, nil, "class icon leave closes tooltip")
+    changes = {}
 
     local target = choices[2]
-    local classY = checks.WARRIOR.y
+    local classY = byClass.WARRIOR.y
     eq(target:IsShown(), false, "role choice is hidden while exclusion is off")
     drawer:Sync(2, { sameClassRole = true }, 0)
     eq(target:IsShown(), true, "enabling exclusion reveals role choice")
     eq(target.value, false, "role choice defaults to automatic")
     eq(target.choiceLabel, A:T("roleMatchAuto"), "automatic role is localized")
-    eq(checks.WARRIOR.y, classY - 44, "showing the choice reflows without resizing the drawer")
+    eq(byClass.WARRIOR.y, classY - 44, "showing the choice reflows without resizing the drawer")
     target.onChange("HEALER")
-    eq(changes.sameClassRoleTarget, "HEALER", "manual role is sent to the filter handler")
+    eq(changes[1] and changes[1].sameClassRoleTarget, "HEALER", "manual role is sent to the filter handler")
     drawer:Sync(2, { sameClassRole = true, sameClassRoleTarget = "HEALER" }, 0)
     eq(target.choiceLabel, A:T("healer"), "saved manual role is restored in the choice")
 
@@ -100,7 +162,43 @@ return function(eq, fixture)
     drawer:Sync(2, { sameClassRoleTarget = "HEALER" }, 0)
     eq(target:IsShown(), false, "disabling exclusion hides the role choice")
     eq(closedMenu, target, "hiding the role choice closes its menu")
-    eq(checks.WARRIOR.y, classY, "hiding the choice restores the original layout")
+    eq(byClass.WARRIOR.y, classY, "hiding the choice restores the original layout")
     drawer:Close()
     eq(drawer:IsOpen(), false, "filter drawer closed")
+
+    changes = {}
+    drawer:Open(2, {}, 0)
+    minLevel:SetFocus()
+    minLevel:SetText("55", true)
+    overlays:Close()
+    eq(#changes, 1, "Escape commits the focused level edit once")
+    eq(changes[1] and changes[1].minLevel, 55, "minimum level committed on Escape")
+    for key in pairs(changes[1] or {}) do eq(key, "minLevel", "Escape commits only the edited field") end
+
+    changes = {}
+    drawer:Open(2, { minLevel = 55 }, 0)
+    minLevel:SetFocus()
+    overlays:Close()
+    eq(#changes, 0, "Escape on an unchanged level leaves filters alone")
+
+    changes = {}
+    drawer:Open(2, { minLevel = 55 }, 0)
+    minLevel:SetFocus()
+    minLevel:SetText("60", true)
+    done.scripts.OnClick(done)
+    eq(#changes, 1, "Done commits the focused level edit once")
+    eq(changes[1] and changes[1].minLevel, 60, "minimum level committed on Done")
+
+    changes = {}
+    drawer:Open(2, { minLevel = 60, tank = true, includedClasses = { MAGE = true }, sort = "level", sortDescending = true }, 0)
+    reset.scripts.OnClick(reset)
+    eq(#changes, 1, "Reset emits one filter change")
+    local resetFilters = changes[1]
+    eq(resetFilters.minLevel, false)
+    eq(resetFilters.tank, false)
+    eq(type(resetFilters.includedClasses), "table")
+    eq(next(resetFilters.includedClasses), nil)
+    eq(resetFilters.sort, nil, "Reset preserves the sort column")
+    eq(resetFilters.sortDescending, nil, "Reset preserves the sort direction")
+    drawer:Close()
 end

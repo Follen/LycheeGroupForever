@@ -24,6 +24,7 @@ local categoryPaths = {
 }
 local circleMaskPath = A.UIMedia("member-circle-mask.tga")
 local circleBorderPath = A.UIMedia("member-circle-border.tga")
+local squareBorderPath = A.UIMedia("member-square-border.tga")
 local squareMaskPath
 local plusCategoryPath
 local classIcons = {
@@ -48,7 +49,7 @@ function UI:GetMemberMaskPath(context, circle)
 end
 
 function UI:GetMemberBorderPath(context, circle)
-    return circle and circleBorderPath or SquareMask(context)
+    return circle and circleBorderPath or squareBorderPath
 end
 
 function UI:GetAvailableRoles()
@@ -62,6 +63,76 @@ function UI:GetAvailableRoles()
         end
     end
     return true, true, true
+end
+
+function UI:ResolveSoloRoles(group)
+    local canTank, canHealer, canDPS = self:GetAvailableRoles()
+    local native = group and group.GetRoles and group:GetRoles() or nil
+    if group and group.isGuideSandbox then
+        local roles = {
+            tank = canTank and native and native.tank == true or false,
+            healer = canHealer and native and native.healer == true or false,
+            dps = canDPS and native and native.dps == true or false,
+        }
+        if not (roles.tank or roles.healer or roles.dps) then
+            if canDPS then roles.dps = true
+            elseif canHealer then roles.healer = true
+            elseif canTank then roles.tank = true end
+        end
+        return roles, canTank, canHealer, canDPS
+    end
+    local grouped = type(IsInGroup) == "function" and clean(IsInGroup(LE_PARTY_CATEGORY_HOME)) == true
+    local nativeValid = native and ((canTank and native.tank == true) or (canHealer and native.healer == true) or (canDPS and native.dps == true))
+    local roles
+    if not grouped and nativeValid then
+        roles = {
+            tank = canTank and native.tank == true or false,
+            healer = canHealer and native.healer == true or false,
+            dps = canDPS and native.dps == true or false,
+        }
+    else
+        roles = {
+            tank = canTank and A:GetSetting("applyRoleTank") == true or false,
+            healer = canHealer and A:GetSetting("applyRoleHealer") == true or false,
+            dps = canDPS and A:GetSetting("applyRoleDps") == true or false,
+        }
+        if not (roles.tank or roles.healer or roles.dps) and nativeValid then
+            roles.tank = canTank and native.tank == true or false
+            roles.healer = canHealer and native.healer == true or false
+            roles.dps = canDPS and native.dps == true or false
+        end
+    end
+    if not (roles.tank or roles.healer or roles.dps) then
+        if canDPS then roles.dps = true
+        elseif canHealer then roles.healer = true
+        elseif canTank then roles.tank = true end
+    end
+    return roles, canTank, canHealer, canDPS
+end
+
+function UI:SaveSoloRoles(group, roles, note)
+    local canTank, canHealer, canDPS = self:GetAvailableRoles()
+    local chosen = {
+        tank = canTank and roles and roles.tank == true or false,
+        healer = canHealer and roles and roles.healer == true or false,
+        dps = canDPS and roles and roles.dps == true or false,
+    }
+    if not (chosen.tank or chosen.healer or chosen.dps) then
+        if canDPS then chosen.dps = true
+        elseif canHealer then chosen.healer = true
+        elseif canTank then chosen.tank = true end
+    end
+    if group and group.isGuideSandbox then
+        if type(note) == "string" then group.sandboxApplyNote = note end
+        if group.SetRoles then group:SetRoles(chosen) end
+        return chosen
+    end
+    A:SetSetting("applyRoleTank", chosen.tank)
+    A:SetSetting("applyRoleHealer", chosen.healer)
+    A:SetSetting("applyRoleDps", chosen.dps)
+    if type(note) == "string" then A:SetSetting("applyNote", note) end
+    if group and group.SetRoles then group:SetRoles(chosen) end
+    return chosen
 end
 
 function UI:SetRoleIcon(icon, role)
@@ -180,6 +251,22 @@ end
 
 function UI:SpecName(member)
     return Components.GetSpec(member)
+end
+
+function UI:SetClassIcon(icon, class)
+    local context = self:GetContext()
+    local target = classIcons[clean(class)] or "Interface\\Icons\\INV_Misc_QuestionMark"
+    local mask = SquareMask(context)
+    if icon._lgfTex ~= target or icon._lgfIsRole ~= false then
+        icon._lgfTex, icon._lgfIsRole = target, false
+        icon:SetVertexColor(1, 1, 1, 1)
+        context:SetGameTexture(icon, target)
+    end
+    if icon._lgfMask ~= mask then
+        icon._lgfMask = mask
+        context:RoundIcon(icon, mask)
+    end
+    return classIcons[clean(class)] ~= nil
 end
 
 function UI:SetMemberIcon(icon, member)

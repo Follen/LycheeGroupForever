@@ -12,7 +12,7 @@ end
 
 local booleans = {
     "onlySelectedDungeons", "lycheeOnly", "tank", "healer", "dps", "friendsOnly", "guildOnly",
-    "hideBlocked", "recommendedOnly", "bloodlust", "sameClass", "sameSpec", "sameClassRole", "sortDescending",
+    "bloodlust", "sameClass", "sameSpec", "sameClassRole", "sortDescending",
 }
 local choices = {
     rolesMode = { any = true, all = true },

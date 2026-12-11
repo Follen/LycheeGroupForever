@@ -8,11 +8,32 @@ local E, Roster = A.Events, A.Platform.Roster
 local roles = { { "tank", "TANK" }, { "healer", "HEALER" }, { "dps", "DAMAGER" } }
 local RAIL_WIDTH = 288
 local RAIL_GAP = 16
+local ROLE_CARD_HEIGHT = 94
 
 local function CopyArray(source)
     local copy = {}
     for index, value in ipairs(source or {}) do copy[index] = value end
     return copy
+end
+
+local function RoleTokenToTable(token)
+    return {
+        tank = token == "TANK",
+        healer = token == "HEALER",
+        dps = token == "DAMAGER",
+    }
+end
+
+local function PickSingleRole(source, canTank, canHealer, canDPS)
+    if type(source) == "table" then
+        if canTank and source.tank == true then return "TANK" end
+        if canHealer and source.healer == true then return "HEALER" end
+        if canDPS and source.dps == true then return "DAMAGER" end
+    end
+    if canDPS then return "DAMAGER" end
+    if canHealer then return "HEALER" end
+    if canTank then return "TANK" end
+    return "DAMAGER"
 end
 
 local function Label(ctx, parent, text, size, color)
@@ -53,14 +74,54 @@ UI.Pages.create = function(host, container, ctx)
     local presets = UI:NewPresetsDrawer(rail, ctx, function() return page:Payload() end,
         function(preset) page:ApplyPreset(preset) end, function() page:LayoutRail() end)
 
+    local roleSection = CreateFrame("Frame", nil, rail)
+    roleSection:SetPoint("TOPLEFT", presets.frame, "BOTTOMLEFT", 0, -RAIL_GAP)
+    roleSection:SetPoint("TOPRIGHT", presets.frame, "BOTTOMRIGHT", 0, -RAIL_GAP)
+    roleSection:SetHeight(ROLE_CARD_HEIGHT)
+    C.Panel(roleSection, "surfaceLow", 24)
+    local roleLabel = Label(ctx, roleSection, UI:T("yourRole"), "font16", "text")
+    roleLabel:SetPoint("TOPLEFT", 20, -14)
+    local roleTrack = CreateFrame("Frame", nil, roleSection)
+    roleTrack:SetPoint("TOPLEFT", 16, -42)
+    roleTrack:SetSize(RAIL_WIDTH - 32, 36)
+    C.Panel(roleTrack, "surfaceContainer", 10)
+    local roleButtons = {}
+    for index, def in ipairs(roles) do
+        local key, roleToken = def[1], def[2]
+        local button = C.Button(roleTrack, UI:T(key), 80, function()
+            page:ToggleRole(key, roleToken)
+        end, { variant = "compact", height = 28, radius = 7 })
+        button:SetPoint("LEFT", 4 + (index - 1) * 84, 0)
+        button.label:ClearAllPoints()
+        button.label:SetPoint("CENTER", 10, 0)
+        local icon = C.Icon(button, 16)
+        icon:SetPoint("RIGHT", button.label, "LEFT", -5, 0)
+        UI:SetRoleIcon(icon, roleToken)
+        button.roleIcon = icon
+        roleButtons[key] = button
+    end
+    page.roleSection = roleSection
+    page.roleButtons = roleButtons
+
     local rosterCard = CreateFrame("Frame", nil, rail)
-    rosterCard:SetPoint("TOPLEFT", presets.frame, "BOTTOMLEFT", 0, -RAIL_GAP)
+    rosterCard:SetPoint("TOPLEFT", roleSection, "BOTTOMLEFT", 0, -RAIL_GAP)
     rosterCard:SetPoint("BOTTOMRIGHT")
     C.Panel(rosterCard, "surfaceLow", 24)
     local rosterTitle = Label(ctx, rosterCard, UI:T("yourGroup"), "font18", "text")
     rosterTitle:SetPoint("TOPLEFT", 20, -20)
     local rosterCount = Label(ctx, rosterCard, "", "font14", "muted")
     rosterCount:SetPoint("LEFT", rosterTitle, "RIGHT", 10, 0)
+    local rolePollBtn = C.Button(rosterCard, UI:T("rolePoll"), 74, function()
+        if A.Platform.Compat.InitiateRolePoll then A.Platform.Compat.InitiateRolePoll() end
+    end, { variant = "tonal", height = 24, radius = 6 })
+    rolePollBtn:SetPoint("TOPRIGHT", -16, -18)
+    rolePollBtn:Hide()
+    page.rolePollButton = rolePollBtn
+    local rosterRoleWarn = Label(ctx, rosterCard, "", "font12", "warning")
+    rosterRoleWarn:SetPoint("TOPLEFT", 20, -48)
+    rosterRoleWarn:SetPoint("TOPRIGHT", -16, -48)
+    rosterRoleWarn:Hide()
+    page.rosterRoleWarn = rosterRoleWarn
     local raidStrip = UI.Members:CreateRoster(rosterCard, 22, 5)
     raidStrip:SetPoint("TOPLEFT", 20, -52)
     raidStrip:Hide()
@@ -83,8 +144,20 @@ UI.Pages.create = function(host, container, ctx)
         row.subText = Label(ctx, row, "", "font12", "muted")
         row.subText:SetPoint("BOTTOMLEFT", 48, 10)
         row.subText:SetWidth(164)
-        row.roleIcon = C.Icon(row, 18)
-        row.roleIcon:SetPoint("RIGHT", -10, 0)
+        row.roleBtn = CreateFrame("Button", nil, row)
+        row.roleBtn:SetSize(32, 30)
+        row.roleBtn:SetPoint("RIGHT", -4, 0)
+        row.roleBtn:RegisterForClicks("LeftButtonUp")
+        row.roleBtn:SetScript("OnClick", function(button)
+            page:OpenMemberRoleMenu(button, row.key)
+        end)
+        row.roleIcon = C.Icon(row.roleBtn, 18)
+        row.roleIcon:SetPoint("RIGHT", -6, 0)
+        row.roleIcon:Hide()
+        row.unsetText = Label(ctx, row.roleBtn, UI:T("roleUnset"), "font12", "warning")
+        row.unsetText:SetPoint("RIGHT", -6, 0)
+        row.unsetText:SetJustifyH("RIGHT")
+        row.unsetText:Hide()
     end)
 
     local function RenderRosterMember(row, key)
@@ -98,14 +171,45 @@ UI.Pages.create = function(host, container, ctx)
         local spec = UI:SpecName(member)
         local sub = spec or (member.level and member.level > 0 and UI:T("levelValue", member.level)) or ""
         ctx:SetText(row.subText, sub)
-        local role = member.role or member.assignedRole
-        if role and role ~= "NONE" then
+        local role
+        if member.isSelf and not page.rosterIsGrouped then
+            role = page.soloRole or page:GetSoloRole()
+        else
+            local assigned = member.role or member.assignedRole
+            if assigned == "TANK" or assigned == "HEALER" or assigned == "DAMAGER" then
+                role = assigned
+            end
+        end
+        local showUnset = page.rosterIsGrouped and not role
+        if role then
             UI:SetRoleIcon(row.roleIcon, role)
             row.roleIcon:Show()
+            row.unsetText:Hide()
+            row.roleBtn:SetWidth(32)
+            row.nameText:SetWidth(164)
+            row.subText:SetWidth(164)
+            row.roleToken = role
+        elseif showUnset then
+            row.roleIcon:Hide()
+            ctx:SetText(row.unsetText, UI:T("roleUnset"))
+            row.unsetText:Show()
+            row.roleBtn:SetWidth(66)
+            row.nameText:SetWidth(138)
+            row.subText:SetWidth(138)
+            row.roleToken = nil
         else
             row.roleIcon:Hide()
+            row.unsetText:Hide()
+            row.roleBtn:SetWidth(32)
+            row.nameText:SetWidth(164)
+            row.subText:SetWidth(164)
+            row.roleToken = nil
         end
+        local sandbox = page.group and page.group.isGuideSandbox == true
+        local editable = not sandbox and (member.isSelf or (page.rosterIsGrouped and page.canManageRoles == true))
+        row.roleBtn:EnableMouse(editable)
     end
+    page.rosterList = rosterList
 
     local form = CreateFrame("Frame", nil, main)
     form:SetAllPoints()
@@ -170,9 +274,10 @@ UI.Pages.create = function(host, container, ctx)
     formCore:SetPoint("BOTTOM", description, "BOTTOM", 0, 0)
     formCore:EnableMouse(false)
 
-    local submit = C.Button(form, UI:T("publish"), 146, function() page:Submit() end,
+    local submit = C.Button(form, UI:T("publishSolo"), 146, function() page:Submit() end,
         { variant = "primary", height = 40 })
     submit:SetPoint("BOTTOMRIGHT", -24, 24)
+    page.submitButton = submit
     local cancel = C.Button(form, UI:T("cancel"), 96, function() page:CancelEdit() end,
         { variant = "tonal", height = 40 })
     cancel:SetPoint("RIGHT", submit, "LEFT", -8, 0)
@@ -197,13 +302,28 @@ UI.Pages.create = function(host, container, ctx)
     listingMeta:SetPoint("RIGHT", edit, "LEFT", -12, 0)
     listingTitle:SetPoint("RIGHT", edit, "LEFT", -12, 0)
 
-    local applicantsHeading = Label(ctx, summary, UI:T("applicants"), "font18", "text")
-    applicantsHeading:SetPoint("TOPLEFT", 24, -86)
+    local tabs = CreateFrame("Frame", nil, summary)
+    tabs:SetSize(246, 36)
+    tabs:SetPoint("TOPLEFT", 24, -76)
+    C.Panel(tabs, "surfaceContainer", 10)
+    local tabButtons, whispersView = {}, nil
+    for index, tab in ipairs({ "applicants", "whispers" }) do
+        local button = C.Button(tabs, UI:T(tab), 118, function() page:SelectTab(tab) end,
+            { variant = "compact", height = 28, radius = 7 })
+        button:SetPoint("LEFT", 4 + (index - 1) * 120, 0)
+        tabButtons[tab] = button
+    end
+    page.tabButtons = tabButtons
     local applicantsCount = Label(ctx, summary, "", "font14", "muted")
-    applicantsCount:SetPoint("TOPRIGHT", -24, -89)
+    applicantsCount:SetPoint("LEFT", tabs, "RIGHT", 8, 0)
+    applicantsCount:SetPoint("RIGHT", -24, 0)
+    applicantsCount:SetJustifyH("RIGHT")
+    local applicantPane = CreateFrame("Frame", nil, summary)
+    applicantPane:SetPoint("TOPLEFT", 24, -122)
+    applicantPane:SetPoint("BOTTOMRIGHT", -24, 36)
 
-    local roleFilterBar = CreateFrame("Frame", nil, summary)
-    roleFilterBar:SetPoint("TOPLEFT", 24, -118)
+    local roleFilterBar = CreateFrame("Frame", nil, applicantPane)
+    roleFilterBar:SetPoint("TOPLEFT")
     roleFilterBar:SetSize(336, 36)
     C.Panel(roleFilterBar, "surfaceContainer", 10)
     page.roleFilter = "all"
@@ -249,20 +369,46 @@ UI.Pages.create = function(host, container, ctx)
         }
     end
     local applicantsList
-    local applicantHeader = C.TableHeader(summary, applicantDefs, {
+    local applicantHeader = C.TableHeader(applicantPane, applicantDefs, {
         onLayout = function()
             if applicantsList then
                 for _, row in ipairs(applicantsList.rows) do page:LayoutApplicantRow(row) end
             end
         end,
     })
-    applicantHeader:SetPoint("TOPLEFT", 24, -162)
+    applicantHeader:SetPoint("TOPLEFT", 0, -44)
 
-    applicantsList = C.List(summary, 520, 240, 56, function() end)
+    local function ApplicantNoteInfo(key)
+        if not key or not A:GetSetting("notesEnabled") or A:GetSetting("noteMarks") == false then return false, nil end
+        local notes = UI:GetNotes()
+        if not notes then return false, nil end
+        if notes.FindSummary then
+            local hasNote, summary = notes:FindSummary(key)
+            return hasNote ~= nil, summary
+        elseif notes.Find then
+            local rec = notes:Find(key)
+            if rec then
+                local summary = type(rec.note) == "string" and rec.note:match("[^\r\n]+") or nil
+                return true, summary
+            end
+        end
+        return false, nil
+    end
+
+    local function ShowApplicantTooltip(row, key)
+        local entry = page.applicantByKey[key]
+        if not entry then return end
+        local hasNote, summary = ApplicantNoteInfo(key)
+        if not hasNote then return end
+        UI:ShowHintTooltip(row, (entry.name or key) .. " · " .. UI:T("notes"),
+            (summary and summary ~= "") and summary or UI:T("noNote"), { width = 268 })
+    end
+
+    applicantsList = C.List(applicantPane, 520, 240, 56, function() end, ShowApplicantTooltip)
     applicantsList:SetPoint("TOPLEFT", applicantHeader, "BOTTOMLEFT", 0, -4)
     applicantsList:SetGutter(14)
     applicantsList:SetStyle({ alternateRows = true, selectionFill = false, selectionMark = false, radius = 8 })
-    local applicantsEmpty = Label(ctx, summary, UI:T("noApplicants"), "font16", "muted")
+    local applicantsEmpty = Label(ctx, applicantPane, UI:T("noApplicants"), "font16", "muted")
     applicantsEmpty:SetPoint("CENTER", applicantsList, "CENTER", 0, 0)
 
     local function PositionApplicantRoles(row, count)
@@ -291,7 +437,19 @@ UI.Pages.create = function(host, container, ctx)
         row.avatar:SetPoint("LEFT", row, "LEFT", cols.name.x + 8, 0)
         row.nameText:ClearAllPoints()
         row.nameText:SetPoint("LEFT", row.avatar, "RIGHT", 8, 0)
-        row.nameText:SetWidth(math.max(1, cols.name.width - 48))
+        local maxNameW = math.max(1, cols.name.width - 48)
+        if row.noteChip and row.hasNoteChip then
+            local chipW = row.noteChipW or 34
+            local textW = row.nameText.GetStringWidth and math.ceil(row.nameText:GetStringWidth()) or 0
+            local availNameW = math.max(24, maxNameW - chipW - 6)
+            row.nameText:SetWidth(textW > 0 and math.min(textW + 2, availNameW) or availNameW)
+            row.noteChip:ClearAllPoints()
+            row.noteChip:SetPoint("LEFT", row.nameText, "RIGHT", 6, 0)
+            row.noteChip:Show()
+        else
+            row.nameText:SetWidth(maxNameW)
+            if row.noteChip then row.noteChip:Hide() end
+        end
         PositionApplicantRoles(row, row.roleCount or 0)
         row.levelText:ClearAllPoints()
         row.levelText:SetPoint("LEFT", row, "LEFT", cols.level.x + 2, 0)
@@ -329,6 +487,16 @@ UI.Pages.create = function(host, container, ctx)
         row.meta:Hide()
         row.avatar = C.GameIcon(row, 28)
         row.nameText = Label(ctx, row, "", "font14", "text")
+        row.noteChip = CreateFrame("Frame", nil, row)
+        row.noteChip:EnableMouse(false)
+        row.noteChip:SetHeight(18)
+        C.Panel(row.noteChip, "surfaceHigh", 5)
+        row.noteChipLabel = C.Text(row.noteChip, UI:T("noteTag"), "font12", "muted")
+        row.noteChipLabel:SetPoint("CENTER")
+        local chipTextW = row.noteChipLabel.GetStringWidth and math.ceil(row.noteChipLabel:GetStringWidth()) or 24
+        row.noteChipW = math.max(30, chipTextW + 10)
+        row.noteChip:SetWidth(row.noteChipW)
+        row.noteChip:Hide()
         row.roleIcons = { C.Icon(row, 18), C.Icon(row, 18), C.Icon(row, 18) }
         for _, icon in ipairs(row.roleIcons) do icon:Hide() end
         row.levelText = Label(ctx, row, "", "font14", "text")
@@ -361,6 +529,19 @@ UI.Pages.create = function(host, container, ctx)
         ctx:SetText(row.nameText, entry.name or key)
         local r, g, b = UI:ClassColor(entry.classFile)
         row.nameText:SetTextColor(r, g, b, 1)
+        local hasNote = ApplicantNoteInfo(key)
+        row.hasNoteChip = hasNote == true
+        if row.noteChip then
+            local tag = UI:T("noteTag")
+            if row._noteTag ~= tag then
+                row._noteTag = tag
+                ctx:SetText(row.noteChipLabel, tag)
+                local chipTextW = row.noteChipLabel.GetStringWidth and math.ceil(row.noteChipLabel:GetStringWidth()) or 24
+                row.noteChipW = math.max(30, chipTextW + 10)
+                row.noteChip:SetWidth(row.noteChipW)
+            end
+        end
+        page:LayoutApplicantRow(row)
         local rCount = 0
         if entry.roles then
             for _, def in ipairs(roles) do
@@ -392,17 +573,128 @@ UI.Pages.create = function(host, container, ctx)
 
     function page:LayoutRail()
         if not self.height then return end
-        local rosterHeight = math.max(96, self.height - presets:GetHeight() - RAIL_GAP)
-        local listTop = raidStrip:IsShown() and 86 or 52
+        local rosterHeight = math.max(96, self.height - presets:GetHeight() - ROLE_CARD_HEIGHT - RAIL_GAP * 2)
+        local warnOffset = rosterRoleWarn:IsShown() and 18 or 0
+        raidStrip:ClearAllPoints()
+        raidStrip:SetPoint("TOPLEFT", 20, -(52 + warnOffset))
+        local listTop = (raidStrip:IsShown() and 86 or 52) + warnOffset
         rosterList:ClearAllPoints()
         rosterList:SetPoint("TOPLEFT", 12, -listTop)
         rosterList:SetViewport(math.max(56, rosterHeight - listTop - 16))
+    end
+
+    function page:GetSoloRole()
+        local soloRoles, canTank, canHealer, canDPS
+        if UI.ResolveSoloRoles then
+            soloRoles, canTank, canHealer, canDPS = UI:ResolveSoloRoles(self.group)
+        else
+            local native = self.group and self.group.GetRoles and self.group:GetRoles() or nil
+            soloRoles, canTank, canHealer, canDPS = native, true, true, true
+        end
+        return PickSingleRole(soloRoles, canTank, canHealer, canDPS), canTank, canHealer, canDPS
+    end
+
+    function page:GetSelfGroupRole()
+        for _, member in ipairs(Roster:Get() or {}) do
+            if member.isSelf then
+                local role = member.role or member.assignedRole
+                if role == "TANK" or role == "HEALER" or role == "DAMAGER" then return role end
+                return nil
+            end
+        end
+        local role = type(UnitGroupRolesAssigned) == "function"
+            and A.Platform.Compat.CleanValue(UnitGroupRolesAssigned("player")) or nil
+        if role == "TANK" or role == "HEALER" or role == "DAMAGER" then return role end
+    end
+
+    function page:SyncRoles()
+        local grouped = self.rosterIsGrouped == true
+        local soloRole, canTank, canHealer, canDPS = self:GetSoloRole()
+        self.soloRole = soloRole
+        local avail = { tank = canTank, healer = canHealer, dps = canDPS }
+        local activeRole = grouped and self:GetSelfGroupRole() or soloRole
+        local pending = self.group and self.group:IsListingPending() == true
+        local sandbox = self.group and self.group.isGuideSandbox == true
+        for _, def in ipairs(roles) do
+            local key, roleToken = def[1], def[2]
+            local button = roleButtons[key]
+            local can = avail[key] == true
+            local active = can and activeRole == roleToken
+            button:SetEnabled(can and not pending and (not grouped or not sandbox))
+            button:SetActive(active)
+            button:SetPrimary(active)
+            button:SetAlpha(can and 1 or 0.35)
+            if button.roleIcon then button.roleIcon:SetAlpha(active and 1 or 0.65) end
+        end
+    end
+
+    function page:ToggleRole(key, roleToken)
+        if self.group and self.group:IsListingPending() then return end
+        local soloRole, canTank, canHealer, canDPS = self:GetSoloRole()
+        local avail = { tank = canTank, healer = canHealer, dps = canDPS }
+        if not avail[key] then return end
+        if self.rosterIsGrouped then
+            if self.group and self.group.isGuideSandbox then return end
+            if A.Platform.Compat.SetPlayerRole then A.Platform.Compat.SetPlayerRole(roleToken) end
+            self:SyncRoles()
+            return
+        end
+        if soloRole == roleToken then return end
+        local nextRoles = RoleTokenToTable(roleToken)
+        if UI.SaveSoloRoles then
+            UI:SaveSoloRoles(self.group, nextRoles)
+        elseif self.group and self.group.SetRoles then
+            self.group:SetRoles(nextRoles)
+        end
+        self:SyncRoles()
+        self:SyncRoster()
+    end
+
+    function page:SyncSubmitLabel()
+        local key = self.editing and "update" or (self.rosterIsGrouped and "publish" or "publishSolo")
+        ctx:SetText(submit.label, UI:T(key))
+    end
+
+    function page:OpenMemberRoleMenu(anchor, key)
+        if not ctx.OpenMenu then return end
+        local member = self.rosterByKey and self.rosterByKey[key]
+        if not member then return end
+        if self.group and self.group.isGuideSandbox then return end
+        if not member.isSelf and not (self.rosterIsGrouped and self.canManageRoles) then return end
+        local menu = {}
+        if member.isSelf and not self.rosterIsGrouped then
+            local _, canTank, canHealer, canDPS = self:GetSoloRole()
+            local avail = { tank = canTank, healer = canHealer, dps = canDPS }
+            for _, def in ipairs(roles) do
+                menu[#menu + 1] = { value = def[2], label = UI:T(def[1]), disabled = not avail[def[1]] }
+            end
+            ctx:OpenMenu(anchor, menu, function(roleToken)
+                for _, def in ipairs(roles) do
+                    if def[2] == roleToken then
+                        self:ToggleRole(def[1], def[2])
+                        return
+                    end
+                end
+            end)
+            return
+        end
+        if not member.unit then return end
+        for _, def in ipairs(roles) do
+            menu[#menu + 1] = { value = def[2], label = UI:T(def[1]) }
+        end
+        ctx:OpenMenu(anchor, menu, function(roleToken)
+            if A.Platform.Compat.SetUnitRole then
+                A.Platform.Compat.SetUnitRole(member.unit, roleToken)
+            end
+            self:SyncRoles()
+        end)
     end
 
     function page:Payload()
         local data = self.draft
         return {
             categoryID = data.categoryID, activityIDs = CopyArray(data.activityIDs),
+            roles = not self.rosterIsGrouped and RoleTokenToTable(self:GetSoloRole()) or nil,
             lycheeBeacon = true,
         }
     end
@@ -481,6 +773,7 @@ UI.Pages.create = function(host, container, ctx)
         unlist:SetEnabled(enabled)
         activity:SetEnabled(enabled and not self.editing)
         presets:SetEnabled(enabled and not self.listing)
+        self:SyncRoles()
     end
 
     function page:SyncForm()
@@ -502,6 +795,8 @@ UI.Pages.create = function(host, container, ctx)
 
     function page:SyncApplicants()
         local entries = self.group:GetApplicants()
+        ctx:SetText(tabButtons.applicants.label, ("%s (%d)"):format(UI:T("applicants"), #entries))
+        if self.tab == "whispers" then return end
         local keys, byKey = {}, {}
         local filter = self.roleFilter or "all"
         for _, entry in ipairs(entries) do
@@ -517,11 +812,59 @@ UI.Pages.create = function(host, container, ctx)
         ctx:SetText(applicantsCount, #entries > 0 and UI:T("applicantCount", #entries) or "")
     end
 
+    function page:SyncWhispers()
+        local total, _, uninvited = self.group:GetWhisperCount()
+        ctx:SetText(tabButtons.whispers.label, ("%s (%d)"):format(UI:T("whispers"), total))
+        if self.tab == "whispers" and summary:IsShown() then whispersView:Sync(total, uninvited) end
+    end
+
+    function page:SelectTab(tab)
+        if tab == "whispers" then self.group:MarkWhispersRead() end
+        if self.tab == tab then return end
+        self.tab = tab
+        for name, button in pairs(tabButtons) do
+            button:SetActive(tab == name)
+            button:SetPrimary(tab == name)
+        end
+        applicantPane:SetShown(tab == "applicants")
+        if tab == "whispers" then
+            whispersView = whispersView or UI:NewWhispersView(summary, self, ctx)
+            whispersView:Resize(math.max(320, (self.width or 820) - RAIL_WIDTH - RAIL_GAP) - 48, self.height or 500)
+            whispersView.frame:Show()
+            ctx:SetText(applicantsCount, "")
+        elseif whispersView then
+            whispersView:Hide()
+        end
+        self:SyncApplicants()
+        self:SyncWhispers()
+    end
+
     function page:SyncRoster()
         local members = Roster:Get()
         local authority = Roster:GetAuthority()
+        self.rosterIsGrouped = authority and authority.isGrouped == true
+        self.canManageRoles = authority and (authority.canManageRoles == true or (authority.isGrouped == true and authority.isLeader == true)) or false
+        self.soloRole = self:GetSoloRole()
+        self:SyncSubmitLabel()
         ctx:SetText(rosterTitle, authority.isRaid and UI:PageText("currentRaid") or UI:T("yourGroup"))
         ctx:SetText(rosterCount, UI:T("rosterCount", #members))
+        local sandbox = self.group and self.group.isGuideSandbox == true
+        rolePollBtn:SetShown(self.rosterIsGrouped and self.canManageRoles and not sandbox)
+        local unsetCount = 0
+        if self.rosterIsGrouped then
+            for _, member in ipairs(members) do
+                local assigned = member.role or member.assignedRole
+                if assigned ~= "TANK" and assigned ~= "HEALER" and assigned ~= "DAMAGER" then
+                    unsetCount = unsetCount + 1
+                end
+            end
+        end
+        if unsetCount > 0 then
+            ctx:SetText(rosterRoleWarn, UI:T("unassignedRolesNotice", unsetCount))
+            rosterRoleWarn:Show()
+        else
+            rosterRoleWarn:Hide()
+        end
         raidStrip:SetShown(authority.isRaid == true)
         if authority.isRaid then
             raidStrip:Update(members, UI:MemberCounts(members), 40)
@@ -545,10 +888,12 @@ UI.Pages.create = function(host, container, ctx)
             self.message = outcome.error
             if outcome.kind == "update" and not outcome.error then self.editing = nil end
         end
-        if not listing and (previous or self.editing) then
+        if not listing and (previous or self.editing or self.draftFromListing) then
             self.editing = nil
+            self.draftFromListing = nil
             self:ResetDraft()
         end
+        if listing then self.draftFromListing = true end
         if listing and not self.editing then
             if picker then picker:Close() end
             UI.Native:ReleaseComment()
@@ -561,9 +906,16 @@ UI.Pages.create = function(host, container, ctx)
             UI:SetActivityIcon(listingIcon, act or { categoryID = listing.categoryID })
             ctx:SetText(listingMeta, listing.activityName or UI:T("unknown"))
             ctx:SetText(listingTitle, (listing.comment and listing.comment ~= "") and listing.comment or self.group:T("recruiting"))
-            self:SyncApplicants()
+            if self.tab then
+                self:SyncApplicants()
+                self:SyncWhispers()
+            else
+                self:SelectTab("applicants")
+            end
         else
             local wasHidden = not form:IsShown()
+            self.tab = nil
+            if whispersView then whispersView:Hide() end
             summary:Hide()
             form:Show()
             if wasHidden then ctx.Motion:Alpha(form, 1, 0.14, 0.25) end
@@ -571,7 +923,7 @@ UI.Pages.create = function(host, container, ctx)
         end
         cancel:SetShown(self.editing == true)
         ctx:SetText(formTitle, UI:T(self.editing and "edit" or "create"))
-        ctx:SetText(submit.label, UI:T(self.editing and "update" or "publish"))
+        self:SyncSubmitLabel()
         self:SyncForm()
     end
 
@@ -586,6 +938,17 @@ UI.Pages.create = function(host, container, ctx)
         self.draft = {
             categoryID = preset.categoryID, activityIDs = CopyArray(preset.activityIDs),
         }
+        if not self.rosterIsGrouped and type(preset.roles) == "table"
+            and (preset.roles.tank or preset.roles.healer or preset.roles.dps) then
+            local _, canTank, canHealer, canDPS = self:GetSoloRole()
+            local single = RoleTokenToTable(PickSingleRole(preset.roles, canTank, canHealer, canDPS))
+            if UI.SaveSoloRoles then
+                UI:SaveSoloRoles(self.group, single)
+            elseif self.group and self.group.SetRoles then
+                self.group:SetRoles(single)
+            end
+            self:SyncRoster()
+        end
         self.message = nil
         self:AcquireComment()
         self:SyncForm()
@@ -626,14 +989,26 @@ UI.Pages.create = function(host, container, ctx)
         if self.active then return end
         self.active = true
         self.group = UI:GetGroup()
-        self:ResetDraft()
+        local isSandbox = self.group and self.group.isGuideSandbox == true
+        if not self.draft or self.draftSandbox ~= isSandbox then
+            self:ResetDraft()
+            self.draftSandbox = isSandbox
+        end
         self.group:Attach(self, "create")
         self.group:Subscribe(function(event)
             if event == "listing" then self:SyncListing()
             elseif event == "applicants" then self:SyncApplicants()
+            elseif event == "whispers" then self:SyncWhispers()
             elseif event == "presets" then presets:Refresh()
+            elseif event == "roles" then
+                self:SyncRoles()
+                self:SyncRoster()
             elseif event == "permissions" then self:Validate()
             elseif event == "activities" then self:SyncForm() end
+        end, self)
+        E:On("notes:changed", function()
+            if self.tab == "whispers" then self:SyncWhispers()
+            elseif self.tab == "applicants" then self:SyncApplicants() end
         end, self)
         E:On(E.ROSTER_CHANGED, function() self:SyncRoster() end, self)
         Roster:Acquire(self)
@@ -656,9 +1031,12 @@ UI.Pages.create = function(host, container, ctx)
         presets:Leave()
         Roster:Release(self)
         self.group:Detach(self)
+        self.tab = nil
+        if whispersView then whispersView:Hide() end
         applicantsList:Clear()
         rosterList:Clear()
         self.applicantByKey, self.rosterByKey = {}, {}
+        self.soloRole, self.rosterIsGrouped, self.canManageRoles = nil, nil, nil
         self.comment, self.editing, self.copyComment, self.listing, self.message = nil, nil, nil, nil, nil
     end
 
@@ -677,6 +1055,7 @@ UI.Pages.create = function(host, container, ctx)
             presets:Reflow(height)
             self:LayoutRail()
         end
+        if self.tab == "whispers" then whispersView:Resize(mainWidth - 48, height) end
         self.layoutWidth, self.layoutHeight = width, height
         if picker then picker:Reflow() end
     end
@@ -689,6 +1068,7 @@ UI.Pages.create = function(host, container, ctx)
             self:SyncRoster()
             self:SyncApplicants()
         end
+        if self.tab == "whispers" then self:SyncWhispers() end
     end
 
     function page:GetGuideTarget(key)

@@ -19,12 +19,39 @@ function W:ValidateTarget(id, guid, leader)
     end
     local target = I.BuildWhisperTarget(leader)
     if not target then return false, G:T("whisperTarget") end
-    return true, nil, row, target
+    return true, nil, row, target, info
 end
 
-function W:Send(id, guid, leader)
+function W:CanInviteResult(result)
+    if type(result) ~= "table" then return false end
+    if (tonumber(C.CleanValue(result.numMembers)) or 0) ~= 1 then return false end
+    if C.CleanValue(result.isDelisted) == true or C.CleanValue(result.hasSelf) == true then return false end
+    local leader = C.CleanValue(result.leaderName)
+    if type(leader) ~= "string" or leader == "" then return false end
+    return C.CanInviteToGroup()
+end
+
+function W:Invite(id, guid, leader)
+    if not C.CanInviteToGroup() then return false, G:T("invitePermission") end
+    local ok, err, _, target, info = self:ValidateTarget(id, guid, leader)
+    if not ok then return false, err end
+    if (tonumber(C.CleanValue(info.numMembers)) or 0) ~= 1 then return false, G:T("inviteSoloOnly") end
+    if not C.InviteUnit(target) then return false, A:T("inviteFailed") end
+    return true
+end
+
+function W:Send(id, guid, leader, message)
     local ok, err, _, target = self:ValidateTarget(id, guid, leader)
     if not ok then return false, err end
+    message = C.CleanValue(message)
+    if type(message) == "string" then
+        message = message:match("^%s*(.-)%s*$")
+        if message ~= "" then
+            local callOk, sent, reason = pcall(C.SendWhisper, target, message)
+            if not callOk then return false, G:T("whisperUnavailable") end
+            return sent, reason
+        end
+    end
     local callOk, sent, reason = pcall(C.SendTell, target)
     if not callOk then return false, G:T("whisperUnavailable") end
     return sent, reason

@@ -22,7 +22,6 @@ local numberSections = {
 local sections = {
     { key = "classFilter", options = { "sameClass", "sameClassRole" } },
     { key = "socialFilter", options = { "friendsOnly", "guildOnly" } },
-    { key = "notes", options = { "recommendedOnly", "hideBlocked" } },
 }
 
 local function Choices(keys, labels)
@@ -74,7 +73,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         slider:SetValue(math.max(0, math.min(maximum, slider:GetValue() - delta * 36)))
     end)
 
-    local labels, checks, fields = {}, {}, {}
+    local labels, checks, fields, syncedNumbers = {}, {}, {}, {}
     local function apply(changes)
         if not drawer.syncing then onChange(changes) end
     end
@@ -103,7 +102,12 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         field:SetPlaceholder(UI:T(key))
         field.box:SetMaxLetters(digits)
         field.box:HookScript("OnEditFocusLost", function(box)
-            if drawer:IsOpen() and not drawer.syncing then apply({ [key] = tonumber(box:GetText()) or false }) end
+            if not drawer.opened or drawer.syncing then return end
+            local value = tonumber(box:GetText()) or false
+            if value ~= syncedNumbers[key] then
+                syncedNumbers[key] = value
+                apply({ [key] = value })
+            end
         end)
         field.box:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
         fields[key] = field
@@ -152,15 +156,54 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
     local classChecks, checkedClasses = {}, nil
     local classNames = _G.LOCALIZED_CLASS_NAMES_MALE or {}
     for index, class in ipairs(classes) do
-        local check = C.Check(body, classNames[class] or class, function(value)
+        local classLabel = classNames[class] or class
+        local button = CreateFrame("Button", nil, body)
+        button:SetSize(42, 42)
+        button:RegisterForClicks("LeftButtonUp")
+        local r, g, b = 0.85, 0.25, 0.3
+        if UI.ClassColor then
+            local cr, cg, cb = UI:ClassColor(class)
+            if cr then r, g, b = cr, cg, cb end
+        end
+        local icon = C.GameIcon(button, 34)
+        icon:SetPoint("CENTER")
+        local ring = C.Icon(button, 1)
+        ring:SetTexture(UI.GetMemberBorderPath and UI:GetMemberBorderPath(ctx, false) or ((ctx.Theme.media or "") .. "icon-mask.tga"))
+        ring:SetDrawLayer("OVERLAY", 0)
+        ring:SetAllPoints(icon)
+        ring:SetVertexColor(r, g, b, 1)
+        if UI.SetClassIcon then UI:SetClassIcon(icon, class) end
+        button.classKey, button.classIcon, button.classRing = class, icon, ring
+        local function Paint()
+            local active = button.checked == true
+            if icon.SetDesaturated then icon:SetDesaturated(not active) end
+            if icon.SetAlpha then icon:SetAlpha(active and 1 or (button.hovered and 0.78 or 0.45)) end
+            if ring and ring.SetShown then ring:SetShown(active) end
+        end
+        function button:SetValue(value)
+            self.checked = value == true
+            Paint()
+        end
+        button:SetScript("OnClick", function()
             local selected = {}
             for chosen in pairs(checkedClasses or {}) do selected[chosen] = true end
-            selected[class] = value and true or nil
+            selected[class] = not button.checked and true or nil
             apply({ includedClasses = selected })
         end)
-        check:SetHeight(40)
-        classChecks[index] = check
+        button:SetScript("OnEnter", function()
+            button.hovered = true
+            Paint()
+            host:ShowHintTooltip(button, classLabel, "", { allowModal = true })
+        end)
+        button:SetScript("OnLeave", function()
+            button.hovered = nil
+            Paint()
+            host:HideTooltip(true)
+        end)
+        Paint()
+        classChecks[index] = button
     end
+    drawer.classButtons = classChecks
 
     local status = C.Text(frame, "", "font14", "muted")
     status:SetPoint("BOTTOMLEFT", 20, 32)
@@ -172,7 +215,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         for _, field in pairs(fields) do field.box:ClearFocus() end
         drawer.syncing = nil
         local changes = {
-            minLevel = false, maxLevel = false, rolesMode = "any", sort = "default", sortDescending = false, notes = false,
+            minLevel = false, maxLevel = false, rolesMode = "any",
             bloodlust = false, sameSpec = false, minMembers = false, maxMembers = false, includedClasses = {},
             sameClassRoleTarget = false,
         }
@@ -253,22 +296,15 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
             y = y + 44
         end
         Put(labels.includedClasses, 0, y)
-        local classColumns = span >= 420 and 3 or span >= 256 and 2 or 1
-        local classWidth = (span - (classColumns - 1) * 12) / classColumns
-        for index, check in ipairs(classChecks) do
+        local iconSize, iconGap = 42, 8
+        local classColumns = span >= 442 and 9 or span >= 242 and 5 or math.max(1, math.floor((span + iconGap) / (iconSize + iconGap)))
+        for index, button in ipairs(classChecks) do
             local column = (index - 1) % classColumns
             local line = math.floor((index - 1) / classColumns)
-            Put(check, column * (classWidth + 12), y + 26 + line * 42, classWidth)
+            Put(button, column * (iconSize + iconGap), y + 26 + line * (iconSize + iconGap))
         end
-        y = y + 34 + math.ceil(#classChecks / classColumns) * 42
-        if wide then
-            local leftY = Section(sections[2], 0, y, 1, half)
-            local rightY = Section(sections[3], half + 12, y, 1, half)
-            y = math.max(leftY, rightY)
-        else
-            y = Section(sections[2], 0, y, 1, span)
-            y = Section(sections[3], 0, y, 1, span)
-        end
+        y = y + 34 + math.ceil(#classChecks / classColumns) * (iconSize + iconGap)
+        y = Section(sections[2], 0, y, wide and 2 or 1, span)
 
         local contentHeight = y + 8
         body:SetHeight(contentHeight)
@@ -304,6 +340,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
             if active then enabled = enabled + 1 end
         end
         for key, field in pairs(fields) do
+            syncedNumbers[key] = filters[key] or false
             if not field.box:HasFocus() then field.box:SetText(filters[key] and tostring(filters[key]) or "") end
             if filters[key] then enabled = enabled + 1 end
         end
@@ -319,16 +356,16 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
     function drawer:IsOpen() return scrim:IsShown() end
 
     function drawer:Open(category, filters, count)
+        self.opened = true
         slider:SetValue(0)
         self:Sync(category, filters, count)
-        overlays:Show("find.filters")
+        if overlays:Show("find.filters") == false then self.opened = nil; return end
         if onToggle then onToggle(true) end
         ctx.Motion:Reveal(frame, "TOPRIGHT", parent, "TOPRIGHT", -20, -76, theme.findFilterMotionOffset or 8, 0,
             theme.findFilterMotionDuration or 0.18)
     end
 
     function drawer:Close()
-        for _, field in pairs(fields) do field.box:ClearFocus() end
         ctx:CloseMenu()
         overlays:Close("find.filters", "dismissed")
     end
@@ -336,9 +373,13 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
     overlays:Register("find.filters", scrim, {
         modal = true, escape = true, content = frame, reflow = function() drawer:Reflow() end,
         onClose = function()
+            for _, field in pairs(fields) do
+                if field.box:HasFocus() then field.box:ClearFocus() end
+            end
             ctx.Motion:FinishPlacement(frame)
             ctx:CloseMenu()
             if onToggle then onToggle(false) end
+            drawer.opened = nil
         end,
     })
 

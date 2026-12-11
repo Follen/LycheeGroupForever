@@ -10,30 +10,99 @@ local rank = { TANK = 1, HEALER = 2, DAMAGER = 3 }
 local capacity = { 1, 1, 3 }
 local anonymous = { TANK = { role = "TANK" }, HEALER = { role = "HEALER" }, DAMAGER = { role = "DAMAGER" } }
 local none = {}
-local markOrder = { "bnet", "friend", "guild", "positive", "neutral", "caution", "lychee" }
+local markOrder = { "bnet", "friend", "guild", "note", "lychee" }
 local markTextures
 
-local function GetMarkTextures(theme)
+local function GetMarkTextures()
     if not markTextures then
-        local uiMedia = theme and theme.media or "Interface\\AddOns\\LycheeGroupForever\\Libs\\LycheeUI\\Media\\"
         markTextures = {
             bnet = A.UIMedia("battlenet-friend.tga"),
             friend = A.Media("friend.tga"),
             guild = A.Media("guild.tga"),
-            positive = uiMedia .. "heart.tga",
-            neutral = uiMedia .. "book.tga",
-            caution = uiMedia .. "caution.tga",
             lychee = A.Media("lychee-logo.tga"),
         }
     end
     return markTextures
 end
 
+local function AcquireNotePill(frame, context, size)
+    local pill = frame.icons.note
+    local label = UI:T("noteTag")
+    if not pill then
+        pill = CreateFrame("Frame", nil, frame)
+        pill:EnableMouse(false)
+        pill:SetHeight(math.max(18, size))
+        context.C.Panel(pill, "surfaceHigh", 5)
+        pill.label = context.C.Text(pill, label, "font12", "muted")
+        pill.label:SetPoint("CENTER")
+        pill._noteText = nil
+        frame.icons.note = pill
+    end
+    if pill._noteText ~= label then
+        pill._noteText = label
+        context:SetText(pill.label, label)
+        local w = pill.label.GetStringWidth and math.ceil(pill.label:GetStringWidth()) or 24
+        pill._markWidth = math.max(30, w + 10)
+        pill:SetWidth(pill._markWidth)
+    end
+    return pill, pill._markWidth or 34
+end
+
+local function LayoutMarks(frame, bnet, friend, guild, hasNote, lychee)
+    if not (bnet or friend or guild or hasNote or lychee) then
+        if frame.markWidth > 0 or frame:IsShown() then Members:ClearMarks(frame) end
+        return 0
+    end
+    local context = UI:GetContext()
+    local C, theme = context.C, context.Theme
+    local textures = GetMarkTextures()
+    local size = frame.markSize or theme.memberMarkSize or 16
+    local gap = 4
+    local x, count = 0, 0
+    for index = 1, #markOrder do
+        local kind = markOrder[index]
+        local active = (kind == "bnet" and bnet)
+            or (kind == "friend" and friend)
+            or (kind == "guild" and guild)
+            or (kind == "note" and hasNote)
+            or (kind == "lychee" and lychee)
+        local item, itemW
+        if active then
+            if kind == "note" then
+                item, itemW = AcquireNotePill(frame, context, size)
+            else
+                item = frame.icons[kind]
+                if not item then
+                    item = C.Icon(frame, size)
+                    item:SetTexture(textures[kind])
+                    frame.icons[kind] = item
+                end
+                itemW = size
+            end
+            if item._lgfMarkX ~= x then
+                item._lgfMarkX = x
+                item:ClearAllPoints()
+                item:SetPoint("LEFT", frame, "LEFT", x, 0)
+            end
+            item:Show()
+            x = x + itemW + gap
+            count = count + 1
+        elseif frame.icons[kind] then
+            frame.icons[kind]:Hide()
+        end
+    end
+    local width = count > 0 and (x - gap) or 0
+    frame.markWidth = width
+    frame:SetSize(math.max(1, width), math.max(18, size))
+    frame:SetShown(count > 0)
+    return width
+end
+
 function Members:CreateMarks(parent)
     local context = UI:GetContext()
     local size = context.Theme.memberMarkSize or 16
     local frame = CreateFrame("Frame", nil, parent)
-    frame:SetSize(1, size)
+    frame:SetSize(1, math.max(18, size))
     frame:EnableMouse(false)
     frame.icons = {}
     frame.markSize = size
@@ -56,56 +125,12 @@ function Members:BindGroupMarks(frame, record)
     end
     local showRel = A:GetSetting("relations") ~= false
     local showNote = A:GetSetting("noteMarks") ~= false
-    local bnet = showRel and (record.numBNetFriends or 0) > 0
-    local friend = showRel and (record.isFriend == true or (record.numCharFriends or 0) > 0)
+    local bnet = showRel and (record.isBNetFriend == true or (record.numBNetFriends or 0) > 0)
+    local friend = showRel and ((record.numCharFriends or 0) > 0 or record.isCharFriend == true or (record.isFriend == true and not bnet))
     local guild = showRel and (record.isGuildMate == true or (record.numGuildMates or 0) > 0)
-    local caution = showNote and (record.blocked == true or record.noteType == "caution")
-    local positive = showNote and not caution and record.noteType == "positive"
-    local neutral = showNote and not caution and record.noteType == "neutral"
+    local hasNote = showNote and (record.noteType ~= nil or (type(record.noteReason) == "string" and record.noteReason ~= ""))
     local lychee = record.isLychee == true
-    if not (bnet or friend or guild or positive or neutral or caution or lychee) then
-        if frame.markWidth > 0 or frame:IsShown() then self:ClearMarks(frame) end
-        return 0
-    end
-    local context = UI:GetContext()
-    local C, theme = context.C, context.Theme
-    local textures = GetMarkTextures(theme)
-    local size = frame.markSize or theme.memberMarkSize or 16
-    local gap = 4
-    local count = 0
-    for index = 1, #markOrder do
-        local kind = markOrder[index]
-        local active = (kind == "bnet" and bnet)
-            or (kind == "friend" and friend)
-            or (kind == "guild" and guild)
-            or (kind == "positive" and positive)
-            or (kind == "neutral" and neutral)
-            or (kind == "caution" and caution)
-            or (kind == "lychee" and lychee)
-        local icon = frame.icons[kind]
-        if active then
-            if not icon then
-                icon = C.Icon(frame, size)
-                icon:SetTexture(textures[kind])
-                frame.icons[kind] = icon
-            end
-            local x = count * (size + gap)
-            if icon._lgfMarkX ~= x then
-                icon._lgfMarkX = x
-                icon:ClearAllPoints()
-                icon:SetPoint("LEFT", frame, "LEFT", x, 0)
-            end
-            icon:Show()
-            count = count + 1
-        elseif icon then
-            icon:Hide()
-        end
-    end
-    local width = count > 0 and (count * size + (count - 1) * gap) or 0
-    frame.markWidth = width
-    frame:SetSize(math.max(1, width), size)
-    frame:SetShown(count > 0)
-    return width
+    return LayoutMarks(frame, bnet, friend, guild, hasNote, lychee)
 end
 
 function Members:BindMemberMarks(frame, member)
@@ -116,53 +141,10 @@ function Members:BindMemberMarks(frame, member)
     local showRel = A:GetSetting("relations") ~= false
     local showNote = A:GetSetting("noteMarks") ~= false
     local bnet = showRel and member.isBNetFriend == true
-    local friend = showRel and (member.isCharFriend == true or member.isFriend == true)
+    local friend = showRel and (member.isCharFriend == true or (member.isFriend == true and not bnet))
     local guild = showRel and member.isGuildMate == true
-    local caution = showNote and (member.blocked == true or member.noteType == "caution")
-    local positive = showNote and not caution and member.noteType == "positive"
-    local neutral = showNote and not caution and member.noteType == "neutral"
-    if not (bnet or friend or guild or positive or neutral or caution) then
-        if frame.markWidth > 0 or frame:IsShown() then self:ClearMarks(frame) end
-        return 0
-    end
-    local context = UI:GetContext()
-    local C, theme = context.C, context.Theme
-    local textures = GetMarkTextures(theme)
-    local size = frame.markSize or theme.memberMarkSize or 16
-    local gap = 4
-    local count = 0
-    for index = 1, #markOrder do
-        local kind = markOrder[index]
-        local active = (kind == "bnet" and bnet)
-            or (kind == "friend" and friend)
-            or (kind == "guild" and guild)
-            or (kind == "positive" and positive)
-            or (kind == "neutral" and neutral)
-            or (kind == "caution" and caution)
-        local icon = frame.icons[kind]
-        if active then
-            if not icon then
-                icon = C.Icon(frame, size)
-                icon:SetTexture(textures[kind])
-                frame.icons[kind] = icon
-            end
-            local x = count * (size + gap)
-            if icon._lgfMarkX ~= x then
-                icon._lgfMarkX = x
-                icon:ClearAllPoints()
-                icon:SetPoint("LEFT", frame, "LEFT", x, 0)
-            end
-            icon:Show()
-            count = count + 1
-        elseif icon then
-            icon:Hide()
-        end
-    end
-    local width = count > 0 and (count * size + (count - 1) * gap) or 0
-    frame.markWidth = width
-    frame:SetSize(math.max(1, width), size)
-    frame:SetShown(count > 0)
-    return width
+    local hasNote = showNote and (member.noteType ~= nil or (type(member.noteReason) == "string" and member.noteReason ~= ""))
+    return LayoutMarks(frame, bnet, friend, guild, hasNote, false)
 end
 
 function Members:Identity(member)
@@ -192,15 +174,9 @@ local function UpdateDecoration(slot, member, occupied, leaderKey, theme, wantBo
         if border._lgfCircle ~= isCircle then
             border._lgfCircle = isCircle
             border:SetTexture(UI:GetMemberBorderPath(context, isCircle))
-            local inset = isCircle and 0 or (theme.memberSquareBorderWidth or 0.5)
-            border:SetDrawLayer(isCircle and "OVERLAY" or "ARTWORK", isCircle and 0 or -1)
+            border:SetDrawLayer("OVERLAY", 0)
             border:ClearAllPoints()
-            if inset == 0 then
-                border:SetAllPoints(slot.icon)
-            else
-                border:SetPoint("TOPLEFT", slot.icon, "TOPLEFT", -inset, inset)
-                border:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", inset, -inset)
-            end
+            border:SetAllPoints(slot.icon)
         end
         if showBorder and border._lgfClass ~= class then
             border._lgfClass = class
@@ -298,20 +274,32 @@ function Members:CreateRoster(parent, size, gap)
     raidToggle:Hide()
     frame.raidToggle, frame.totalText = raidToggle, totalText
 
+    local function ApplyScale()
+        local width = frame._availWidth
+        local wantScale = frame.isParty ~= false and ((A:GetSetting("memberIconScale") or 100) / 100) or 1
+        local scale = wantScale
+        if width and width > 0 and frame.baseWidth * scale > width then
+            scale = math.max(0.6, width / frame.baseWidth)
+        end
+        if math.abs((frame._scale or 1) - scale) > 0.005 then
+            frame._scale = scale
+            content:SetScale(scale)
+            local scaledCrown = math.min(crownSize, 15 / scale)
+            local scaledGap = crownGap / scale
+            for _, slot in ipairs(slots) do
+                slot.leader:SetSize(scaledCrown, scaledCrown)
+                slot.leader:ClearAllPoints()
+                slot.leader:SetPoint("BOTTOM", slot.icon, "TOP", 0, scaledGap)
+            end
+        end
+    end
+
     function frame:SetAvailableWidth(width)
         if width and width > 0 and self._availWidth ~= width then
             self._availWidth = width
             self:SetWidth(width)
         end
-        local prefScale = (A:GetSetting("memberIconScale") or 100) / 100
-        local scale = prefScale
-        if width and width > 0 and self.baseWidth * scale > width then
-            scale = math.max(0.6, width / self.baseWidth)
-        end
-        if math.abs((self._scale or 1) - scale) > 0.005 then
-            self._scale = scale
-            content:SetScale(scale)
-        end
+        ApplyScale()
     end
 
     function frame:Update(members, roleCounts, maximum, _, leaderKey, numMembers, toggleKey)
@@ -319,6 +307,7 @@ function Members:CreateRoster(parent, size, gap)
         maximum = clean(maximum) or 5
         local party = maximum <= 5 and #members <= 5
         self.isParty = party
+        ApplyScale()
         if toggleKey ~= self._toggleKey then
             self._toggleKey = toggleKey
             self.showTotal = false

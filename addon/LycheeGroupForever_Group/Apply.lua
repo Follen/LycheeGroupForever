@@ -6,8 +6,23 @@ local App = {}
 G.Apply = App
 
 local state = Proto.NewState()
-local outbound = {}
+local outbound, invitedRoles = {}, {}
 local flushTimer, pruneTimer, initialized, notFoundPattern
+
+local function SingleApplicantRole(roles)
+    if type(roles) ~= "table" then return nil end
+    local picked
+    if roles.tank then picked = "TANK" end
+    if roles.healer then
+        if picked then return nil end
+        picked = "HEALER"
+    end
+    if roles.dps then
+        if picked then return nil end
+        picked = "DAMAGER"
+    end
+    return picked
+end
 
 local function BuildNotFoundPattern()
     if notFoundPattern ~= nil then return notFoundPattern end
@@ -87,6 +102,9 @@ function App:SyncListing()
     local active = listing ~= nil and listing.active == true
     local canManage = active and G.Listing:CanManage() == true
     if Proto.SetListingState(state, active, canManage, listing and listing.partyGUID) then
+        if not active or not canManage then
+            for key in pairs(invitedRoles) do invitedRoles[key] = nil end
+        end
         G:Notify("applicants")
         if A.Floating and A.Floating.initialized then A.Floating:Update() end
     end
@@ -111,6 +129,18 @@ end
 
 function App:GetApplicantCount()
     return #state.applicantOrder
+end
+
+function App:HasApplicant(key)
+    return state.applicants[C.CleanValue(key)] ~= nil
+end
+
+function App:GetPendingApplicantCount()
+    local count = 0
+    for _, entry in pairs(state.applicants) do
+        if entry.status == "pending" then count = count + 1 end
+    end
+    return count
 end
 
 function App:ApplyToResult(id, guid, leader, roles, note)
@@ -181,6 +211,8 @@ function App:InviteApplicant(applicantKey)
     local target = I.BuildWhisperTarget(applicant.name)
     if not target or not C.InviteUnit(target) then return false, A:T("inviteFailed") end
     Proto.MarkApplicantInvited(state, applicant.key)
+    local singleRole = SingleApplicantRole(applicant.roles)
+    if singleRole then invitedRoles[applicant.key] = singleRole else invitedRoles[applicant.key] = nil end
     G:Notify("applicants")
     if A.Floating and A.Floating.initialized then A.Floating:Update() end
     return true
@@ -262,14 +294,23 @@ end
 
 function App:OnRosterChanged()
     if not state.listingActive then return end
-    if not G.Listing:CanManage() then
+    if state.canManage ~= G.Listing:CanManage() then
         self:SyncListing()
-        return
     end
+    if not state.canManage then return end
     local members = G.Roster:Get()
     local keys = {}
     for _, member in ipairs(members) do
-        if member.nameKey then keys[member.nameKey] = true end
+        if member.nameKey then
+            keys[member.nameKey] = true
+            local desired = invitedRoles[member.nameKey]
+            if desired and not member.isSelf then
+                invitedRoles[member.nameKey] = nil
+                if member.unit and (not member.role or member.role == "NONE") and C.SetUnitRole then
+                    C.SetUnitRole(member.unit, desired)
+                end
+            end
+        end
     end
     if Proto.PruneJoinedRoster(state, keys) then
         G:Notify("applicants")
@@ -335,5 +376,6 @@ function App:ResetForTests()
     CancelFlush()
     CancelPrune()
     outbound = {}
+    invitedRoles = {}
     state = Proto.NewState()
 end

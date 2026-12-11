@@ -1,0 +1,169 @@
+---- MODULE CreateRoleSyncFsm ----
+EXTENDS FiniteSets
+
+CONSTANTS Mutation
+VARIABLES avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, uiShownRoles, lastPublishedSolo, inCombat, combatRoleWriteViolation
+
+Roles == {"T", "H", "D"}
+AvailSets == {{"D"}, {"T", "D"}, {"T", "H", "D"}}
+
+FallbackRole(av) ==
+    IF "D" \in av THEN {"D"}
+    ELSE IF "H" \in av THEN {"H"}
+    ELSE {"T"}
+
+PickSingle(s, av) ==
+    LET f == s \cap av
+    IN IF "T" \in f THEN {"T"}
+       ELSE IF "H" \in f THEN {"H"}
+       ELSE IF "D" \in f THEN {"D"}
+       ELSE FallbackRole(av)
+
+ResolvedSolo(av, nat, sav) ==
+    LET natFiltered == nat \cap av
+        savFiltered == sav \cap av
+    IN IF natFiltered # {} THEN PickSingle(natFiltered, av)
+       ELSE IF savFiltered # {} THEN PickSingle(savFiltered, av)
+       ELSE FallbackRole(av)
+
+Init ==
+    /\ avail \in AvailSets
+    /\ grouped = FALSE
+    /\ nativeSolo \in {s \in SUBSET avail : TRUE}
+    /\ savedSolo = FallbackRole(avail)
+    /\ groupRole = "NONE"
+    /\ rosterRole = "NONE"
+    /\ uiShownRoles = ResolvedSolo(avail, nativeSolo, savedSolo)
+    /\ lastPublishedSolo = "NONE"
+    /\ inCombat = FALSE
+    /\ combatRoleWriteViolation = FALSE
+
+ToggleRole ==
+    \E r \in Roles :
+        IF ~grouped THEN
+            /\ IF r \notin avail THEN
+                   /\ Mutation = "allow-unavailable-class-role"
+                   /\ uiShownRoles' = uiShownRoles \cup {r}
+                   /\ UNCHANGED <<avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+               ELSE
+                   LET current == ResolvedSolo(avail, nativeSolo, savedSolo)
+                   IN IF r \in current THEN
+                          IF Mutation = "allow-empty-solo-role" THEN
+                              /\ nativeSolo' = {}
+                              /\ savedSolo' = {}
+                              /\ uiShownRoles' = {}
+                              /\ UNCHANGED <<avail, grouped, groupRole, rosterRole, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+                          ELSE
+                              UNCHANGED <<avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, uiShownRoles, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+                      ELSE IF Mutation = "allow-multi-solo-role" THEN
+                          /\ nativeSolo' = current \cup {r}
+                          /\ savedSolo' = current \cup {r}
+                          /\ uiShownRoles' = current \cup {r}
+                          /\ UNCHANGED <<avail, grouped, groupRole, rosterRole, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+                      ELSE
+                          /\ nativeSolo' = {r}
+                          /\ savedSolo' = {r}
+                          /\ uiShownRoles' = {r}
+                          /\ UNCHANGED <<avail, grouped, groupRole, rosterRole, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+        ELSE
+            /\ r \in avail
+            /\ IF inCombat THEN
+                   IF Mutation = "allow-combat-set-role" THEN
+                       /\ groupRole' = r
+                       /\ rosterRole' = r
+                       /\ uiShownRoles' = {r}
+                       /\ combatRoleWriteViolation' = TRUE
+                       /\ UNCHANGED <<avail, grouped, nativeSolo, savedSolo, lastPublishedSolo, inCombat>>
+                   ELSE
+                       UNCHANGED <<avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, uiShownRoles, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+               ELSE
+                   /\ groupRole' = r
+                   /\ rosterRole' = IF Mutation = "omit-player-roles-assigned-event" THEN rosterRole ELSE r
+                   /\ uiShownRoles' = IF Mutation = "omit-player-roles-assigned-event"
+                                      THEN (IF rosterRole = "NONE" THEN {} ELSE {rosterRole})
+                                      ELSE {r}
+                   /\ UNCHANGED <<avail, grouped, nativeSolo, savedSolo, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+
+ExternalNativeSoloChange ==
+    \E nextNat \in SUBSET avail :
+        /\ ~grouped
+        /\ nativeSolo' = nextNat
+        /\ uiShownRoles' = IF Mutation = "ignore-native-solo-update"
+                           THEN uiShownRoles
+                           ELSE ResolvedSolo(avail, nextNat, savedSolo)
+        /\ UNCHANGED <<avail, grouped, savedSolo, groupRole, rosterRole, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+
+ExternalGroupRoleChange ==
+    \E nextRole \in (avail \cup {"NONE"}) :
+        /\ grouped
+        /\ groupRole' = nextRole
+        /\ rosterRole' = IF Mutation = "omit-player-roles-assigned-event" THEN rosterRole ELSE nextRole
+        /\ uiShownRoles' = IF Mutation = "omit-player-roles-assigned-event"
+                           THEN uiShownRoles
+                           ELSE (IF nextRole = "NONE" THEN {} ELSE {nextRole})
+        /\ UNCHANGED <<avail, grouped, nativeSolo, savedSolo, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+
+JoinGroup ==
+    \E initialRole \in (avail \cup {"NONE"}) :
+        /\ ~grouped
+        /\ grouped' = TRUE
+        /\ groupRole' = initialRole
+        /\ rosterRole' = initialRole
+        /\ uiShownRoles' = IF initialRole = "NONE" THEN {} ELSE {initialRole}
+        /\ UNCHANGED <<avail, nativeSolo, savedSolo, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+
+LeaveGroup ==
+    /\ grouped
+    /\ grouped' = FALSE
+    /\ groupRole' = "NONE"
+    /\ rosterRole' = "NONE"
+    /\ uiShownRoles' = ResolvedSolo(avail, nativeSolo, savedSolo)
+    /\ UNCHANGED <<avail, nativeSolo, savedSolo, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+
+PublishListing ==
+    IF ~grouped THEN
+        IF Mutation = "omit-payload-roles" /\ nativeSolo = {} THEN
+            /\ lastPublishedSolo' = "EMPTY_LEAK"
+            /\ UNCHANGED <<avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, uiShownRoles, inCombat, combatRoleWriteViolation>>
+        ELSE
+            LET chosen == ResolvedSolo(avail, nativeSolo, savedSolo)
+            IN /\ nativeSolo' = chosen
+               /\ uiShownRoles' = chosen
+               /\ lastPublishedSolo' = "SYNCED"
+               /\ UNCHANGED <<avail, grouped, savedSolo, groupRole, rosterRole, inCombat, combatRoleWriteViolation>>
+    ELSE
+        IF Mutation = "publish-solo-roles-when-grouped" THEN
+            /\ lastPublishedSolo' = "GROUPED_MUTATION"
+            /\ UNCHANGED <<avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, uiShownRoles, inCombat, combatRoleWriteViolation>>
+        ELSE
+            /\ lastPublishedSolo' = "SYNCED"
+            /\ UNCHANGED <<avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, uiShownRoles, inCombat, combatRoleWriteViolation>>
+
+ToggleCombat ==
+    /\ inCombat' = ~inCombat
+    /\ UNCHANGED <<avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, uiShownRoles, lastPublishedSolo, combatRoleWriteViolation>>
+
+Next ==
+    \/ ToggleRole
+    \/ ExternalNativeSoloChange
+    \/ ExternalGroupRoleChange
+    \/ JoinGroup
+    \/ LeaveGroup
+    \/ PublishListing
+    \/ ToggleCombat
+
+SoloExactlyOne == ~grouped => Cardinality(uiShownRoles) = 1
+
+RolesWithinClass == uiShownRoles \subseteq avail
+
+GroupFollowsAssignedRole ==
+    grouped => (rosterRole = groupRole /\ uiShownRoles = (IF groupRole = "NONE" THEN {} ELSE {groupRole}))
+
+SoloMatchesNativeWhenPresent ==
+    (~grouped /\ (nativeSolo \cap avail # {})) => uiShownRoles = PickSingle(nativeSolo, avail)
+
+PublishContractExact == lastPublishedSolo \in {"NONE", "SYNCED"}
+
+NoCombatGroupRoleWrite == ~combatRoleWriteViolation
+
+====

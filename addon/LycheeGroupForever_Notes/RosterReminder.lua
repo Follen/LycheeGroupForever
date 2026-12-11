@@ -8,13 +8,11 @@ private.RosterReminder = Reminder
 
 local frame, subscription
 local partyNotified, inviteNotified = {}, {}
-local ratings = { positive = "recommended", caution = "blocked" }
 
 local function Show(record, label)
-    local mode = A:GetSetting("reminders")
-    if mode ~= "all" and ratings[mode] ~= record.rating then return false end
+    if A:GetSetting("reminders") == "off" then return false end
     local note = record.note:gsub("[%c]+", " "):gsub("|", "||")
-    A:Print(Text(label, record.displayName, Text(record.rating), note ~= "" and note or Text("noNote")))
+    A:Print(Text(label, record.displayName, note ~= "" and note or Text("noNote")))
     return true
 end
 

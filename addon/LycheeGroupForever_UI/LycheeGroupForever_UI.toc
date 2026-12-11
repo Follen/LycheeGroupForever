@@ -2,7 +2,7 @@
 ## AllowLoadGameType: camelot
 ## Title: Lychee LFG - Interface
 ## Title-zhCN: 荔枝组队 - 界面
-## Version: 1.0.3
+## Version: 1.0.10
 ## Dependencies: LycheeGroupForever
 ## LoadOnDemand: 1
 ## IconTexture: Interface\AddOns\LycheeGroupForever\Media\addon-logo.tga
@@ -22,6 +22,7 @@ Find\ActivityPicker.lua
 Find\FilterDrawer.lua
 Find\Page.lua
 Create\PresetsDrawer.lua
+Create\Whispers.lua
 Create\Page.lua
 Notes\Page.lua
 Settings\Page.lua

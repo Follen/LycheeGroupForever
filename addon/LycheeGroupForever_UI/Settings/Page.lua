@@ -99,8 +99,12 @@ local function IntegrationStatus()
     return S("Ready for a compatible bar", "等待兼容的工具栏")
 end
 
-local function Register(id, order, title, rows)
-    Registry:RegisterSettingsSection(id, { order = order, title = title, rows = rows })
+local function Register(id, order, title, rows, extra)
+    local section = { order = order, title = title, rows = rows }
+    if extra then
+        for key, value in pairs(extra) do section[key] = value end
+    end
+    Registry:RegisterSettingsSection(id, section)
 end
 
 local function Toggle(key, en, zh, help, helpZH)
@@ -176,6 +180,8 @@ local function EnsureBuiltInSections()
         Toggle("autoAcceptInvite", "Auto-accept invite", "自动进组", "Automatically accept invites from leaders you applied to.", "收到已申请队长的组队邀请时自动接受进组。"),
     })
 
+    Register("blockedLeaders", 35, Local("Blocked Leaders", "屏蔽列表"), {}, { kind = "blockedLeaders" })
+
     Register("floating", 40, Local("Floating Window", "悬浮窗"), {
         Toggle("floating", "Floating window", "悬浮窗", "Show a quick entry point to Lychee LFG.", "显示荔枝组队的快捷入口。"),
         Toggle("minimap", "Minimap button", "小地图按钮", "Show the Lychee button on the minimap.", "是否显示小地图按钮。"),
@@ -184,17 +190,15 @@ local function EnsureBuiltInSections()
         { kind = "status", label = Local("Integration status", "接入状态"), get = IntegrationStatus },
     })
 
-    Register("notes", 50, Local("Player Notes", "玩家记录"), {
-        Toggle("notesEnabled", "Player notes", "玩家记录", "Display player notes and ratings while grouping.", "组队时显示玩家记录和评价。"),
-        Toggle("notesRemindOnInvite", "Invite reminder", "邀请提醒", "Show saved notes when a player invites you.", "收到邀请时显示对方的记录。"),
-        Toggle("notesRemindOnParty", "Party join reminder", "入队提醒", "Show saved notes when a player joins your group.", "玩家加入队伍时显示对方的记录。"),
+    Register("notes", 50, Local("Lychee Notes", "荔枝笔记"), {
+        Toggle("notesEnabled", "Lychee notes", "荔枝笔记", "Display Lychee note marks while grouping.", "组队时显示荔枝笔记标记。"),
+        Toggle("notesRemindOnInvite", "Invite reminder", "邀请提醒", "Show a Lychee note chat reminder when a noted player invites you.", "收到有荔枝笔记的玩家邀请时，在聊天框提醒。"),
+        Toggle("notesRemindOnParty", "Party join reminder", "入队提醒", "Show a Lychee note chat reminder when a noted player joins your group.", "有荔枝笔记的玩家加入队伍时，在聊天框提醒。"),
     })
 
     Register("transfer", 60, Local("Import and Export", "导入与导出"), {
         Action("themeImport", "Import theme", "导入主题", "Paste a theme export to install it.", "粘贴主题导出文本。", function() OpenThemeTransfer("import") end),
         Action("themeExport", "Export theme", "导出主题", "Copy the selected theme.", "复制所选主题。", function() OpenThemeTransfer("export") end),
-        Action("notesImport", "Import notes", "导入记录", "Merge player notes from an export.", "从导出文本合并玩家记录。", function() UI:OpenNotesTransfer("import") end),
-        Action("notesExport", "Export notes", "导出记录", "Copy your player notes.", "复制你的玩家记录。", function() UI:OpenNotesTransfer("export") end),
     })
 
     Register("about", 70, Local("About", "关于"), {
@@ -418,8 +422,8 @@ function Page:BuildAboutHeader(row)
     brand:SetSize(48, 48)
     brand:SetPoint("TOPLEFT", 16, -16)
     brand:RegisterForClicks("LeftButtonUp")
-    local logo = C.Icon(brand, 48)
-    logo:SetTexture(A.Media("lychee-logo.tga"))
+    local logo = C.Icon(brand, 42)
+    logo:SetTexture(A.Media("brand-logo.tga"), nil, nil, "TRILINEAR")
     logo:SetPoint("CENTER")
     brand:SetScript("OnClick", function()
         self.aboutClicks = (self.aboutClicks or 0) + 1
@@ -647,7 +651,237 @@ function Page:PlaceRows(panel)
     if panel.canvas:GetHeight() ~= y then panel.canvas:SetHeight(math.max(1, y)) end
 end
 
+function Page:BuildBlockedLeadersPanel(section)
+    local ctx = self.ctx
+    local C, T = ctx.C, ctx.Theme
+    local frame = CreateFrame("Frame", nil, self.viewport)
+    frame:SetPoint("TOPLEFT", 20, -20)
+    frame:SetPoint("BOTTOMRIGHT", -20, 20)
+
+    local panel = { frame = frame, isCustom = true, rows = {}, entries = {}, clearPending = false }
+    local title = C.Text(frame, UI:T("blockedLeaders"), "font20", "text")
+    title:SetPoint("TOPLEFT", 0, 0)
+
+    local countPill = CreateFrame("Frame", nil, frame)
+    countPill:SetHeight(24)
+    countPill:SetPoint("LEFT", title, "RIGHT", 10, 0)
+    C.Panel(countPill, "surfaceContainer", 10)
+    local countLabel = C.Text(countPill, "", "font12", "muted")
+    countLabel:SetPoint("CENTER")
+
+    local clearBtn = C.Button(frame, S("Clear all", "清空全部"), 92, function()
+        if not A.BlockedLeaders or A.BlockedLeaders:Count() == 0 then return end
+        if not panel.clearPending then
+            panel.clearPending = true
+            ctx:SetText(panel.clearBtn.label, S("Confirm clear", "确认清空"))
+            return
+        end
+        panel.clearPending = false
+        A.BlockedLeaders:Clear()
+        panel:Sync()
+    end, { variant = "tonal", height = 34, radius = 10 })
+    clearBtn:SetPoint("TOPRIGHT", 0, -2)
+    panel.clearBtn = clearBtn
+
+    local subtitle = C.Text(frame, S("Blocked leaders and their groups are hidden from Find results. You can also right-click any group in Find to block its leader.",
+        "被屏蔽的队长及其发布的队伍会自动在寻队列表中隐藏；在寻队列表右键任意队伍也可快速屏蔽。"), "font13", "muted")
+    subtitle:SetWordWrap(true)
+    subtitle:SetPoint("TOPLEFT", 0, -32)
+    subtitle:SetPoint("TOPRIGHT", -108, -32)
+
+    local addBtn = C.Button(frame, S("Block", "添加屏蔽"), 96, function()
+        panel:AddFromInput()
+    end, { variant = "primary", height = 38, radius = 10 })
+    addBtn:SetPoint("TOPRIGHT", 0, -76)
+    panel.addBtn = addBtn
+
+    local addInput = C.Edit(frame, 260, 38)
+    addInput:SetPoint("TOPLEFT", 0, -76)
+    addInput:SetPlaceholder(S("Enter leader's first name and surname", "输入队长名字和姓氏（空格分隔）"))
+    addInput.box:SetScript("OnEnterPressed", function() panel:AddFromInput() end)
+    panel.addInput = addInput
+
+    local card = CreateFrame("Frame", nil, frame)
+    card:SetPoint("TOPLEFT", 0, -124)
+    card:SetPoint("BOTTOMRIGHT", 0, 0)
+    C.Panel(card, "surfaceContainer", 16)
+    panel.card = card
+
+    local search = C.Edit(card, 260, 34, false, true)
+    search:SetPoint("TOPLEFT", 12, -12)
+    search:SetPoint("TOPRIGHT", -12, -12)
+    local searchGlyph = C.Glyph(search, "search", 15)
+    searchGlyph:SetPoint("LEFT", search, "LEFT", 12, 0)
+    search.box:ClearAllPoints()
+    search.box:SetPoint("TOPLEFT", search, "TOPLEFT", 34, -3)
+    search.box:SetPoint("BOTTOMLEFT", search, "BOTTOMLEFT", 34, 3)
+    search.box:SetPoint("RIGHT", search, "RIGHT", -10, 0)
+    search:SetPlaceholder(S("Filter blocked leaders…", "搜索已屏蔽的队长…"))
+    search.box:HookScript("OnTextChanged", function(_, user)
+        if user then panel:Sync() end
+    end)
+    panel.search = search
+
+    local function FormatDate(ts)
+        if type(ts) ~= "number" or ts <= 0 then return nil end
+        return date("%y/%m/%d", ts)
+    end
+
+    local list = C.List(card, 400, 200, 56, function() end, nil, {
+        initializeRow = function(row)
+            row.title:Hide()
+            row.meta:Hide()
+            row.avatar = C.GameIcon(row, 30)
+            row.avatar:SetPoint("LEFT", 12, 0)
+            row.unblockBtn = C.Button(row, UI:T("unblock"), 88, function()
+                if not row.key or not A.BlockedLeaders then return end
+                A.BlockedLeaders:Remove(row.key)
+            end, { variant = "tonal", height = 30, radius = 8 })
+            row.unblockBtn:SetPoint("RIGHT", -10, 0)
+            row.nameText = C.Text(row, "", "font15", "text")
+            row.nameText:SetWordWrap(false)
+            row.nameText:SetPoint("TOPLEFT", 52, -10)
+            row.nameText:SetPoint("TOPRIGHT", row.unblockBtn, "LEFT", -12, -10)
+            row.metaText = C.Text(row, "", "font12", "dim")
+            row.metaText:SetWordWrap(false)
+            row.metaText:SetPoint("BOTTOMLEFT", 52, 10)
+            row.metaText:SetPoint("BOTTOMRIGHT", row.unblockBtn, "LEFT", -12, 10)
+        end,
+    })
+    list:SetPoint("TOPLEFT", 12, -54)
+    list:SetGutter(12)
+    list:SetStyle({ radius = 10, selectionFill = false, selectionMark = false, alternateRows = true })
+    panel.list = list
+
+    local emptyWrap = CreateFrame("Frame", nil, card)
+    emptyWrap:SetPoint("CENTER", card, "CENTER", 0, 0)
+    emptyWrap:SetSize(320, 96)
+    local emptyIcon = C.Icon(emptyWrap, 28)
+    emptyIcon:SetTexture(A.Media("friend.tga"))
+    emptyIcon:SetVertexColor(unpack(T.dim))
+    emptyIcon:SetAlpha(0.55)
+    emptyIcon:SetPoint("TOP", 0, 0)
+    local emptyTitle = C.Text(emptyWrap, "", "font16", "muted")
+    emptyTitle:SetPoint("TOP", emptyIcon, "BOTTOM", 0, -10)
+    local emptyHint = C.Text(emptyWrap, "", "font13", "dim", 300)
+    emptyHint:SetJustifyH("CENTER")
+    emptyHint:SetWordWrap(true)
+    emptyHint:SetPoint("TOP", emptyTitle, "BOTTOM", 0, -6)
+    panel.emptyWrap = emptyWrap
+
+    local function RenderBlockedRow(row, key)
+        local entry = panel.entries[key]
+        if not entry then return end
+        local classFile = entry.classFile
+        local validClass = classFile and A.Platform.WorldData.ClassIDs[classFile] ~= nil
+        if validClass then
+            UI:SetMemberIcon(row.avatar, { classFile = classFile })
+            row.avatar:SetVertexColor(1, 1, 1, 1)
+            local r, g, b = UI:ClassColor(classFile)
+            row.nameText:SetTextColor(r, g, b, 1)
+        else
+            row.avatar:SetTexture(A.Media("friend.tga"))
+            row.avatar:SetTexCoord(0, 1, 0, 1)
+            row.avatar:SetVertexColor(unpack(T.dim))
+            ctx:Color(row.nameText, T.text)
+        end
+        ctx:SetText(row.nameText, entry.name or key)
+        local parts = {}
+        if validClass then
+            local names = _G.LOCALIZED_CLASS_NAMES_MALE or {}
+            parts[#parts + 1] = names[classFile] or classFile
+        end
+        local dt = FormatDate(entry.blockedAt)
+        if dt then parts[#parts + 1] = S("Blocked ", "屏蔽于 ") .. dt end
+        ctx:SetText(row.metaText, #parts > 0 and table.concat(parts, " · ") or S("Blocked leader", "已屏蔽队长"))
+        ctx:SetText(row.unblockBtn.label, UI:T("unblock"))
+        local btnW = math.max(76, math.ceil(C.MeasureTextWidth(row.unblockBtn.label)) + 24)
+        row.unblockBtn:SetWidth(btnW)
+    end
+
+    function panel:AddFromInput()
+        if not A.BlockedLeaders then return end
+        local raw = addInput.box:GetText() or ""
+        local entry, result = A.BlockedLeaders:Add(raw)
+        if not entry then
+            UI:ShowNotice(result or S("Enter the player's first name and surname.", "请输入玩家的名字和姓氏。"))
+            addInput.box:SetFocus()
+            return
+        end
+        addInput.box:SetText("")
+        addInput.box:ClearFocus()
+    end
+
+    local settingsPage = self
+    function panel:Layout()
+        local rawW, rawH = frame:GetWidth() or 0, frame:GetHeight() or 0
+        local railW = settingsPage.rail and settingsPage.rail:GetWidth() or 190
+        local cardW = rawW > 10 and rawW or math.max(200, (settingsPage.width or 820) - railW - 80)
+        local fullH = rawH > 10 and rawH or math.max(240, (settingsPage.height or 500) - 64)
+        local cardH = math.max(120, fullH - 124)
+        addInput:SetWidth(math.max(160, cardW - 104))
+        local listTop = search:IsShown() and 54 or 12
+        list:ClearAllPoints()
+        list:SetPoint("TOPLEFT", 12, -listTop)
+        list:SetWidth(math.max(160, cardW - 24))
+        list:SetViewport(math.max(56, cardH - listTop - 12))
+    end
+
+    function panel:ResetTransient()
+        self.clearPending = false
+        ctx:SetText(clearBtn.label, S("Clear all", "清空全部"))
+        addInput.box:ClearFocus()
+        search.box:ClearFocus()
+    end
+
+    function panel:Sync()
+        local total = A.BlockedLeaders and A.BlockedLeaders:Count() or 0
+        ctx:SetText(title, UI:T("blockedLeaders"))
+        ctx:SetText(subtitle, S("Blocked leaders and their groups are hidden from Find results. You can also right-click any group in Find to block its leader.",
+            "被屏蔽的队长及其发布的队伍会自动在寻队列表中隐藏；在寻队列表右键任意队伍也可快速屏蔽。"))
+        ctx:SetText(addBtn.label, S("Block", "添加屏蔽"))
+        addInput:SetPlaceholder(S("Enter leader's first name and surname", "输入队长名字和姓氏（空格分隔）"))
+        search:SetPlaceholder(S("Filter blocked leaders…", "搜索已屏蔽的队长…"))
+        local countText = S("%d blocked", "%d 位队长"):format(total)
+        ctx:SetText(countLabel, countText)
+        local pillW = math.max(54, math.ceil(C.MeasureTextWidth(countLabel)) + 16)
+        countPill:SetWidth(pillW)
+        if total == 0 then self.clearPending = false end
+        ctx:SetText(clearBtn.label, self.clearPending and S("Confirm clear", "确认清空") or S("Clear all", "清空全部"))
+        clearBtn:SetEnabled(total > 0)
+        search:SetShown(total > 0)
+        if total == 0 and search.box:GetText() ~= "" then search.box:SetText("") end
+        local query = total > 0 and search.box:GetText() or ""
+        local items = A.BlockedLeaders and A.BlockedLeaders:List(query) or {}
+        local keys, byKey = {}, {}
+        for index, entry in ipairs(items) do
+            keys[index], byKey[entry.key] = entry.key, entry
+        end
+        self.entries = byKey
+        self:Layout()
+        list:SetItems(keys, RenderBlockedRow)
+        local isEmpty = #keys == 0
+        emptyWrap:SetShown(isEmpty)
+        if isEmpty then
+            if total == 0 then
+                ctx:SetText(emptyTitle, S("No blocked leaders", "暂无已屏蔽的队长"))
+                ctx:SetText(emptyHint, S("Right-click any listing in Find and choose Block leader to hide their groups.",
+                    "在寻队列表中右键点击任意队伍，选择「屏蔽队长」即可快速屏蔽。"))
+            else
+                ctx:SetText(emptyTitle, S("No matching leaders", "没有匹配的队长"))
+                ctx:SetText(emptyHint, S("Try a different name or clear the search box.", "试试其他关键词，或清空搜索框。"))
+            end
+        end
+    end
+
+    self.panels[section.id] = panel
+    return panel
+end
+
 function Page:BuildPanel(section)
+    if section.kind == "blockedLeaders" then
+        return self:BuildBlockedLeadersPanel(section)
+    end
     local frame = CreateFrame("Frame", nil, self.viewport)
     frame:SetPoint("TOPLEFT", 16, -16)
     frame:SetPoint("BOTTOMRIGHT", -16, 16)
@@ -693,6 +927,7 @@ function Page:Select(id)
         if self.panel then
             self.ctx.Motion:Stop(self.panel.frame)
             self.panel.frame:SetAlpha(1)
+            if self.panel.ResetTransient then self.panel:ResetTransient() end
             self.panel.frame:Hide()
         end
         self.selected = id
@@ -744,6 +979,10 @@ end
 function Page:Sync()
     local panel = self.panel
     if not panel then return end
+    if panel.isCustom then
+        panel:Sync()
+        return
+    end
     for _, row in ipairs(panel.rows) do self:SyncRow(row) end
     if self.contentWidth then
         if panel.canvas:GetWidth() ~= self.contentWidth then panel.canvas:SetWidth(self.contentWidth) end
@@ -760,6 +999,9 @@ function Page:Enter(params)
         self.events:RegisterEvent("PLAYER_REGEN_ENABLED")
         self.events:RegisterEvent("ADDON_LOADED")
         Events:On("theme.changed", function() self:Sync() end, self)
+        Events:On(Events.BLOCKED_LEADERS_CHANGED, function()
+            if self.selected == "blockedLeaders" then self:Sync() end
+        end, self)
         Events:On(Events.CONTRIBUTION_REGISTERED, function(kind)
             if kind == "settingsSection" then self:RefreshSections() end
         end, self)
@@ -780,6 +1022,7 @@ function Page:Leave()
     if self.panel then
         self.ctx.Motion:Stop(self.panel.frame)
         self.panel.frame:SetAlpha(1)
+        if self.panel.ResetTransient then self.panel:ResetTransient() end
     end
     self.ctx:CloseMenu()
     UI:HideTooltip()
@@ -798,7 +1041,10 @@ function Page:Reflow(width, height)
     local scale = A.Fonts:GetScale()
     local font = self.ctx.fontPath
     if self.width == width and self.scale == scale and self.font == font then
-        self.height = height
+        if self.height ~= height then
+            self.height = height
+            if self.panel and self.panel.isCustom then self.panel:Layout() end
+        end
         return
     end
     self.width, self.height, self.scale, self.font = width, height, scale, font
@@ -814,7 +1060,7 @@ function Page:Reflow(width, height)
     end
     self.contentWidth = math.max(1, width - railWidth - 86)
     for _, panel in pairs(self.panels) do
-        if panel.canvas:GetWidth() ~= self.contentWidth then panel.canvas:SetWidth(self.contentWidth) end
+        if panel.canvas and panel.canvas:GetWidth() ~= self.contentWidth then panel.canvas:SetWidth(self.contentWidth) end
     end
     self:Sync()
 end

@@ -56,6 +56,24 @@ function C.RegisterAddonPrefix(prefix)
     return ok and (result == true or result == 0 or result == 1)
 end
 
+function C.SendWhisper(target, message)
+    if C.InChatLockdown() then return false, A:T("chatLocked") end
+    target, message = C.CleanValue(target), C.CleanValue(message)
+    local send = C_ChatInfo and C_ChatInfo.SendChatMessage
+    if type(target) == "string" and target ~= "" and type(message) == "string" and message ~= ""
+        and type(send) == "function" and pcall(send, message, "WHISPER", nil, target) then return true end
+    return false, A:T("whisperUnavailable")
+end
+
+function C.GetPlayerClassByGUID(guid)
+    guid = C.CleanValue(guid)
+    local lookup = _G.GetPlayerInfoByGUID
+    if type(guid) ~= "string" or guid == "" or type(lookup) ~= "function" then return end
+    local ok, _, class = pcall(lookup, guid)
+    class = C.CleanValue(class)
+    if ok and type(class) == "string" and class ~= "" then return class end
+end
+
 function C.SendAddonWhisper(prefix, message, target)
     prefix, message, target = C.CleanValue(prefix), C.CleanValue(message), C.CleanValue(target)
     if type(prefix) ~= "string" or prefix == "" or type(message) ~= "string" or message == ""
@@ -67,6 +85,44 @@ function C.SendAddonWhisper(prefix, message, target)
     if not ok then return false, 9 end
     result = C.CleanValue(result)
     return result == 0 or result == true, result
+end
+
+function C.CanInviteToGroup()
+    local grouped = (type(IsInRaid) == "function" and C.CleanValue(IsInRaid()) == true)
+        or (type(IsInGroup) == "function" and C.CleanValue(IsInGroup()) == true)
+    if not grouped then return true end
+    return (type(UnitIsGroupLeader) == "function" and C.CleanValue(UnitIsGroupLeader("player")) == true)
+        or (type(UnitIsGroupAssistant) == "function" and C.CleanValue(UnitIsGroupAssistant("player")) == true)
+end
+
+function C.CanManageRoles()
+    local grouped = (type(IsInRaid) == "function" and C.CleanValue(IsInRaid()) == true)
+        or (type(IsInGroup) == "function" and C.CleanValue(IsInGroup()) == true)
+    if not grouped then return false end
+    return (type(UnitIsGroupLeader) == "function" and C.CleanValue(UnitIsGroupLeader("player")) == true)
+        or (type(UnitIsGroupAssistant) == "function" and C.CleanValue(UnitIsGroupAssistant("player")) == true)
+end
+
+function C.SetUnitRole(unit, role)
+    unit, role = C.CleanValue(unit), C.CleanValue(role)
+    if type(unit) ~= "string" or unit == "" then return false end
+    if role ~= "TANK" and role ~= "HEALER" and role ~= "DAMAGER" then return false end
+    if type(UnitSetRole) ~= "function" then return false end
+    if type(InCombatLockdown) == "function" and C.CleanValue(InCombatLockdown()) == true then return false end
+    local ok, result = pcall(UnitSetRole, unit, role)
+    return ok and C.CleanValue(result) ~= false
+end
+
+function C.SetPlayerRole(role)
+    return C.SetUnitRole("player", role)
+end
+
+function C.InitiateRolePoll()
+    if not C.CanManageRoles() then return false end
+    if type(InCombatLockdown) == "function" and C.CleanValue(InCombatLockdown()) == true then return false end
+    if type(InitiateRolePoll) ~= "function" then return false end
+    local ok = pcall(InitiateRolePoll)
+    return ok
 end
 
 function C.InviteUnit(target)

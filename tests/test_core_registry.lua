@@ -21,7 +21,7 @@ return function(eq, fixture)
     env.geterrorhandler = function() return function(err) reported = err end end
     local addon = load("Locale", "Core/Events", "Core/Registry", "Core/Loader", "Platform/Compat",
         "Platform/Identity", "Platform/WorldData", "Platform/Roster", "Configuration", "FindPreferences",
-        "Core", "ActivityLabels", "Presentation")
+        "BlockedLeaders", "Core", "ActivityLabels", "Presentation")
     local R, E, L = addon.Registry, addon.Events, addon.Loader
     local config = addon.Configuration
 
@@ -277,7 +277,8 @@ return function(eq, fixture)
     env.GetNumGroupMembers = function() return 3 end
     env.UnitClass = function() return "Warrior", "WARRIOR" end
     env.UnitLevel = function() return 60 end
-    env.UnitGroupRolesAssigned = function() return "DAMAGER" end
+    local roleMap = { raid1 = "TANK", raid2 = "DAMAGER", raid3 = "HEALER" }
+    env.UnitGroupRolesAssigned = function(unit) return roleMap[unit] or "DAMAGER" end
     env.UnitIsConnected = function() return true end
     env.Enum = { LootMethod = { Masterlooter = 2 } }
     env.C_PartyInfo = { GetLootMethod = function() return 2, nil, 2 end }
@@ -344,9 +345,43 @@ return function(eq, fixture)
     env.C_PartyInfo.GetLootMethod = function() return 2, nil, 1 end
     frames[2]:Fire("PARTY_LOOT_METHOD_CHANGED")
     eq(roster:GetAuthority().isMasterLooter, false)
+    eq(frames[2].events.PLAYER_ROLES_ASSIGNED, true)
+    eq(frames[2].events.ROLE_CHANGED_INFORM, true)
+    eq(roster:GetAuthority().canManageRoles, true)
+    eq(roster:Get()[2].role, "DAMAGER")
+    roleMap.raid2 = "HEALER"
+    frames[2]:Fire("PLAYER_ROLES_ASSIGNED")
+    eq(roster:Get()[2].role, "HEALER")
+    roleMap.raid2 = "TANK"
+    frames[2]:Fire("ROLE_CHANGED_INFORM")
+    eq(roster:Get()[2].role, "TANK")
     eq(roster:Release(consumer1), true)
     eq(callback, nil)
     eq(next(frames[2].events), nil)
+
+    local roleSetCalls, rolePollCount = {}, 0
+    env.UnitSetRole = function(unit, role)
+        roleSetCalls[#roleSetCalls + 1] = unit .. ":" .. role
+        return true
+    end
+    env.InitiateRolePoll = function()
+        rolePollCount = rolePollCount + 1
+    end
+    eq(addon.Platform.Compat.SetPlayerRole("NONE"), false)
+    eq(addon.Platform.Compat.SetUnitRole("", "TANK"), false)
+    eq(#roleSetCalls, 0)
+    env.InCombatLockdown = function() return true end
+    eq(addon.Platform.Compat.SetPlayerRole("TANK"), false)
+    eq(addon.Platform.Compat.InitiateRolePoll(), false)
+    eq(#roleSetCalls, 0)
+    eq(rolePollCount, 0)
+    env.InCombatLockdown = function() return false end
+    eq(addon.Platform.Compat.SetPlayerRole("TANK"), true)
+    eq(addon.Platform.Compat.SetUnitRole("party1", "HEALER"), true)
+    eq(addon.Platform.Compat.InitiateRolePoll(), true)
+    eq(roleSetCalls[1], "player:TANK")
+    eq(roleSetCalls[2], "party1:HEALER")
+    eq(rolePollCount, 1)
 
     local savedScopes = {}
     local currentBindingSet = 0
@@ -369,4 +404,46 @@ return function(eq, fixture)
     eq(compat.GetWritableBindingSet(), 2)
     eq(compat.SaveBindings(), true)
     eq(savedScopes[2], 2)
+
+    local B = addon.BlockedLeaders
+    local blockEvents = 0
+    addon.Events:On(addon.Events.BLOCKED_LEADERS_CHANGED, function() blockEvents = blockEvents + 1 end)
+    env.RegionalUniqueNamesEnabled = function() return true end
+    env.UnitNameUnmodified = function(unit)
+        if unit == "player" then return "Self", "Hero" end
+    end
+    local selfEntry, selfErr = B:Add("Self Hero")
+    eq(selfEntry, nil)
+    eq(type(selfErr), "string")
+    eq(B:Count(), 0)
+    local badEntry, badErr = B:Add("SingleWord")
+    eq(badEntry, nil)
+    eq(type(badErr), "string")
+    local e1, added1 = B:Add("Alice Storm", { classFile = "MAGE" })
+    eq(e1.key, "Alice Storm")
+    eq(e1.classFile, "MAGE")
+    eq(added1, true)
+    eq(B:Count(), 1)
+    eq(B:IsBlocked("alice storm"), true)
+    eq(B:GetSet()["Alice Storm"], true)
+    eq(blockEvents, 1)
+    local e1Dup, addedDup = B:Add("ALICE-STORM")
+    eq(e1Dup.key, "Alice Storm")
+    eq(addedDup, false)
+    eq(B:Count(), 1)
+    local e2, added2 = B:Add("Bob Moon", { classFile = "WARRIOR" })
+    eq(e2.key, "Bob Moon")
+    eq(added2, true)
+    eq(B:Count(), 2)
+    eq(#B:List(), 2)
+    eq(#B:List("bob"), 1)
+    eq(B:List("bob")[1].key, "Bob Moon")
+    eq(B:Remove("alice storm"), true)
+    eq(B:Remove("alice storm"), false)
+    eq(B:IsBlocked("Alice Storm"), false)
+    eq(B:Count(), 1)
+    eq(B:Clear(), 1)
+    eq(B:Clear(), 0)
+    eq(B:Count(), 0)
+    eq(next(B:GetSet()), nil)
 end

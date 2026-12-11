@@ -5,7 +5,7 @@ local S = { state = "idle", failures = 0 }
 G.Search = S
 
 local delays = { 5, 10, 20, 40, 60 }
-local requestTimeout = 12
+local requestTimeout = 60
 
 local function IsThrottle(reason)
     reason = C.CleanValue(reason)
@@ -33,7 +33,7 @@ function S:GetSearchError()
 end
 
 function S:WatchesNativeSearch()
-    return self.inFlight ~= nil or self.drainUntil ~= nil or self.state == "done"
+    return self.inFlight ~= nil or self.drainUntil ~= nil or (G:HasViews("search") and self.state == "done")
 end
 
 function S:SelectCategory(category)
@@ -57,6 +57,14 @@ function S:EndBrowse()
     if request then self.drainUntil = request.expires end
     self.category, self.pending, self.errorKey, self.state, self.failures, self.retryAt = nil, nil, nil, "idle", 0, nil
     G.Results:Reset(nil)
+    G.Game:RefreshSubscriptions()
+    G:Notify("search")
+end
+
+function S:SuspendBrowse()
+    if self.state ~= "done" or self.inFlight then return self:EndBrowse() end
+    self.pending, self.errorKey, self.failures, self.retryAt = nil, nil, 0, nil
+    G.Results:Suspend()
     G.Game:RefreshSubscriptions()
     G:Notify("search")
 end
