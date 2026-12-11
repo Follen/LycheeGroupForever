@@ -361,7 +361,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
             local catInfo = group.GetCategory and group:GetCategory(category)
             self.multi = category ~= 120 and not (catInfo and catInfo.autoChooseActivity == true)
         else
-            self.multi = category == 2 or category == 116 or category == 118
+            self.multi = category == 2 or category == 114 or category == 116 or category == 118
         end
         self.activities, self.groups = CopySet(activities), CopySet(groups)
         self.reversed = self.reversedByCategory[category] == true

@@ -804,8 +804,7 @@ UI.Pages.find = function(host, container, ctx)
     })
     header:SetPoint("TOPLEFT", 24, -184)
     header:SetState(A.Appearance:GetTableState("findResults"))
-    list = C.List(main, 640, 1, 53, function(id, button, row) page:Select(id, button, row) end,
-        function(row, id) page:Tooltip(row, id) end)
+    list = C.List(main, 640, 1, 53, function(id, button, row) page:Select(id, button, row) end)
     page.list = list
     list:SetGutter(14)
     list:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
@@ -930,6 +929,13 @@ UI.Pages.find = function(host, container, ctx)
                 end
             end
         end
+        local titleCell = header.columns.title
+        if row.titleHit and titleCell then
+            row.titleHit:ClearAllPoints()
+            row.titleHit:SetPoint("TOPLEFT", row, "TOPLEFT", titleCell.x, 0)
+            row.titleHit:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", titleCell.x, 0)
+            row.titleHit:SetWidth(math.max(1, titleCell.width))
+        end
         LayoutLeaderAndMarks(row)
         if row.actPairs and row.key and self.rows[row.key] then
             RenderActivityCell(row, self.rows[row.key])
@@ -966,6 +972,17 @@ UI.Pages.find = function(host, container, ctx)
         end
         row.activityMore = Text(ctx, row, "", "font12", "muted")
         row.activityMore:Hide()
+        local titleHit = CreateFrame("Frame", nil, row)
+        if titleHit.EnableMouseMotion then titleHit:EnableMouseMotion(true) end
+        if titleHit.SetPropagateMouseMotion then titleHit:SetPropagateMouseMotion(true) end
+        titleHit:SetScript("OnEnter", function()
+            if not row:IsEnabled() or not row.key or not row._hitVisible or not list:IsMouseOver() then return end
+            self:Tooltip(row, row.key)
+        end)
+        titleHit:SetScript("OnLeave", function()
+            if self.tooltipRow == row then UI:HideTooltip(false) end
+        end)
+        row.titleHit = titleHit
         row.marks = UI.Members:CreateMarks(row)
         row.squad = UI.Members:CreateRoster(row, 23, 4)
         self:LayoutRow(row)
@@ -1033,6 +1050,13 @@ UI.Pages.find = function(host, container, ctx)
         ctx:Color(row.cells.leader, leaderColor)
 
         UI.Members:BindGroupMarks(row.marks, result)
+        local titleCell = header.columns.title
+        if row.titleHit and titleCell then
+            row.titleHit:ClearAllPoints()
+            row.titleHit:SetPoint("TOPLEFT", row, "TOPLEFT", titleCell.x, 0)
+            row.titleHit:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", titleCell.x, 0)
+            row.titleHit:SetWidth(math.max(1, titleCell.width))
+        end
         LayoutLeaderAndMarks(row)
     end
 
@@ -1490,7 +1514,7 @@ UI.Pages.find = function(host, container, ctx)
         local result = self.rows[id]
         if not result then return end
         local detail = self.group:GetResultDetails(id)
-        if UI:ShowTooltip(row, result, { source = "search", details = detail }) then
+        if UI:ShowTooltip(row, result, { source = "search", details = detail, hoverAnchor = row.titleHit }) then
             self.tooltipRow, self.tooltipID = row, id
         end
     end

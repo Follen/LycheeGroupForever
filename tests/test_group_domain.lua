@@ -1133,10 +1133,41 @@ local function TestGroupTitle(eq, fixture)
     Title(A:T("unknown"), true)
 end
 
+local function TestRaidCatalogMultiSelect(eq, fixture)
+    local env, load = fixture()
+    local activities = {
+        [838] = { categoryID = 114, fullName = "Onyxia's Lair", shortName = "Onyxia's Lair", mapID = 249, groupFinderActivityGroupID = 290, orderIndex = 1 },
+        [839] = { categoryID = 114, fullName = "Molten Core", shortName = "Molten Core", mapID = 409, groupFinderActivityGroupID = 290, orderIndex = 2 },
+        [1987] = { categoryID = 114, fullName = "Mount Hyjal", shortName = "Mount Hyjal", mapID = 2981, groupFinderActivityGroupID = 290, orderIndex = 3 },
+    }
+    env.C_LFGList = {
+        GetAvailableCategories = function() return { 114 } end,
+        GetLfgCategoryInfo = function() return { name = "Raids" } end,
+        GetAvailableActivities = function(id) return id == 114 and { 838, 839, 1987 } or {} end,
+        GetActivityInfoTable = function(id) return activities[id] end,
+        GetActivityGroupInfo = function(id) return id == 290 and "Classic Raids" or nil end,
+    }
+    load("Locale", "Core/Events", "Core/Registry", "Core/Loader", "Platform/Compat", "Platform/WorldData",
+        "Configuration", "FindPreferences", "Core")
+    local G = LoadGroup(env, {}, "Domain/Preferences", "Catalog")
+    local groups = G.Catalog:GetGroups(114)
+    eq(#groups, 1, "shared groupID raids produce one parent group")
+    eq(type(groups[1].children), "table", "raid category splits shared group into sub-areas")
+    eq(#groups[1].children, 3, "every raid becomes an individually selectable sub-area")
+    eq(groups[1].children[1].activity.id, 838)
+    eq(groups[1].children[2].activity.id, 839)
+    eq(groups[1].children[3].activity.id, 1987)
+    local resolved = G.Catalog:ResolveActivityIDs(114, { 838, 1987 })
+    eq(#resolved, 2, "Catalog resolves multiple selected raid IDs")
+    eq(resolved[1], 838)
+    eq(resolved[2], 1987)
+end
+
 local function Suite(eq, fixture)
     TestDomain(eq)
     TestAdapters(eq, fixture)
     TestGroupTitle(eq, fixture)
+    TestRaidCatalogMultiSelect(eq, fixture)
 end
 
 if arg and type(arg[0]) == "string" and arg[0]:match("test_group_domain%.lua$") then

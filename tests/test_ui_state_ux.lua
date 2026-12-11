@@ -105,6 +105,20 @@ local function TestPicker(eq, UI, host, ctx)
     picker:Close()
 
     calls = {}
+    picker:Open(anchor, 114, {}, {})
+    eq(picker.multi, true, "Find raid category enables multi-select")
+    eq(#picker.list.items, 2, "Find raid category lists individual raid sub-areas")
+    picker:Choose(-838)
+    eq(#calls, 0, "Find raid multi-select waits for Search click")
+    picker:Choose(-839)
+    picker:Commit()
+    eq(#calls, 1, "Find raid multi-select commits once")
+    eq(calls[1].category, 114)
+    eq(#calls[1].ids, 2, "Find raid multi-select passes both raid IDs")
+    eq(calls[1].ids[1], 838)
+    eq(calls[1].ids[2], 839)
+
+    calls = {}
     local create = UI:NewActivityPicker(host, ctx, Confirm, true)
     create:Open(anchor, 2, {}, {})
     create:Commit()
@@ -545,8 +559,19 @@ return function(eq, fixture)
         { key = 805, name = first.name, variants = { first } },
         { key = 827, name = second.name, variants = { second } },
     }
+    local raidOny = { id = 838, groupKey = 290, areaKey = 1000838, name = "Onyxia" }
+    local raidMC = { id = 839, groupKey = 290, areaKey = 1000839, name = "Molten Core" }
+    local raidCatalog = {
+        {
+            key = 290, name = "Classic Raids", variants = { raidOny, raidMC },
+            children = {
+                { key = 1000838, parentKey = 290, name = "Onyxia", activity = raidOny, variants = { raidOny } },
+                { key = 1000839, parentKey = 290, name = "Molten Core", activity = raidMC, variants = { raidMC } },
+            },
+        },
+    }
     local group = {
-        GetActivityGroups = function(_, id) return id == 2 and catalog or {} end,
+        GetActivityGroups = function(_, id) return id == 2 and catalog or (id == 114 and raidCatalog or {}) end,
         GetCategories = function() return { { id = 114 }, { id = 2 } } end,
         GetActivities = function(_, id) return id == 2 and { first, second } or {} end,
         GetActivity = function(_, id) if id == 805 then return first end end,

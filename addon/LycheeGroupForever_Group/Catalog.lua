@@ -222,7 +222,7 @@ function Catalog:GetGroups(key)
         if id == 2 and #group.variants > 1 then
             if not group.explicitName then group.name = CleanGroupTitle(group.name) end
             AddSubAreas(group, index)
-        elseif (id == 116 or id == 118) and group.key < areaKeyBase then
+        elseif (id == 114 or id == 116 or id == 118) and group.key < areaKeyBase then
             AddSubAreas(group, index)
         end
     end

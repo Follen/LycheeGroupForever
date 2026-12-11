@@ -123,7 +123,8 @@ end
 function Tooltip:Track()
     if not self.anchor or not self.anchor:IsVisible() then self:Hide(true); return end
     local x, y = GetCursorPosition()
-    local overAnchor = self.anchor:IsMouseOver()
+    local hoverTarget = self.hoverAnchor or self.anchor
+    local overAnchor = hoverTarget and hoverTarget:IsMouseOver()
     if overAnchor then self.departureX, self.departureY = x, y end
     if overAnchor or self.frame:IsMouseOver() then
         self.leftAt = nil
@@ -192,8 +193,30 @@ function Tooltip:Build(host)
         scroll:SetVerticalScroll(math.max(0, math.min(scroll:GetVerticalScrollRange(), scroll:GetVerticalScroll() - 36 * direction)))
     end)
     frame:SetScript("OnEvent", function()
-        if not frame:IsMouseOver() and not (self.anchor and self.anchor:IsMouseOver()) then self:Hide(true) end
+        local hoverTarget = self.hoverAnchor or self.anchor
+        if not frame:IsMouseOver() and not (hoverTarget and hoverTarget:IsMouseOver()) then self:Hide(true) end
     end)
+    local summaryBar = CreateFrame("Frame", nil, canvas)
+    summaryBar:SetHeight(32)
+    C.Panel(summaryBar, "surfaceLow", 8)
+    summaryBar.count = C.Text(summaryBar, "", "font14", "text")
+    summaryBar.count:SetWordWrap(false)
+    summaryBar.count:SetPoint("LEFT", summaryBar, "LEFT", 12, 0)
+    summaryBar.divider = summaryBar:CreateTexture(nil, "ARTWORK")
+    summaryBar.divider:SetSize(1, 14)
+    local dc = self.ctx.Theme.dim
+    summaryBar.divider:SetColorTexture(dc[1], dc[2], dc[3], 0.45)
+    summaryBar.roles = {}
+    summaryBar.values = { 0, 0, 0 }
+    for index, roleKey in ipairs({ "TANK", "HEALER", "DAMAGER" }) do
+        local icon = C.Icon(summaryBar, 16)
+        UI:SetRoleIcon(icon, roleKey)
+        local label = C.Text(summaryBar, "0", "font14", "text")
+        label:SetWordWrap(false)
+        summaryBar.roles[index] = { icon = icon, label = label, role = roleKey }
+    end
+    summaryBar:Hide()
+    self.summaryBar = summaryBar
     self.frame, self.scroll, self.canvas, self.rows, self.controls, self.badges = frame, scroll, canvas, {}, {}, {}
     host.overlays:Register("tooltip", frame, {
         escape = true,
@@ -202,15 +225,20 @@ function Tooltip:Build(host)
             frame:SetScript("OnUpdate", nil)
             frame:UnregisterEvent("GLOBAL_MOUSE_DOWN")
             self.ctx.Motion:Stop(frame)
-            self.anchor, self.data, self.details, self.options, self.member, self.leader = nil, nil, nil, nil, nil, nil
+            self.anchor, self.hoverAnchor, self.data, self.details, self.options, self.member, self.leader = nil, nil, nil, nil, nil, nil, nil
             self.leftAt, self.departureX, self.departureY, self.pinned = nil, nil, nil, nil
             for _, row in ipairs(self.rows) do
                 row.callback = nil
+                row.memberData = nil
                 if row.marks then UI.Members:ClearMarks(row.marks) end
                 row:Hide()
             end
+            if self.roster then
+                for i = #self.roster, 1, -1 do self.roster[i] = nil end
+            end
             for _, button in ipairs(self.controls) do button.callback = nil; button:Hide() end
             for _, badge in ipairs(self.badges) do badge:Hide() end
+            if self.summaryBar then self.summaryBar:Hide() end
         end,
     })
 end
@@ -250,9 +278,17 @@ function Tooltip:AcquireRow()
         row.faction:SetDrawLayer("OVERLAY", 2)
         row.faction:Hide()
         row.marks = UI.Members:CreateMarks(row)
-        row:SetScript("OnEnter", function() if row.callback then row.highlight:Show() end end)
+        row:SetScript("OnEnter", function() if row.callback or row.memberData then row.highlight:Show() end end)
         row:SetScript("OnLeave", function() row.highlight:Hide() end)
-        row:SetScript("OnClick", function() if row.callback then row.callback() end end)
+        row:SetScript("OnClick", function()
+            if row.callback then
+                row.callback()
+            elseif row.memberData then
+                self.member = row.memberData
+                self:Pin()
+                self:Layout(true)
+            end
+        end)
         self.rows[self.rowCount] = row
     end
     return row
@@ -265,10 +301,20 @@ function Tooltip:Row(text, options)
     local callback = options and options.callback
     local font = options and options.font or (options and options.title and "font18" or "font14")
     C.SetFont(row.text, font)
+    row.text:SetWordWrap(true)
+    row.text:SetMaxLines(0)
+    row.text:SetJustifyV("TOP")
+    row.text:SetHeight(0)
     ctx:SetText(row.text, text)
     if member then
         local r, g, b, a = UI:ClassColor(member.class or member.classFile)
         row.text:SetTextColor(r, g, b, a or 1)
+        row.icon:SetSize(32, 32)
+        row.leaderIcon:SetSize(14, 14)
+        row.leaderIcon:ClearAllPoints()
+        row.leaderIcon:SetPoint("BOTTOM", row.icon, "TOP", 0, 1)
+        row.role:SetSize(18, 18)
+        row.faction:SetSize(16, 16)
         local inset = 6
         local padY = 6
         local isLeader = options.isLeader == true or member.isLeader == true
@@ -346,8 +392,9 @@ function Tooltip:Row(text, options)
         end
 
         row.callback = callback
-        row:EnableMouse(callback ~= nil)
-        row.highlight:SetShown(callback ~= nil and row:IsMouseOver())
+        row.memberData = options and options.memberData or nil
+        row:EnableMouse(callback ~= nil or row.memberData ~= nil)
+        row.highlight:SetShown((callback ~= nil or row.memberData ~= nil) and row:IsMouseOver())
         row:Show()
         self.offset = self.offset + height + 2
         return
@@ -372,6 +419,7 @@ function Tooltip:Row(text, options)
     row:ClearAllPoints()
     row:SetPoint("TOPLEFT", 0, -self.offset)
     row.callback = callback
+    row.memberData = nil
     row:EnableMouse(callback ~= nil)
     row.highlight:SetShown(callback ~= nil and row:IsMouseOver())
     row:Show()
@@ -477,8 +525,146 @@ function Tooltip:Player(member)
     end
 end
 
-function Tooltip:Listing()
+function Tooltip:CollectRoster()
     local data, details, leader = self.data, self.details, self.leader
+    local members = details and details.members or data and data.members or {}
+    local roster = self.roster
+    if not roster then
+        roster = {}
+        self.roster = roster
+    else
+        for index = #roster, 1, -1 do roster[index] = nil end
+    end
+    local mergedLeader = leader
+    if leader then
+        for _, member in ipairs(members) do
+            if SamePlayer(leader, member) then
+                mergedLeader = MergeLeader(leader, member)
+                break
+            end
+        end
+    end
+    if mergedLeader then roster[#roster + 1] = mergedLeader end
+    for _, member in ipairs(members) do
+        if not mergedLeader or not SamePlayer(mergedLeader, member) then
+            roster[#roster + 1] = member
+        end
+    end
+    return roster
+end
+
+function Tooltip:CompactMemberCell(member, isLeader, x, y, cellW, cellH)
+    local C, ctx = self.ctx.C, self.ctx
+    local row = self:AcquireRow()
+    local name = Name(member) or UI:T("unknown")
+    local level = clean(member.level)
+    if type(level) == "number" and level > 0 and level < 60 then
+        name = ("%s (%d)"):format(name, level)
+    end
+    C.SetFont(row.text, "font13")
+    row.text:SetWordWrap(false)
+    row.text:SetMaxLines(1)
+    row.text:SetJustifyV("MIDDLE")
+    row.text:SetHeight(cellH)
+    ctx:SetText(row.text, name)
+    local r, g, b, a = UI:ClassColor(member.class or member.classFile)
+    row.text:SetTextColor(r, g, b, a or 1)
+    row.meta:Hide()
+    row.sub:Hide()
+
+    local inset = 6
+    local iconSize = 22
+    row.icon:SetSize(iconSize, iconSize)
+    row.icon:ClearAllPoints()
+    row.icon:SetPoint("LEFT", row, "LEFT", inset, 0)
+    UI:SetMemberIcon(row.icon, member)
+    row.icon:Show()
+
+    row.leaderIcon:SetSize(11, 11)
+    row.leaderIcon:ClearAllPoints()
+    row.leaderIcon:SetPoint("BOTTOM", row.icon, "TOP", 0, -3)
+    row.leaderIcon:SetShown(isLeader == true)
+
+    row.role:SetSize(15, 15)
+    local showRole = UI:SetRoleIcon(row.role, UI.Components.GetRole(member))
+    row.role:SetShown(showRole == true)
+    row.faction:SetSize(14, 14)
+    local showFaction = UI:SetFactionIcon(row.faction, member)
+    local marksW = UI.Members:BindMemberMarks(row.marks, member)
+
+    local rightW = 0
+    if showRole then rightW = rightW + 15 end
+    if showFaction then rightW = rightW + (rightW > 0 and 3 or 0) + 14 end
+    if marksW > 0 then rightW = rightW + (rightW > 0 and 3 or 0) + marksW end
+
+    local textX = inset + iconSize + 7
+    local textW = math.max(36, cellW - textX - inset - (rightW > 0 and rightW + 6 or 0))
+    row.text:ClearAllPoints()
+    row.text:SetWidth(textW)
+    row.text:SetPoint("LEFT", row, "LEFT", textX, 0)
+
+    local rightX = -inset
+    if showRole then
+        row.role:ClearAllPoints()
+        row.role:SetPoint("RIGHT", row, "RIGHT", rightX, 0)
+        rightX = rightX - 15 - 3
+    end
+    if showFaction then
+        row.faction:ClearAllPoints()
+        row.faction:SetPoint("RIGHT", row, "RIGHT", rightX, 0)
+        rightX = rightX - 14 - 3
+    end
+    if marksW > 0 then
+        row.marks:ClearAllPoints()
+        row.marks:SetPoint("RIGHT", row, "RIGHT", rightX, 0)
+    end
+
+    row:SetSize(cellW, cellH)
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", x, -y)
+    row.callback = nil
+    row.memberData = member
+    row:EnableMouse(true)
+    row.highlight:SetShown(row:IsMouseOver())
+    row:Show()
+end
+
+function Tooltip:ShowSummaryBar(total, maxPlayers, tanks, healers, damagers)
+    local bar, ctx = self.summaryBar, self.ctx
+    if not bar then return end
+    local countText = (maxPlayers and maxPlayers > 0)
+        and UI:T("raidCountCapacity", total, maxPlayers)
+        or UI:T("raidCountPlain", total)
+    ctx:SetText(bar.count, countText)
+    local countW = math.max(36, math.ceil(bar.count:GetStringWidth()))
+    bar.count:SetWidth(countW + 2)
+    local x = 12 + countW + 12
+    bar.divider:ClearAllPoints()
+    bar.divider:SetPoint("LEFT", bar, "LEFT", x, 0)
+    x = x + 1 + 14
+    bar.values[1], bar.values[2], bar.values[3] = tanks, healers, damagers
+    for index = 1, 3 do
+        local item, value = bar.roles[index], bar.values[index]
+        item.icon:ClearAllPoints()
+        item.icon:SetPoint("LEFT", bar, "LEFT", x, 0)
+        item.icon:SetAlpha(value > 0 and 1 or 0.35)
+        ctx:SetText(item.label, tostring(value))
+        ctx:Color(item.label, value > 0 and ctx.Theme.text or ctx.Theme.dim)
+        local lw = math.max(12, math.ceil(item.label:GetStringWidth()))
+        item.label:SetWidth(lw + 2)
+        item.label:ClearAllPoints()
+        item.label:SetPoint("LEFT", item.icon, "RIGHT", 6, 0)
+        x = x + 16 + 6 + lw + 18
+    end
+    bar:SetSize(self.width, 32)
+    bar:ClearAllPoints()
+    bar:SetPoint("TOPLEFT", 0, -(self.offset + 2))
+    bar:Show()
+    self.offset = self.offset + 32 + 10
+end
+
+function Tooltip:Listing(roster, compact, cols)
+    local data = self.data
     local fullActivity = Text(data.fullActivityName) or Text(data.activityName)
     local description = Text(data.comment)
     local title = Text(data.name) or Text(data.title) or description or fullActivity or UI:T("members")
@@ -491,15 +677,29 @@ function Tooltip:Listing()
     end
     if description and description ~= title then self:Row(description) end
 
-    local members = details.members or data.members or {}
-    local mergedLeader = leader
-    if leader then
-        for _, member in ipairs(members) do
-            if SamePlayer(leader, member) then
-                mergedLeader = MergeLeader(leader, member)
-                break
-            end
+    if compact and #roster > 0 then
+        local tanks, healers, damagers = 0, 0, 0
+        for _, member in ipairs(roster) do
+            local role = UI.Components.GetRole(member)
+            if role == "TANK" then tanks = tanks + 1
+            elseif role == "HEALER" then healers = healers + 1
+            else damagers = damagers + 1 end
         end
+        self:ShowSummaryBar(#roster, tonumber(data.maxNumPlayers), tanks, healers, damagers)
+        local colGap, rowGap, cellH = 8, 4, 30
+        local gridCols = math.max(1, cols or 1)
+        local cellW = math.floor((self.width - colGap * (gridCols - 1)) / gridCols)
+        local startY = self.offset
+        for index, member in ipairs(roster) do
+            local col = (index - 1) % gridCols
+            local line = math.floor((index - 1) / gridCols)
+            local x = col * (cellW + colGap)
+            local y = startY + line * (cellH + rowGap)
+            self:CompactMemberCell(member, index == 1 and (self.leader ~= nil or member.isLeader == true) or member.isLeader == true, x, y, cellW, cellH)
+        end
+        local lines = math.ceil(#roster / gridCols)
+        self.offset = startY + lines * (cellH + rowGap)
+        return
     end
 
     local function AddMember(member, isLeader)
@@ -512,30 +712,15 @@ function Tooltip:Listing()
         end
         self:Row(name, {
             member = member,
+            memberData = member,
             isLeader = isLeader == true,
             meta = meta,
             sub = sub,
-            callback = function()
-                self.member = member
-                self:Pin()
-                self:Layout(true)
-            end,
         })
     end
-    if mergedLeader then AddMember(mergedLeader, true) end
-    for _, member in ipairs(members) do
-        if not mergedLeader or not SamePlayer(mergedLeader, member) then AddMember(member, member.isLeader) end
-    end
-    if tonumber(data.categoryID) == 114 then
-        local encounters = details.encounters or data.encounters
-        if not encounters then self:Row(UI:T("unknownEncounters"), { muted = true })
-        elseif #encounters == 0 then self:Row(UI:T("noDefeatedEncounters"), { muted = true })
-        else
-            self:Row(UI:T("defeatedEncounters", #encounters), { title = true })
-            for _, encounter in ipairs(encounters) do
-                if Text(encounter) then self:Row(encounter) end
-            end
-        end
+    for index, member in ipairs(roster) do
+        local isLeader = (index == 1 and self.leader ~= nil) or member.isLeader == true
+        AddMember(member, isLeader)
     end
 end
 
@@ -547,21 +732,33 @@ function Tooltip:Layout(reset)
     local hint = not plain and data.kind == "hint"
     local player = not plain and not hint and (self.member or data.member or (self.options.kind == "player" or data.kind == "player") and data)
     local raid = not plain and not hint and tonumber(data.categoryID) == 114
+    local roster = (not plain and not hint and not player) and self:CollectRoster() or nil
+    local rosterCount = roster and #roster or 0
+    local compact = roster ~= nil and ((raid and rosterCount > 1) or rosterCount > 5)
     local scale = frame:GetEffectiveScale()
     local ratio = UIParent:GetEffectiveScale() / scale
-    local preferred = self.options.width or (plain and 300 or hint and 268 or player and 440 or raid and theme.tooltipRaidWidth or theme.tooltipGroupWidth)
+    local preferred = self.options.width or (plain and 300 or hint and 268 or player and 440
+        or (compact and (rosterCount > 20 and (theme.tooltipRaidExpandedWidth or 880) or (theme.tooltipRaidWidth or 624)))
+        or theme.tooltipGroupWidth)
     local width = math.min(preferred, math.max(120, UIParent:GetWidth() * ratio - 16))
     local maximumHeight = math.min(theme.tooltipMaxHeight, math.max(80, UIParent:GetHeight() * ratio - 16))
     local offset = reset and 0 or self.scroll:GetVerticalScroll()
     self.width, self.offset, self.rowCount, self.controlCount, self.badgeCount = width - 32, 0, 0, 0, 0
     self.actionX, self.actionHeight = 0, 0
+    if self.summaryBar then self.summaryBar:Hide() end
     self.canvas:SetWidth(self.width)
+    local cols = 1
+    if compact then
+        if rosterCount > 20 and self.width >= 680 then cols = 3
+        elseif self.width >= 420 then cols = 2 end
+    end
     if plain then self:Row(data)
     elseif hint then self:Hint(data)
     elseif player then self:Player(player)
-    else self:Listing() end
+    else self:Listing(roster, compact, cols) end
     for index = self.rowCount + 1, #self.rows do
         self.rows[index].callback = nil
+        self.rows[index].memberData = nil
         if self.rows[index].marks then UI.Members:ClearMarks(self.rows[index].marks) end
         self.rows[index]:Hide()
     end
@@ -588,6 +785,7 @@ function Tooltip:Show(host, anchor, data, opts)
     if self.anchor == anchor and self.data == data and self.dataRev == rev then return true end
     self:Hide(true)
     self.anchor, self.data, self.dataRev, self.options = anchor, data, rev, opts or {}
+    self.hoverAnchor = self.options.hoverAnchor
     self.details = self.options.details or {}
     if type(data) == "table" then
         self.leader = Leader(data)
