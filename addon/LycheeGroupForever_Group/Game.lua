@@ -61,6 +61,8 @@ local dispatch = {
         CheckListingAuthority()
     end,
     PARTY_LEADER_CHANGED = CheckListingAuthority,
+    PLAYER_TALENT_UPDATE = function() G.Results:InvalidatePlayerRole() end,
+    ACTIVE_TALENT_GROUP_CHANGED = function() G.Results:InvalidatePlayerRole() end,
     PLAYER_LEVEL_UP = function() G.Results:InvalidateView() end,
     ACTIVE_PLAYER_SPECIALIZATION_CHANGED = function() G.Results:InvalidateView() end,
     ADDON_RESTRICTION_STATE_CHANGED = function() Game:Schedule("groupRestriction", 0) end,
@@ -151,6 +153,8 @@ function Game:RefreshSubscriptions()
     SetEvent("PLAYER_ROLES_ASSIGNED", searching)
     SetEvent("GROUP_ROSTER_UPDATE", searching or watchAuthority)
     SetEvent("PARTY_LEADER_CHANGED", watchAuthority)
+    SetEvent("PLAYER_TALENT_UPDATE", searching)
+    SetEvent("ACTIVE_TALENT_GROUP_CHANGED", searching)
     SetEvent("PLAYER_LEVEL_UP", searching)
     SetEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", searching)
     SetEvent("ADDON_RESTRICTION_STATE_CHANGED", searching or creating or watchResults)

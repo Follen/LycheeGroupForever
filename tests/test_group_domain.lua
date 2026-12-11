@@ -304,7 +304,7 @@ local function TestAdapters(eq, fixture)
     }
     local categoryIDs = { [2] = { 827, 999, 805, secret }, [114] = { 701 }, [116] = { 903 } }
     env.LFGUtil_GetFilteredActivities = function(id) return categoryIDs[id] end
-    local nativeRows, nativeIDs, nativeLeaders, nativeMembers = {}, {}, {}, {}
+    local nativeRows, nativeIDs, nativeLeaders, nativeMembers, nativeCounts = {}, {}, {}, {}, {}
     local create, update, remove, search
     local savedRoles = { tank = false, healer = true, dps = false }
     env.C_LFGListRoles = {
@@ -337,7 +337,8 @@ local function TestAdapters(eq, fixture)
         GetSearchResultInfo = function(id) rowReads = rowReads + 1; return nativeRows[id] end,
         GetSearchResultLeaderInfo = function(id) return nativeLeaders[id] end,
         GetSearchResultPlayerInfo = function(id, index) return nativeMembers[id] and nativeMembers[id][index] end,
-        GetSearchResultMemberCounts = function()
+        GetSearchResultMemberCounts = function(id)
+            if nativeCounts[id] ~= nil then return nativeCounts[id] or nil end
             return { LEADER_ROLE_DAMAGER = true, LEADER_ROLE_HEALER = true, TANK_REMAINING = 0 }
         end,
         GetSearchResultEncounterInfo = function() return { "Lucifron", secret, "Magmadar" } end,
@@ -866,27 +867,61 @@ local function TestAdapters(eq, fixture)
     nativeMembers[74][1].assignedRole = "NONE"
     Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 74)
     Advance(0.21)
-    Visible("71,74", "live background updates preserve visible row order without shifting rows")
+    Visible("74,72", "background refresh removes a new DPS Warrior and restores a former match")
     eq(group:GetChangedResults()[74], true)
 
-    nativeRows[71].isDelisted = true
-    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 71)
+    nativeMembers[74][1].assignedRole = "DAMAGER"
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 74)
     Advance(0)
-    Visible("71,74", "delisted row stays in place as dimmed placeholder instead of shifting 74 up")
-    eq(group:GetResult(71).isDelisted, true, "delisted placeholder marked isDelisted")
-    eq(group:GetChangedResults()[71], true, "delisted placeholder emits single-row change")
-
-    nativeIDs = { 72, 73, 74 }
+    Visible("72", "single result update removes a group containing a non-leader DPS Warrior")
+    nativeMembers[74][1].assignedRole = "TANK"
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 74)
+    Advance(0)
+    Visible("72,74", "a group with a tank Warrior returns after the DPS role changes")
+    nativeMembers[74][1].assignedRole = "DAMAGER"
     Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
     Advance(0.21)
-    Visible("71,74", "background list update keeps delisted placeholder and stable visible order")
-    eq(group:GetResult(71).isDelisted, true)
+    Visible("72", "bulk-only update reads new role even when party size stays unchanged")
+    A.BlockedLeaders:Add(nativeRows[74].leaderName)
+    Advance(0)
+    nativeMembers[74][1].assignedRole = "TANK"
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    Advance(0.21)
+    Visible("72", "a blocked leader stays hidden when the matching DPS role leaves")
+    A.BlockedLeaders:Remove(nativeRows[74].leaderName)
+    Advance(0)
+    Visible("72,74", "restored group with a tank Warrior after unblocking its leader")
+    eq(group:SetFilters({ sameClassRole = false }), true)
+    Advance(0)
+    nativeMembers[74][1].assignedRole = "DAMAGER"
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    Advance(0.21)
+    eq(group:SetFilters({ sameClassRole = true }), true)
+    Advance(0)
+    Visible("72", "enabling the filter reads current roles from existing search results")
+    nativeMembers[74][1].assignedRole = "NONE"
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    Advance(0.21)
+    Visible("72,74", "updated group returns before delisting")
+
+    nativeRows[74].isDelisted = true
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 74)
+    Advance(0)
+    Visible("72,74", "delisted row stays in place as a dimmed placeholder")
+    eq(group:GetResult(74).isDelisted, true, "delisted placeholder marked isDelisted")
+    eq(group:GetChangedResults()[74], true, "delisted placeholder emits single-row change")
+
+    nativeIDs = { 71, 72, 73 }
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    Advance(0.21)
+    Visible("72,74", "background list update keeps delisted placeholder and stable visible order")
+    eq(group:GetResult(74).isDelisted, true)
 
     eq(group:SetFilters({ sameClassRole = true }), true)
     Advance(0)
-    Visible("72,74", "explicit filter redraw purges delisted placeholder and applies latest background updates")
+    Visible("72", "explicit filter redraw purges delisted placeholder")
 
-    nativeRows[71].isDelisted = false
+    nativeRows[74].isDelisted = false
     nativeIDs = { 71, 72, 73, 74 }
     eq(group:SearchFromClick(), true)
     Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
@@ -902,13 +937,23 @@ local function TestAdapters(eq, fixture)
         eq(unit, "player")
         return playerClass == "WARRIOR", false, true
     end
+    local specRole = "DAMAGER"
+    env.C_SpecializationInfo.GetSpecializationInfo = function() return 71, "Arms", nil, 1, specRole end
     Emit("GROUP_ROSTER_UPDATE")
     Advance(0)
-    Visible("71,72,73,74", "solo Warrior with two roles selected")
+    Visible("72,74", "solo Warrior with two roles selected uses damage specialization")
+    specRole = "TANK"
+    Emit("PLAYER_TALENT_UPDATE")
+    Advance(0)
+    Visible("71,73,74", "changing to a tank specialization refreshes the filter")
     pending = { tank = false, healer = false, dps = false }
     Emit("LFG_LIST_ROLE_UPDATE")
     Advance(0)
-    Visible("71,72,73,74", "solo Warrior with two roles available")
+    Visible("71,73,74", "a known specialization works without selected roles")
+    env.C_SpecializationInfo.GetSpecialization = function() end
+    Emit("ACTIVE_TALENT_GROUP_CHANGED")
+    Advance(0)
+    Visible("71,72,73,74", "two available roles without a known specialization remain ambiguous")
     pending = nil
     Emit("LFG_LIST_ROLE_UPDATE")
     Advance(0)
@@ -917,6 +962,32 @@ local function TestAdapters(eq, fixture)
     Emit("LFG_LIST_ROLE_UPDATE")
     Advance(0)
     Visible("72,74")
+
+    nativeLeaders[73].lfgRoles = { tank = false, healer = false, dps = true }
+    nativeCounts[73] = false
+    Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 73)
+    Advance(0)
+    Visible("72,74", "solo damage role without aggregate counts")
+
+    nativeLeaders[73].lfgRoles.dps = false
+    nativeLeaders[73].lfgRoles.tank = true
+    nativeCounts[73] = { LEADER_ROLE_DAMAGER = true }
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    Advance(0.21)
+    Visible("72,74,73", "bulk refresh observes solo role change despite stale counts")
+
+    pending = { tank = true, dps = true }
+    Emit("LFG_LIST_ROLE_UPDATE")
+    Advance(0)
+    Visible("71,72,73,74")
+    eq(group:SetFilters({ sameClassRoleTarget = "DAMAGER" }), true)
+    Advance(0)
+    Visible("72,73,74")
+    eq(group:SetFilters({ sameClassRoleTarget = "TANK" }), true)
+    Advance(0)
+    Visible("71,74")
+    eq(group:SetFilters({ sameClassRoleTarget = false }), true)
+    Advance(0)
 
     playerClass, pending, savedRoles = "MAGE", nil, nil
     Emit("LFG_LIST_ROLE_UPDATE")
@@ -986,6 +1057,8 @@ local function TestAdapters(eq, fixture)
     group:Detach(searchView)
     eq(frame.events.PLAYER_ROLES_ASSIGNED, nil)
     eq(frame.events.GROUP_ROSTER_UPDATE, nil)
+    eq(frame.events.PLAYER_TALENT_UPDATE, nil)
+    eq(frame.events.ACTIVE_TALENT_GROUP_CHANGED, nil)
     eq(frame.events.LFG_LIST_ROLE_UPDATE, nil)
 
     local autoRoleCalls = {}

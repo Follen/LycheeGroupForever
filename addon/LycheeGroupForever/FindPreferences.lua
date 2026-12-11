@@ -18,11 +18,12 @@ local choices = {
     rolesMode = { any = true, all = true },
     sort = { default = true, oldest = true, newest = true, level = true, activity = true, leader = true, members = true },
     searchMode = { activity = true, leader = true },
+    sameClassRoleTarget = { [false] = true, TANK = true, HEALER = true, DAMAGER = true },
 }
 local defaults = {
     minLevel = false, maxLevel = false, rolesMode = "any", sort = "default",
     searchMode = "activity", selectedActivities = {}, selectedGroups = {},
-    minMembers = false, maxMembers = false, includedClasses = {},
+    minMembers = false, maxMembers = false, includedClasses = {}, sameClassRoleTarget = false,
 }
 for _, key in ipairs(booleans) do defaults[key] = false end
 
@@ -199,7 +200,7 @@ function F:NormalizeFilters(source, category)
     for _, key in ipairs(booleans) do filters[key] = source[key] == true end
     for key, options in pairs(choices) do
         local value = source[key]
-        filters[key] = options[value] and value or defaults[key]
+        if options[value] then filters[key] = value else filters[key] = defaults[key] end
     end
     return filters
 end
@@ -211,6 +212,8 @@ function F:ValidateFilters(filters, category)
             or (key == "minMembers" or key == "maxMembers") and self:MemberLimit(category)
         if limit then
             if value ~= false and (type(value) ~= "number" or Bound(value, limit) ~= value) then return false end
+        elseif choices[key] then
+            if not choices[key][value] then return false end
         elseif defaults[key] == nil or type(value) ~= type(defaults[key]) then
             return false
         elseif key == "selectedActivities" or key == "selectedGroups" then
@@ -222,7 +225,6 @@ function F:ValidateFilters(filters, category)
                 if not W.ClassIDs[classFile] or selected ~= true then return false end
             end
         end
-        if choices[key] and not choices[key][value] then return false end
     end
     return (not filters.minLevel or not filters.maxLevel or filters.minLevel <= filters.maxLevel)
         and (not filters.minMembers or not filters.maxMembers or filters.minMembers <= filters.maxMembers)

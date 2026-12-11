@@ -102,15 +102,17 @@ local function HasIncludedClass(row, classes, included)
     return false
 end
 
+function F.HasClassRole(classes, player)
+    return classes and player.class and HasRole(classes[player.class], roleBits[player.role])
+end
+
 local function MatchesParty(row, filters, player, included)
     local classes, specs = row.classes, row.specs
     if included and not HasIncludedClass(row, classes, included) then return false end
     if filters.bloodlust and not (row.leaderClass == "SHAMAN" or (classes and classes.SHAMAN)) then return false end
     if filters.sameClass and player.class
         and (row.leaderClass == player.class or (classes and classes[player.class])) then return false end
-    if filters.sameClassRole and classes and player.class and HasRole(classes[player.class], roleBits[player.role]) then
-        return false
-    end
+    if filters.sameClassRole and F.HasClassRole(classes, player) then return false end
     if filters.sameSpec and player.specID
         and (row.leaderSpecID == player.specID or (specs and specs[player.specID])) then return false end
     return true
@@ -137,6 +139,11 @@ local function Matches(row, filters, player, keyword, included, blockedLeaders)
     if filters.friendsOnly and not HasFriend(row) or filters.guildOnly and not HasGuild(row) then return false end
     return MatchesText(row, keyword, filters.searchMode)
         and MatchesRoles(row, filters) and MatchesParty(row, filters, player, included)
+end
+
+function F.Matches(row, filters, player, blockedLeaders)
+    local included = filters.includedClasses and next(filters.includedClasses) and filters.includedClasses or nil
+    return Matches(row, filters, player, filters.keyword:lower(), included, blockedLeaders)
 end
 
 local function SortValue(row, order)

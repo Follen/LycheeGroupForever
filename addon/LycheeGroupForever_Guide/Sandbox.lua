@@ -21,7 +21,7 @@ local function DefaultFilters(cat)
         onlySelectedDungeons = false, lycheeOnly = false,
         friendsOnly = false, guildOnly = false,
         tank = false, healer = false, dps = false, rolesMode = "any",
-        bloodlust = false, sameClass = false, sameClassRole = false, sameSpec = false,
+        bloodlust = false, sameClass = false, sameClassRole = false, sameClassRoleTarget = false, sameSpec = false,
         includedClasses = {},
         sort = "default", sortDescending = false,
         searchMode = "activity", keyword = "",
@@ -309,7 +309,7 @@ function Sandbox:RebuildView()
         if keep and (f.sameClassRole or needsClass) then
             local hasClass = needsClass and classes[row.leaderClass] == true
             for _, member in ipairs(row.rosterMembers or noMembers) do
-                if f.sameClassRole and member.class == demoClass and member.assignedRole == demoRole then
+                if f.sameClassRole and member.class == demoClass and member.assignedRole == (f.sameClassRoleTarget or demoRole) then
                     keep = false
                     break
                 end

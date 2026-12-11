@@ -21,6 +21,7 @@ local dirtyIDs, dirtyAlt = {}, {}
 local total, category, filters = 0, nil, P.Normalize()
 local full, bgRefresh, viewDirty, stale, resumeForce = nil, nil, nil, nil, nil
 local roles = { "TANK", "HEALER", "DAMAGER" }
+local rolePrefsKeys = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
 local roleRemKeys = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
 local soloRoleKeys = { TANK = "LEADER_ROLE_TANK", HEALER = "LEADER_ROLE_HEALER", DAMAGER = "LEADER_ROLE_DAMAGER" }
 local bulkInterval = 0.2
@@ -29,6 +30,7 @@ local revisionCounter = 0
 local rowPool, memberPool, countsPool, setPool = {}, {}, {}, {}
 local MAX_ROW_POOL, MAX_MEMBER_POOL, MAX_SET_POOL = 256, 1024, 768
 local scratchSeen, scratchNames, scratchPlayer, scratchLiveIDs = {}, {}, {}, {}
+local roleReturns = {}
 local viewCache = { rows = visible, byID = visibleByID, changedKeys = changed, total = 0 }
 
 local function Pop(pool)
@@ -130,7 +132,8 @@ local function ReadCounts(id, reuse, solo)
         result[remKey] = PublicNumber(counts[remKey])
         if solo then
             local key = soloRoleKeys[role]
-            result[key] = C.CleanValue(counts[key]) == true
+            local value = C.CleanValue(counts[key])
+            result[key] = value == true or (type(value) == "number" and value > 0)
         end
     end
     return result
@@ -259,7 +262,7 @@ local function Capture(id, existing, forceRoster)
     local members = PublicNumber(info.numMembers)
     local pGUID = PublicString(info.partyGUID)
     local infoLeaderName = PublicString(info.leaderName)
-    local canReuseRoster = existing ~= nil and not forceRoster
+    local canReuseRoster = existing ~= nil and not forceRoster and not filters.sameClassRole
         and existing.partyGUID == pGUID and existing.numMembers == members
         and existing.rawLeaderName == infoLeaderName and infoLeaderName ~= nil
         and existing.leaderClass ~= nil
@@ -297,6 +300,14 @@ local function Capture(id, existing, forceRoster)
         leaderSpecID = leaderSpecName and W.FindSpec(leaderClass, leaderSpecName) or nil
         leaderLevel = leader and PublicNumber(leader.level)
         leaderRole = leader and PublicString(leader.assignedRole)
+        if members == 1 or row.numMembers == 1 then
+            local advertised = members == 1 and leader and PublicTable(leader.lfgRoles)
+            for _, role in ipairs(roles) do
+                local value = advertised and C.CleanValue(advertised[rolePrefsKeys[role]])
+                if type(value) ~= "boolean" then value = nil end
+                row[soloRoleKeys[role]] = value
+            end
+        end
         local prevCounts = row.rosterCounts
         local prevMemberCounts = row.memberCounts
         if prevMemberCounts and type(prevMemberCounts) == "table" and prevMemberCounts ~= prevCounts then
@@ -449,10 +460,14 @@ local function CollectParty(row, readSpecs, readClassRoles)
             end
         end
     end
-    if readClassRoles and row.numMembers == 1 and row.memberCounts then
+    if readClassRoles and row.numMembers == 1 then
         local class = row.leaderClass or next(classes)
         for _, role in ipairs(roles) do
-            if row.memberCounts[soloRoleKeys[role]] then F.AddClassRole(classes, class, role) end
+            local key = soloRoleKeys[role]
+            local advertised = row[key]
+            if advertised == true or (advertised == nil and row.memberCounts and row.memberCounts[key]) then
+                F.AddClassRole(classes, class, role)
+            end
         end
     end
     facts = Pop(setPool)
@@ -522,31 +537,44 @@ local function DecorateRow(row, needRoles, needParty, needClassRoles, notes)
     end
 end
 
+local function SingleRole(tank, healer, dps)
+    if tank and not healer and not dps then return "TANK" end
+    if healer and not tank and not dps then return "HEALER" end
+    if dps and not tank and not healer then return "DAMAGER" end
+end
+
 local function PlayerRole()
     local assigned = PublicString(UnitGroupRolesAssigned("player"))
     if soloRoleKeys[assigned] then return assigned end
     local selected = G:GetRoles()
     local tank, healer, dps
     if selected then tank, healer, dps = selected.tank, selected.healer, selected.dps end
+    local chosen = SingleRole(tank, healer, dps)
+    if chosen then return chosen end
+    local _, _, _, specRole = W.GetPlayerSpec()
+    specRole = PublicString(specRole)
+    if soloRoleKeys[specRole] then return specRole end
     if not (tank or healer or dps) then
         tank, healer, dps = UnitGetAvailableRoles("player")
         if C.IsSecret(tank) or C.IsSecret(healer) or C.IsSecret(dps) then return end
+        return SingleRole(tank, healer, dps)
     end
-    if tank and not healer and not dps then return "TANK" end
-    if healer and not tank and not dps then return "HEALER" end
-    if dps and not tank and not healer then return "DAMAGER" end
 end
 
-local function Rebuild(forcedChanged, onlyIDs)
+local function PrepareDecorateContext()
     scratchPlayer.class = (filters.sameClass or filters.sameClassRole) and PublicString(select(2, UnitClass("player"))) or nil
-    scratchPlayer.role = filters.sameClassRole and scratchPlayer.class and PlayerRole() or nil
+    scratchPlayer.role = filters.sameClassRole and scratchPlayer.class and (filters.sameClassRoleTarget or PlayerRole()) or nil
     local needClassRoles = scratchPlayer.role ~= nil
     local needParty = filters.bloodlust or filters.sameClass or filters.sameSpec or needClassRoles
         or (filters.includedClasses and next(filters.includedClasses) ~= nil)
     local needRoles = filters.tank or filters.healer or filters.dps
     local notes = NotesService()
     scratchPlayer.specID = filters.sameSpec and W.GetPlayerSpec() or nil
+    return needRoles, needParty, needClassRoles, notes
+end
 
+local function Rebuild(forcedChanged, onlyIDs)
+    local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
     if onlyIDs then
         for id in pairs(onlyIDs) do
             local row = records[id]
@@ -626,7 +654,13 @@ function R:Reset(nextCategory)
 end
 
 function R:SetFilters(source)
+    local wasMatchingRoles = filters.sameClassRole
     filters = P.Normalize(source, category)
+    if filters.sameClassRole and not wasMatchingRoles then
+        for id, row in pairs(records) do
+            if not row.isDelisted then dirtyIDs[id] = true end
+        end
+    end
     if category then self:InvalidateView() end
 end
 
@@ -689,16 +723,40 @@ local function MarkDelistedInPlace(id, prev, delistedGUID)
     end
 end
 
-local function PrepareDecorateContext()
-    scratchPlayer.class = (filters.sameClass or filters.sameClassRole) and PublicString(select(2, UnitClass("player"))) or nil
-    scratchPlayer.role = filters.sameClassRole and scratchPlayer.class and PlayerRole() or nil
-    local needClassRoles = scratchPlayer.role ~= nil
-    local needParty = filters.bloodlust or filters.sameClass or filters.sameSpec or needClassRoles
-        or (filters.includedClasses and next(filters.includedClasses) ~= nil)
-    local needRoles = filters.tank or filters.healer or filters.dps
-    local notes = NotesService()
-    scratchPlayer.specID = filters.sameSpec and W.GetPlayerSpec() or nil
-    return needRoles, needParty, needClassRoles, notes
+local function CheckRoleReturn(row, needRoles, needParty, needClassRoles, notes)
+    DecorateRow(row, needRoles, needParty, needClassRoles, notes)
+    local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
+    if F.Matches(row, filters, scratchPlayer, blockedSet) then roleReturns[#roleReturns + 1] = row end
+end
+
+local function PublishStableUpdates(needClassRoles)
+    if needClassRoles then
+        local count, kept = #visible, 0
+        for index = 1, count do
+            local row = visible[index]
+            local id = row.id
+            if not row.isDelisted and F.HasClassRole(row.classes, scratchPlayer) then
+                visibleByID[id], prevPos[id], prevRev[id] = nil, nil, nil
+                nextChanged[id] = true
+            else
+                kept = kept + 1
+                if kept ~= index then
+                    visible[kept], prevPos[id], nextChanged[id] = row, kept, true
+                end
+            end
+        end
+        for _, row in ipairs(roleReturns) do
+            kept = kept + 1
+            local id = row.id
+            visible[kept], visibleByID[id], prevPos[id], prevRev[id] = row, row, kept, row.rev
+            nextChanged[id] = true
+        end
+        for index = kept + 1, count do visible[index] = nil end
+        Wipe(roleReturns)
+    end
+    changed, nextChanged = nextChanged, changed
+    viewCache.rows, viewCache.byID, viewCache.changedKeys, viewCache.total = visible, visibleByID, changed, total
+    if next(changed) then G:Notify("results", changed) end
 end
 
 local function UpdateStableVisibleRow(id, prev, forceRoster, needRoles, needParty, needClassRoles, notes)
@@ -803,6 +861,8 @@ function R:Flush()
                     else
                         local reuse = prev and not prev.isDelisted and prev or nil
                         local prevLeaderKey = reuse and reuse.leaderKey
+                        local facts = needClassRoles and reuse and partyFacts[id]
+                        local wasExcluded = facts and F.HasClassRole(facts.classes, scratchPlayer)
                         local row, delistedGUID = Capture(id, reuse, pending[id] == true)
                         if not row then
                             local guid = delistedGUID or (prev and prev.partyGUID)
@@ -821,6 +881,7 @@ function R:Flush()
                             else
                                 records[id] = row
                             end
+                            if wasExcluded then CheckRoleReturn(row, needRoles, needParty, needClassRoles, notes) end
                         end
                     end
                 end
@@ -835,9 +896,7 @@ function R:Flush()
         for id in pairs(records) do
             if not scratchLiveIDs[id] and not visibleByID[id] then Store(id, nil) end
         end
-        changed, nextChanged = nextChanged, changed
-        viewCache.rows, viewCache.byID, viewCache.changedKeys, viewCache.total = visible, visibleByID, changed, total
-        if next(changed) then G:Notify("results", changed) end
+        PublishStableUpdates(needClassRoles)
     elseif next(pending) and not redraw and #visible > 0 then
         Wipe(nextChanged)
         local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
@@ -847,6 +906,8 @@ function R:Flush()
                 UpdateStableVisibleRow(id, prev, true, needRoles, needParty, needClassRoles, notes)
             else
                 local prevLeaderKey = prev and prev.leaderKey
+                local facts = needClassRoles and prev and not prev.isDelisted and partyFacts[id]
+                local wasExcluded = facts and F.HasClassRole(facts.classes, scratchPlayer)
                 local row, delistedGUID = Capture(id, prev, true)
                 if not row then
                     local guid = delistedGUID or (prev and prev.partyGUID)
@@ -860,12 +921,11 @@ function R:Flush()
                         TrackLeader(id, row.leaderKey, true)
                     end
                     records[id] = row
+                    if wasExcluded then CheckRoleReturn(row, needRoles, needParty, needClassRoles, notes) end
                 end
             end
         end
-        changed, nextChanged = nextChanged, changed
-        viewCache.rows, viewCache.byID, viewCache.changedKeys, viewCache.total = visible, visibleByID, changed, total
-        if next(changed) then G:Notify("results", changed) end
+        PublishStableUpdates(needClassRoles)
     elseif next(pending) or redraw then
         PurgeDelistedRecords()
         for id in pairs(pending) do
