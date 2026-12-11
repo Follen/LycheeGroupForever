@@ -1,5 +1,6 @@
 local _, G = ...
-local C = _G.LycheeGroupForever.Platform.Compat
+local A = _G.LycheeGroupForever
+local C = A.Platform.Compat
 local P = G.Preferences
 local S = { state = "idle", failures = 0 }
 G.Search = S
@@ -72,7 +73,8 @@ end
 function S:StartFromClick(category, activities)
     local id = P.CategoryID(category)
     if not id then return false, G:T("invalidActivity") end
-    local ids = G.Catalog:ResolveActivityIDs(id, activities)
+    local allLevels = A.Configuration and A.Configuration:GetSetting("searchAllLevels") == true or false
+    local ids = G.Catalog:ResolveSearchActivityIDs(id, activities, allLevels)
     if #ids == 0 then return false, G:T("invalidActivity") end
     self:SelectCategory(id)
     local request = { category = id, activities = ids }

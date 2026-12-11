@@ -765,6 +765,7 @@ local function TestAdapters(eq, fixture)
     eq(group:IsListingPending(), true)
     local listingTimer = timers[#timers]
     eq(listingTimer.cancelled, nil)
+    eq(listingTimer.at, now + 60)
     active = { activityIDs = { 805, 827 }, name = secret, voiceMode = 2, newPlayerFriendly = true }
     Emit("LFG_LIST_ACTIVE_ENTRY_UPDATE", true)
     eq(listingTimer.cancelled, true)
@@ -1163,11 +1164,63 @@ local function TestRaidCatalogMultiSelect(eq, fixture)
     eq(resolved[2], 1987)
 end
 
+local function TestAllLevelSearchScope(eq, fixture)
+    local env, load = fixture()
+    local playerLevel = 60
+    env.UnitLevel = function() return playerLevel end
+    local activities = {
+        [1984] = { categoryID = 2, fullName = "Lord's Hall", minLevelSuggestion = 13, maxLevelSuggestion = 20, orderIndex = 1 },
+        [805] = { categoryID = 2, fullName = "Scarlet Monastery", minLevelSuggestion = 28, maxLevelSuggestion = 40, orderIndex = 2 },
+        [830] = { categoryID = 2, fullName = "Stratholme", minLevelSuggestion = 58, maxLevelSuggestion = 60, orderIndex = 3 },
+        [831] = { categoryID = 2, fullName = "Scholomance", minLevelSuggestion = 58, maxLevelSuggestion = 60, orderIndex = 4 },
+        [838] = { categoryID = 114, fullName = "Onyxia's Lair", minLevelSuggestion = 60, maxLevelSuggestion = 60, orderIndex = 1 },
+    }
+    env.C_LFGList = {
+        GetAvailableCategories = function() return { 2, 114 } end,
+        GetLfgCategoryInfo = function(id) return { name = "Cat " .. id } end,
+        GetAvailableActivities = function(id)
+            if id == 2 then return { 1984, 805, 830, 831 } end
+            if id == 114 then return { 838 } end
+            return {}
+        end,
+        GetActivityInfoTable = function(id) return activities[id] end,
+        GetActivityGroupInfo = function() return nil end,
+    }
+    load("Locale", "Core/Events", "Core/Registry", "Core/Loader", "Platform/Compat", "Platform/WorldData",
+        "Configuration", "FindPreferences", "Core")
+    local G = LoadGroup(env, {}, "Domain/Preferences", "Catalog")
+
+    local at60 = G.Catalog:ResolveSearchActivityIDs(2, nil, false)
+    eq(#at60, 2, "level 60 All Dungeons searches only level-appropriate dungeons by default")
+    eq(at60[1], 831)
+    eq(at60[2], 830)
+
+    local allAt60 = G.Catalog:ResolveSearchActivityIDs(2, nil, true)
+    eq(#allAt60, 4, "allLevels enabled searches every dungeon in category")
+
+    local manualLow = G.Catalog:ResolveSearchActivityIDs(2, { 1984 }, false)
+    eq(#manualLow, 1, "manually selected low-level dungeon is never filtered out")
+    eq(manualLow[1], 1984)
+
+    playerLevel = 13
+    local at13 = G.Catalog:ResolveSearchActivityIDs(2, nil, false)
+    eq(#at13, 1, "level 13 All Dungeons searches only level 13 dungeon")
+    eq(at13[1], 1984)
+
+    local raidsAt13 = G.Catalog:ResolveSearchActivityIDs(114, nil, false)
+    eq(#raidsAt13, 1, "raid category keeps all raids even below suggested level")
+
+    playerLevel = 1
+    local fallback = G.Catalog:ResolveSearchActivityIDs(2, nil, false)
+    eq(#fallback, 4, "0 matching activities safely falls back to full category")
+end
+
 local function Suite(eq, fixture)
     TestDomain(eq)
     TestAdapters(eq, fixture)
     TestGroupTitle(eq, fixture)
     TestRaidCatalogMultiSelect(eq, fixture)
+    TestAllLevelSearchScope(eq, fixture)
 end
 
 if arg and type(arg[0]) == "string" and arg[0]:match("test_group_domain%.lua$") then

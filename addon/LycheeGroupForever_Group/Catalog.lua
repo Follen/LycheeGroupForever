@@ -255,6 +255,22 @@ function Catalog:ResolveActivityIDs(key, requested)
     return ids
 end
 
+function Catalog:ResolveSearchActivityIDs(key, requested, includeAllLevels)
+    if requested ~= nil then return self:ResolveActivityIDs(key, requested) end
+    local all = self:ResolveActivityIDs(key)
+    local category = self:GetCategory(key)
+    if not category or includeAllLevels or (category.id ~= 2 and category.id ~= 116) then return all end
+    local level = CurrentPlayerLevel()
+    if not level then return all end
+    local matched = {}
+    for _, activity in ipairs(self:GetActivities(category.id)) do
+        if self:IsRecommended(activity, level) then
+            matched[#matched + 1] = activity.id
+        end
+    end
+    return #matched > 0 and matched or all
+end
+
 function Catalog:GetFilteredActivityIDs(key)
     local category = self:GetCategory(key)
     if not category then return {} end

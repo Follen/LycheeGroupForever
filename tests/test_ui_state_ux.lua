@@ -3,7 +3,7 @@ local function Empty() return {} end
 
 local widget = {
     SetAllPoints = Noop, SetPoint = Noop, ClearAllPoints = Noop, SetSize = Noop, SetHeight = Noop, SetWidth = Noop,
-    SetFrameStrata = Noop, SetFrameLevel = Noop, EnableMouse = Noop, RegisterForClicks = Noop,
+    SetFrameStrata = Noop, SetFrameLevel = Noop, EnableMouse = Noop, RegisterForClicks = Noop, SetHitRectInsets = Noop,
     SetWordWrap = Noop, SetMaxLines = Noop, SetTexture = Noop, SetRotation = Noop, SetVertexColor = Noop, SetJustifyH = Noop, SetColorTexture = Noop,
     SetGutter = Noop, SetStyle = Noop, SetViewport = Noop, SetPixelOffset = Noop,
     SetRadius = Noop, SetSurfaceColors = Noop, SetTextColor = Noop,
@@ -62,7 +62,19 @@ local function Button(_, _, _, action)
     return button
 end
 
-local function TestPicker(eq, UI, host, ctx)
+local function Checkbox(_, onChange)
+    local box = Widget()
+    box.mark = Widget()
+    box.value = false
+    function box:SetValue(value) self.value = value == true end
+    function box:Toggle()
+        self.value = not self.value
+        if onChange then onChange(self.value) end
+    end
+    return box
+end
+
+local function TestPicker(eq, UI, host, ctx, A)
     local anchor, calls = Widget(), {}
     local function Confirm(category, ids, activities, groups)
         calls[#calls + 1] = { category = category, ids = ids, activities = activities, groups = groups }
@@ -81,6 +93,13 @@ local function TestPicker(eq, UI, host, ctx)
         end
     end
     picker:Open(anchor, 2, {}, {})
+    eq(picker.allLevelsCheck:IsShown(), true, "dungeon picker shows All levels toggle")
+    eq(picker.allLevelsCheck.value, false, "All levels defaults to off")
+    picker.allLevelsCheck:Toggle()
+    eq(picker.allLevelsCheck.value, true, "toggling All levels updates checkbox")
+    eq(A:GetSetting("searchAllLevels"), true, "toggling All levels persists setting")
+    picker.allLevelsCheck:Toggle()
+    eq(A:GetSetting("searchAllLevels"), false, "toggling All levels off persists setting")
     ConfirmAll("Empty Find selection")
     picker:Open(anchor, 2, { [805] = true }, {})
     eq(picker.confirm.enabled, true, "selected dungeon enables Search")
@@ -97,6 +116,7 @@ local function TestPicker(eq, UI, host, ctx)
     eq(picker.list.items[1], 827)
     picker:Close()
     picker:Open(anchor, 116, {}, {})
+    eq(picker.allLevelsCheck:IsShown(), true, "quest picker shows All levels toggle")
     eq(picker.reversed, false, "quests start in default order")
     picker:Close()
     picker:Open(anchor, 2, {}, {})
@@ -106,6 +126,7 @@ local function TestPicker(eq, UI, host, ctx)
 
     calls = {}
     picker:Open(anchor, 114, {}, {})
+    eq(picker.allLevelsCheck:IsShown(), false, "raid picker hides All levels toggle")
     eq(picker.multi, true, "Find raid category enables multi-select")
     eq(#picker.list.items, 2, "Find raid category lists individual raid sub-areas")
     picker:Choose(-838)
@@ -551,7 +572,9 @@ end
 
 return function(eq, fixture)
     local env, load = fixture()
-    local A = load("Locale", "Core/Events", "Platform/Compat")
+    local A = load("Locale", "Core/Events", "Platform/Compat", "Configuration")
+    function A:GetSetting(key) return self.Configuration:GetSetting(key) end
+    function A:SetSetting(key, value) return self.Configuration:SetSetting(key, value) end
     env.CreateFrame = Widget
     local first = { id = 805, groupKey = 805, name = "Graveyard" }
     local second = { id = 827, groupKey = 827, name = "Library" }
@@ -588,7 +611,7 @@ return function(eq, fixture)
     }
     local components = {
         Fill = Noop, Shadow = Noop, Element = Noop, Panel = Widget, Text = Widget, Icon = Widget, List = Widget,
-        IconButton = Button, Button = Button, Navigation = Button, GameIcon = Widget,
+        IconButton = Button, Button = Button, Navigation = Button, GameIcon = Widget, Checkbox = Checkbox,
         ChoiceTrigger = function(parent, width, action) return Button(parent, "", width, action) end,
         Field = Widget, TableHeader = Widget, MeasureTextWidth = function() return 48 end,
     }
@@ -602,7 +625,7 @@ return function(eq, fixture)
     end
     local host = { frame = Widget() }
     host.overlays = A.UI.OverlayHost:New(host.frame, ctx)
-    TestPicker(eq, A.UI, host, ctx)
+    TestPicker(eq, A.UI, host, ctx, A)
     TestDraft(eq, A.UI, host, ctx, group)
     TestWhispers(eq, env, group, host, ctx)
     TestCreateRoles(eq, env, A, host, ctx)

@@ -7,7 +7,7 @@ G.Listing = L
 
 local pending, result, snapshot
 local failures = { publish = "publishFailed", update = "updateFailed", remove = "removeFailed" }
-local timeout = 8
+local timeout = 60
 
 local function PublicTable(value)
     value = C.CleanValue(value)

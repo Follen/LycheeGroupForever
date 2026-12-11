@@ -100,8 +100,13 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     sortIcon:SetVertexColor(unpack(theme.muted))
     sortIcon:SetRotation(-math.pi / 2)
     sortIcon:SetPoint("LEFT", frame.title, "RIGHT", 8, -1)
+    local allLevelsCheck, allLevelsLabel
     local function SyncTitleSort()
-        local maxW = math.max(48, (picker.width or 364) - 96)
+        local reserve = 96
+        if allLevelsCheck and allLevelsCheck:IsShown() and allLevelsLabel then
+            reserve = reserve + math.ceil(C.MeasureTextWidth(allLevelsLabel)) + 38
+        end
+        local maxW = math.max(48, (picker.width or 364) - reserve)
         local w = math.min(maxW, math.ceil(C.MeasureTextWidth(frame.title)))
         frame.title:SetWidth(math.max(1, w))
         titleBtn:SetWidth(math.max(48, w + 24))
@@ -122,6 +127,60 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     end)
     local close = C.IconButton(frame, "close", 36, function() picker:Close() end)
     close:SetPoint("TOPRIGHT", -12, -12)
+    local function ReadAllLevels()
+        if A.GetSetting then return A:GetSetting("searchAllLevels") == true end
+        return A.Configuration and A.Configuration:GetSetting("searchAllLevels") == true or false
+    end
+    local function WriteAllLevels(value)
+        if A.SetSetting then A:SetSetting("searchAllLevels", value)
+        elseif A.Configuration then A.Configuration:SetSetting("searchAllLevels", value) end
+    end
+    local function ShowAllLevelsTooltip(btn)
+        if not UI.ShowHintTooltip then return end
+        local on = ReadAllLevels()
+        UI:ShowHintTooltip(btn, UI:T("allLevelsTitle"), UI:T("allLevelsDesc"), {
+            width = 256,
+            status = UI:T(on and "allLevelsOn" or "allLevelsOff"),
+            statusColor = on and theme.good or theme.dim,
+            rev = on and "on" or "off",
+        })
+    end
+    if not creating then
+        allLevelsLabel = C.Text(frame, UI:T("allLevels"), "font13", "muted")
+        allLevelsLabel:SetWordWrap(false)
+        allLevelsLabel:SetPoint("RIGHT", close, "LEFT", -8, 0)
+        allLevelsCheck = C.Checkbox(frame, function(value)
+            WriteAllLevels(value == true)
+            ctx:Color(allLevelsLabel, value and theme.text or theme.muted)
+            if allLevelsCheck:IsMouseOver() then ShowAllLevelsTooltip(allLevelsCheck) end
+        end, { size = 28, boxSize = 16, radius = 5 })
+        allLevelsCheck:SetPoint("RIGHT", allLevelsLabel, "LEFT", -2, 0)
+        allLevelsCheck:HookScript("OnEnter", ShowAllLevelsTooltip)
+        allLevelsCheck:HookScript("OnLeave", function(btn)
+            if UI.Tooltip and UI.Tooltip:IsOwned(btn) then UI:HideTooltip(true) end
+        end)
+        allLevelsCheck:Hide()
+        allLevelsLabel:Hide()
+        picker.allLevelsCheck = allLevelsCheck
+        picker.allLevelsLabel = allLevelsLabel
+    end
+    local function SyncAllLevelsToggle()
+        if not allLevelsCheck then return end
+        local group = UI:GetGroup()
+        local show = (picker.category == 2 or picker.category == 116)
+            and not (group and group.isGuideSandbox == true)
+        allLevelsCheck:SetShown(show)
+        allLevelsLabel:SetShown(show)
+        if show then
+            local on = ReadAllLevels()
+            ctx:SetText(allLevelsLabel, UI:T("allLevels"))
+            local labelW = math.ceil(C.MeasureTextWidth(allLevelsLabel))
+            allLevelsLabel:SetWidth(math.max(1, labelW + 2))
+            ctx:Color(allLevelsLabel, on and theme.text or theme.muted)
+            allLevelsCheck:SetValue(on)
+            allLevelsCheck:SetHitRectInsets(0, -(labelW + 10), 0, 0)
+        end
+    end
     local body = CreateFrame("Frame", nil, frame)
     body:SetPoint("TOPLEFT", 20, -64)
     body:SetPoint("BOTTOMRIGHT", -20, 20)
@@ -367,6 +426,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         self.reversed = self.reversedByCategory[category] == true
         local name = UI:PageCategory(category)
         ctx:SetText(frame.title, name)
+        SyncAllLevelsToggle()
         SyncTitleSort()
         ctx:SetText(message, UI:PageText("noActivities"))
         if all then ctx:SetText(all.label, UI:PageText("allActivities", name)) end
@@ -461,6 +521,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         reflow = function() picker:Reflow(false) end,
         onClose = function()
             ctx.Motion:FinishPlacement(frame)
+            if allLevelsCheck and UI.Tooltip and UI.Tooltip:IsOwned(allLevelsCheck) then UI:HideTooltip(true) end
             list:Clear()
             picker.anchor, picker.catalog, picker.options = nil, nil, nil
             picker.activities, picker.groups = nil, nil
