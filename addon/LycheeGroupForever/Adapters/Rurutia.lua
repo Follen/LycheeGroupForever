@@ -109,17 +109,16 @@ function R:ApplyLayout(view)
     record.text:SetJustifyH("RIGHT")
 
     if qgActive then
-        if hbActive then
-            if self.qgRecord ~= qg then
-                if self.qgRecord and self.qgPoints then RestorePoints(self.qgRecord.frame, self.qgPoints) end
-                self.qgRecord = qg
-                self.qgPoints = SavePoints(qg.frame)
-            end
+        if self.qgRecord ~= qg then
+            if self.qgRecord and self.qgPoints then RestorePoints(self.qgRecord.frame, self.qgPoints) end
+            self.qgRecord = qg
+            self.qgPoints = SavePoints(qg.frame)
+        end
+        if self.originalPoints and #self.originalPoints > 0 then
+            RestorePoints(qg.frame, self.originalPoints)
+        elseif hbActive then
             qg.frame:ClearAllPoints()
             qg.frame:SetPoint("RIGHT", hb.frame, "LEFT", -6, 0)
-        elseif self.qgRecord and self.qgPoints then
-            RestorePoints(self.qgRecord.frame, self.qgPoints)
-            self.qgRecord, self.qgPoints = nil, nil
         end
         record.frame:ClearAllPoints()
         record.frame:SetPoint("RIGHT", qg.frame, "LEFT", -10, 0)
@@ -131,6 +130,8 @@ function R:ApplyLayout(view)
         if hbActive then
             record.frame:ClearAllPoints()
             record.frame:SetPoint("RIGHT", hb.frame, "LEFT", -6, 0)
+        elseif self.originalPoints and #self.originalPoints > 0 then
+            RestorePoints(record.frame, self.originalPoints)
         end
     end
 end

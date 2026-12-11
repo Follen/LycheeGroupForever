@@ -135,4 +135,73 @@ return function(Equal, Fixture)
     Equal(R.record, nil, "Sync(nil) releases attachment when RurutiaSuite is unavailable")
     Equal(detachedCount >= 1, true, "Sync(nil) calls API:Detach")
     Equal(meetingText:GetText(), "MeetingStone", "Restore puts back original label text")
+
+    local uiParent = MakeFrame({ width = 1920, height = 1080 })
+    local qgFrame = MakeFrame({
+        width = 76, height = 20, top = 700,
+        points = { { "TOP", uiParent, "TOP", -475.5, -2 } },
+    })
+    local msFrame = MakeFrame({
+        width = 77, height = 20, top = 700,
+        points = { { "TOP", uiParent, "TOP", -396, -2 } },
+    })
+    local hbFrame = MakeFrame({
+        width = 60, height = 20, top = 700,
+        points = { { "TOP", uiParent, "TOP", -324.5, -2 } },
+    })
+    local qgRecord = { active = true, frame = qgFrame, icon = MakeFrame({ width = 23, height = 23 }), text = MakeText("Polestar") }
+    local msRecord = { active = true, frame = msFrame, icon = MakeFrame({ width = 23, height = 23 }), text = MakeText("MeetingStone") }
+    local hbRecord = { active = true, frame = hbFrame, icon = MakeFrame({ width = 30, height = 31 }), text = MakeText("Handbook") }
+    local layoutView = {
+        records = { questguide = qgRecord, meetingstone = msRecord, handbook = hbRecord },
+        HideTooltip = function() end,
+    }
+
+    R:Sync(layoutView)
+    local qgP, qgRel, qgRP, qgX = qgFrame:GetPoint(1)
+    Equal(qgP, "TOP", "questguide moves to meetingstone original anchor point")
+    Equal(qgRel, uiParent, "questguide stays anchored to UIParent")
+    Equal(qgRP, "TOP", "questguide preserves relative point")
+    Equal(qgX, -396, "questguide occupies meetingstone slot x when handbook is enabled")
+    local msP, msRel, msRP, msX = msFrame:GetPoint(1)
+    Equal(msP, "RIGHT", "lychee anchors its right edge to questguide")
+    Equal(msRel, qgFrame, "lychee anchors to questguide frame")
+    Equal(msRP, "LEFT", "lychee anchors to questguide left edge")
+    Equal(msX, -10, "lychee keeps -10 gap left of questguide")
+
+    hbRecord.active = false
+    hbFrame:Hide()
+    R:Sync(layoutView)
+    local qgP2, _, _, qgX2 = qgFrame:GetPoint(1)
+    Equal(qgP2, "TOP", "disabling handbook keeps questguide anchor type")
+    Equal(qgX2, -396, "disabling handbook does not shift questguide left")
+    local msP2, msRel2, _, msX2 = msFrame:GetPoint(1)
+    Equal(msP2, "RIGHT", "disabling handbook keeps lychee anchored to questguide")
+    Equal(msRel2, qgFrame, "disabling handbook keeps lychee attached to questguide")
+    Equal(msX2, -10, "disabling handbook does not shift lychee left")
+
+    qgRecord.active = false
+    qgFrame:Hide()
+    R:Sync(layoutView)
+    local qgRestoredP, _, _, qgRestoredX = qgFrame:GetPoint(1)
+    Equal(qgRestoredP, "TOP", "hiding questguide restores its original point")
+    Equal(qgRestoredX, -475.5, "hiding questguide restores its original RS x coordinate")
+    local msSoloP, msSoloRel, _, msSoloX = msFrame:GetPoint(1)
+    Equal(msSoloP, "TOP", "hiding both neighbors restores lychee to meetingstone slot")
+    Equal(msSoloRel, uiParent, "hiding both neighbors restores lychee parent anchor")
+    Equal(msSoloX, -396, "hiding both neighbors keeps lychee at meetingstone x")
+
+    hbRecord.active = true
+    hbFrame:Show()
+    R:Sync(layoutView)
+    local msHbP, msHbRel, msHbRP, msHbX = msFrame:GetPoint(1)
+    Equal(msHbP, "RIGHT", "only handbook active anchors lychee right to handbook")
+    Equal(msHbRel, hbFrame, "only handbook active anchors lychee to handbook frame")
+    Equal(msHbRP, "LEFT", "only handbook active anchors to handbook left edge")
+    Equal(msHbX, -6, "only handbook active keeps -6 gap left of handbook")
+
+    R:Release()
+    local msEndP, _, _, msEndX = msFrame:GetPoint(1)
+    Equal(msEndP, "TOP", "Release restores meetingstone original point")
+    Equal(msEndX, -396, "Release restores meetingstone original x coordinate")
 end
