@@ -103,7 +103,8 @@ return function(eq, fixture)
     function group:GetApplications() return { app } end
     function group:GetApplicationForGUID(guid) if guid == app.partyGUID then return app end end
 
-    local page = A.UI.Pages.find({ Element = Noop }, Widget(), ctx)
+    local host = { Element = Noop, overlays = { HasModal = Noop } }
+    local page = A.UI.Pages.find(host, Widget(), ctx)
     page.group, page.category = group, 2
     page:SyncApplications()
     page:UpdateResults(nil, true)
@@ -206,6 +207,13 @@ return function(eq, fixture)
 
     local whispered = 0
     function group:WhisperResult() whispered = whispered + 1; return true end
+    result.filterMismatch = true
+    page:UpdateResults(nil, true)
+    eq(row.alpha, 0.65, "live mismatch is dimmed")
+    page:Select(17, "LeftButton", row)
+    row._hitVisible = true
+    row.scripts.OnDoubleClick(row, "LeftButton")
+    eq(whispered, 1, "live mismatch still allows double-click whisper")
     result.isDelisted, result.isLychee, result.numMembers = true, true, 1
     function group:GetApplicationForGUID() return nil end
     page:UpdateResults(nil, true)
@@ -214,13 +222,106 @@ return function(eq, fixture)
     page:Select(17, "LeftButton", row)
     row._hitVisible = true
     row.scripts.OnDoubleClick(row, "LeftButton")
-    eq(whispered, 0, "double-click on delisted row does nothing")
+    eq(whispered, 1, "double-click on delisted row does nothing")
     page:Select(17, "RightButton", row)
     eq(FindMenuItem(openedMenu, "apply"), nil, "delisted row omits apply action")
     eq(FindMenuItem(openedMenu, "invite"), nil, "delisted row omits invite action")
     local whisperItem = FindMenuItem(openedMenu, "whisper")
     eq(whisperItem ~= nil and whisperItem.disabled == true, true, "delisted row disables whisper action")
-    result.isDelisted = false
+    result.isDelisted, result.filterMismatch = false, nil
     page:UpdateResults(nil, true)
     eq(row.alpha, 1, "reused live row restores full alpha")
+    setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Tooltip.lua")), env)()
+    local tip = A.UI.Tooltip
+    local reads, fades, closes = 0, 0, 0
+    local details = { members = {} }
+    function group:GetResultDetails(id)
+        eq(id, 17)
+        reads = reads + 1
+        return details
+    end
+    function host:IsOpen() return true end
+    function host:GetContext() return ctx end
+    function host:GetGroup() return group end
+    function host.overlays:Register(_, frame, options)
+        self.frame, self.options = frame, options
+    end
+    function host.overlays:Show()
+        self.frame:Show()
+        self.options.reflow()
+    end
+    function host.overlays:Close()
+        closes = closes + 1
+        self.frame:Hide()
+        self.options.onClose()
+        return true
+    end
+    function A.UI:ShowTooltip(anchor, data, opts) return tip:Show(host, anchor, data, opts) end
+    ctx.IsMenuOpen, ctx.C.Shadow = Noop, Noop
+    ctx.Motion = { Stop = Noop, Alpha = function() fades = fades + 1 end }
+    theme.tooltipGroupWidth, theme.tooltipMaxHeight = 360, 240
+    env.UIParent = Widget()
+    env.GetCursorPosition = function() return 10, 20 end
+    widget.SetFrameStrata, widget.EnableMouse, widget.SetScrollChild, widget.EnableMouseWheel = Noop, Noop, Noop, Noop
+    widget.CreateTexture, widget.SetColorTexture, widget.GetRect = Widget, Noop, Noop
+    widget.RegisterEvent, widget.UnregisterEvent, widget.IsVisible = Noop, Noop, widget.IsShown
+    function widget:GetEffectiveScale() return 1 end
+    function widget:GetWidth() return 1024 end
+    function widget:GetHeight() return 768 end
+    function widget:GetVerticalScroll() return self.scrollY or 0 end
+    function widget:SetVerticalScroll(value) self.scrollY = value end
+    function widget:GetVerticalScrollRange() return self.range or 100 end
+    tip.Listing = Noop
+    local player
+    function tip:Player(member) player = member end
+    result.rev = 1
+    page:Tooltip(row, 17)
+    eq(tip:IsOwned(row), true)
+    eq(reads, 1)
+    local track = tip.frame.scripts.OnUpdate
+    tip.scroll:SetVerticalScroll(72)
+    page:UpdateResults(nil, true)
+    eq(reads, 1, "unchanged listing skips detail fetch")
+    result.rev, details, result.leaderName = 2, { members = {} }, nil
+    page:UpdateResults({ [17] = true })
+    eq(tip.details, details)
+    eq(reads, 2, "search details refresh even while the leader name is unavailable")
+    eq(tip.leader, nil)
+    eq(tip.scroll:GetVerticalScroll(), 72)
+    eq(tip.frame.scripts.OnUpdate, track, "live revision preserves mouse tracking")
+    local cached, member = details, { name = "Another Member" }
+    tip:Pin()
+    tip.member = member
+    result.rev, details = 3, nil
+    page:UpdateResults({ [17] = true })
+    eq(tip.details, cached, "missing live detail keeps the last successful result")
+    eq(reads, 3)
+    eq(player, member)
+    eq(tip.scroll:GetVerticalScroll(), 72)
+    result.isDelisted, result.rev = true, 4
+    tip.scroll.range = 40
+    page:UpdateResults({ [17] = true })
+    eq(tip.scroll:GetVerticalScroll(), 40, "delist clamps the previous offset")
+    eq(tip.details, cached)
+    eq(reads, 3, "delist skips detail fetch")
+    eq(tip.member, member)
+    eq(tip.pinned, true)
+    eq(fades, 1)
+    eq(closes, 0)
+    result.partyGUID, result.isDelisted = "new-party", false
+    page:UpdateResults(nil, true)
+    eq(tip.details == cached, false, "reused listing ID cannot inherit another party's details")
+    eq(tip.member, nil)
+    eq(tip.pinned, nil)
+    eq(tip.scroll:GetVerticalScroll(), 0)
+    eq(closes, 1)
+    tip:Hide(true)
+    result.rev = 5
+    page:UpdateResults({ [17] = true })
+    eq(tip:IsOwned(row), false, "result updates cannot reopen a closed tooltip")
+    eq(page.tooltipRow, nil)
+    eq(page.tooltipID, nil)
+    eq(tip.listingID, nil)
+    eq(tip.partyGUID, nil)
+    eq(tip.dataRev, nil)
 end

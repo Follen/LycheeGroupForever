@@ -12,7 +12,10 @@ local work = {
         G.Relations:Invalidate()
         if G.Search.state == "done" then
             if C.InChatLockdown() then G.Results:Reset(G.Search.category)
-            elseif G:HasViews("search") then G.Results:QueueFull() end
+            elseif G:HasViews("search") then
+                G.Results:QueueBackgroundRefresh()
+                G.Results:QueueDecorations()
+            end
         end
         if not G.Listing:IsPending() then
             G.Listing:Restore()
@@ -33,7 +36,6 @@ end
 local dispatch = {
     LFG_LIST_AVAILABILITY_UPDATE = function()
         G.Catalog:Invalidate()
-        if G:HasViews("search") and G.Search.state == "done" then G.Results:QueueFull() end
         if not G.Listing:IsPending() then
             G.Listing:Restore()
             G.Apply:SyncListing()
@@ -63,8 +65,16 @@ local dispatch = {
     PARTY_LEADER_CHANGED = CheckListingAuthority,
     PLAYER_TALENT_UPDATE = function() G.Results:InvalidatePlayerRole() end,
     ACTIVE_TALENT_GROUP_CHANGED = function() G.Results:InvalidatePlayerRole() end,
-    PLAYER_LEVEL_UP = function() G.Results:InvalidateView() end,
-    ACTIVE_PLAYER_SPECIALIZATION_CHANGED = function() G.Results:InvalidateView() end,
+    PLAYER_LEVEL_UP = function()
+        if not G:HasViews("search") or G.Search.state ~= "done" then return end
+        local filters = G:GetFilters()
+        if filters.minLevel or filters.maxLevel then G.Results:QueueDecorations() end
+    end,
+    ACTIVE_PLAYER_SPECIALIZATION_CHANGED = function()
+        if not G:HasViews("search") or G.Search.state ~= "done" then return end
+        local filters = G:GetFilters()
+        if filters.sameSpec or filters.sameClassRole then G.Results:QueueDecorations() end
+    end,
     ADDON_RESTRICTION_STATE_CHANGED = function() Game:Schedule("groupRestriction", 0) end,
     CHAT_MSG_ADDON = function(...) if G.Apply then G.Apply:OnAddonMessage(...) end end,
     CHAT_MSG_WHISPER = function(...) G.WhisperMonitor:OnWhisperIncoming(...) end,
@@ -116,7 +126,7 @@ local function OnEvent(_, event, ...)
         local source = G.Relations.events[event]
         if source then
             G.Relations:Invalidate(source)
-            G.Results:InvalidateView()
+            if G:HasViews("search") and G.Search.state == "done" then G.Results:QueueDecorations() end
             G:Notify("relations")
         end
     end

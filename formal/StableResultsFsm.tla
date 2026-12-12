@@ -1,152 +1,143 @@
 ---- MODULE StableResultsFsm ----
 EXTENDS Naturals, FiniteSets, Sequences
 
-CONSTANTS Mutation
-VARIABLES visibleOrder, delisted, partyFactsHeld, nativeLive, notifiedDelist, rowAlphaDimmed, badInteraction, orderShiftedOnLiveUpdate, resurrectedDelisted
+CONSTANT Mutation
+VARIABLES visibleOrder, nativeLive, cachedLive, matches, blocked, delisted,
+          partyFactsHeld, rowAlphaDimmed, mismatch, badInteraction,
+          prefixLost, invalidAppend, resurrected, missedRead
 
 Listings == {1, 2, 3}
-
-InSeq(s, x) == \E i \in 1..Len(s) : s[i] = x
-
-RemoveFromSeq(s, x) ==
-    SelectSeq(s, LAMBDA e : e # x)
-
-ReverseSeq(s) ==
-    [i \in 1..Len(s) |-> s[Len(s) - i + 1]]
+IDs(s) == {s[i] : i \in 1..Len(s)}
+Ordered(ids) == SelectSeq(<<1, 2, 3>>, LAMBDA id : id \in ids)
+Toggle(ids, id) == IF id \in ids THEN ids \ {id} ELSE ids \cup {id}
+Eligible(live, accepted) == (live \cap accepted) \ blocked
+Prefix(a, b) == Len(a) <= Len(b) /\ SubSeq(b, 1, Len(a)) = a
 
 Init ==
+    /\ nativeLive \in SUBSET Listings
+    /\ matches \in SUBSET Listings
+    /\ blocked \in {{}, {3}}
     /\ visibleOrder = <<>>
-    /\ delisted = [id \in Listings |-> FALSE]
-    /\ partyFactsHeld = [id \in Listings |-> FALSE]
-    /\ nativeLive \in [Listings -> BOOLEAN]
-    /\ notifiedDelist = {}
-    /\ rowAlphaDimmed = [id \in Listings |-> FALSE]
+    /\ cachedLive = {}
+    /\ delisted = {}
+    /\ partyFactsHeld = {}
+    /\ rowAlphaDimmed = {}
+    /\ mismatch = {}
     /\ badInteraction = FALSE
-    /\ orderShiftedOnLiveUpdate = FALSE
-    /\ resurrectedDelisted = FALSE
+    /\ prefixLost = FALSE
+    /\ invalidAppend = FALSE
+    /\ resurrected = FALSE
+    /\ missedRead = FALSE
 
-ExplicitSearchRefresh ==
-    \E nextOrder \in {<<>>, <<1>>, <<2>>, <<1, 2>>, <<2, 1>>, <<1, 2, 3>>, <<3, 2, 1>>} :
-        /\ \A i \in 1..Len(nextOrder) : nativeLive[nextOrder[i]]
-        /\ visibleOrder' = nextOrder
-        /\ delisted' = [id \in Listings |-> FALSE]
-        /\ partyFactsHeld' = [id \in Listings |-> InSeq(nextOrder, id)]
-        /\ notifiedDelist' = {}
-        /\ rowAlphaDimmed' = IF Mutation = "skip-dim-reset-on-refresh"
-                             THEN rowAlphaDimmed
-                             ELSE [id \in Listings |-> FALSE]
-        /\ UNCHANGED <<nativeLive, badInteraction, orderShiftedOnLiveUpdate, resurrectedDelisted>>
+NativeChange ==
+    /\ \E id \in Listings : nativeLive' = Toggle(nativeLive, id)
+    /\ UNCHANGED <<visibleOrder, cachedLive, matches, blocked, delisted, partyFactsHeld,
+                   rowAlphaDimmed, mismatch, badInteraction, prefixLost, invalidAppend, resurrected, missedRead>>
 
-ExplicitFilterRedraw ==
-    /\ \E id \in Listings : delisted[id]
-    /\ LET nextOrder == SelectSeq(visibleOrder, LAMBDA id : ~delisted[id] /\ nativeLive[id])
-       IN /\ visibleOrder' = nextOrder
-          /\ delisted' = IF Mutation = "leave-orphan-delisted-on-redraw"
-                         THEN delisted
-                         ELSE [id \in Listings |-> FALSE]
-          /\ partyFactsHeld' = [id \in Listings |-> IF InSeq(nextOrder, id) THEN partyFactsHeld[id] ELSE FALSE]
-          /\ rowAlphaDimmed' = [id \in Listings |-> FALSE]
-          /\ UNCHANGED <<nativeLive, notifiedDelist, badInteraction, orderShiftedOnLiveUpdate, resurrectedDelisted>>
+Rebuild(live) ==
+    /\ cachedLive' = live
+    /\ visibleOrder' = Ordered(Eligible(live, matches))
+    /\ delisted' = IF Mutation = "leave-orphan-delisted-on-redraw" THEN delisted ELSE {}
+    /\ partyFactsHeld' = live
+    /\ rowAlphaDimmed' = IF Mutation = "skip-dim-reset-on-refresh" THEN rowAlphaDimmed ELSE {}
+    /\ mismatch' = {}
+    /\ UNCHANGED <<nativeLive, matches, blocked, badInteraction, prefixLost, invalidAppend, resurrected>>
 
-NativeDelist ==
-    \E id \in Listings :
-        /\ nativeLive[id]
-        /\ nativeLive' = [nativeLive EXCEPT ![id] = FALSE]
-        /\ UNCHANGED <<visibleOrder, delisted, partyFactsHeld, notifiedDelist, rowAlphaDimmed, badInteraction, orderShiftedOnLiveUpdate, resurrectedDelisted>>
+ExplicitSearchRefresh == Rebuild(nativeLive) /\ UNCHANGED missedRead
+ExplicitFilterRedraw == Rebuild(cachedLive) /\ UNCHANGED missedRead
 
-NativeRelist ==
-    \E id \in Listings :
-        /\ ~nativeLive[id]
-        /\ nativeLive' = [nativeLive EXCEPT ![id] = TRUE]
-        /\ UNCHANGED <<visibleOrder, delisted, partyFactsHeld, notifiedDelist, rowAlphaDimmed, badInteraction, orderShiftedOnLiveUpdate, resurrectedDelisted>>
+LiveOrder(kind, live, accepted) ==
+    LET allowed == Eligible(live, accepted)
+        additions == Ordered(allowed \ IDs(visibleOrder))
+        normal == visibleOrder \o additions
+    IN CASE Mutation = "remove-delisted-on-pending" /\ kind = "pending" ->
+                SelectSeq(normal, LAMBDA id : id \in live)
+         [] Mutation = "reorder-on-pending-update" /\ kind = "pending" ->
+                [i \in 1..Len(normal) |-> normal[Len(normal) - i + 1]]
+         [] Mutation = "full-refresh-on-background-event" /\ kind = "background" -> Ordered(allowed)
+         [] Mutation = "rebuild-on-social-event" /\ kind = "decorate" -> Ordered(allowed)
+         [] Mutation = "remove-mismatch-on-role-update" /\ kind = "decorate" ->
+                SelectSeq(normal, LAMBDA id : id \notin live \/ id \in accepted)
+         [] Mutation = "prepend-append-row" -> additions \o visibleOrder
+         [] Mutation = "duplicate-append-row" -> normal \o additions
+         [] Mutation = "append-blocked-row" -> normal \o Ordered(live \cap blocked)
+         [] Mutation = "append-delisted-row" -> normal \o Ordered(delisted)
+         [] Mutation = "omit-eligible-row" -> visibleOrder
+         [] OTHER -> normal
+
+PublishStable(kind, live, accepted) ==
+    /\ cachedLive' = live
+    /\ matches' = accepted
+    /\ visibleOrder' = LiveOrder(kind, live, accepted)
+    /\ delisted' = IDs(visibleOrder) \ live
+    /\ partyFactsHeld' = IF Mutation = "leak-party-facts-on-delist" THEN partyFactsHeld \cup live ELSE live
+    /\ mismatch' = IF Mutation = "skip-mismatch-update" THEN mismatch
+                   ELSE (IDs(visibleOrder') \cap live) \ accepted
+    /\ rowAlphaDimmed' = delisted'
+    /\ prefixLost' = ~Prefix(visibleOrder, visibleOrder')
+    /\ invalidAppend' = \E i \in (Len(visibleOrder) + 1)..Len(visibleOrder') :
+           visibleOrder'[i] \notin Eligible(live, accepted) \ IDs(visibleOrder)
+    /\ resurrected' = ~(delisted \subseteq delisted')
+    /\ UNCHANGED <<nativeLive, blocked, badInteraction>>
 
 LivePendingUpdate ==
-    \E id \in Listings :
-        /\ InSeq(visibleOrder, id)
-        /\ IF delisted[id] THEN
-               IF Mutation = "resurrect-delisted-row" /\ nativeLive[id] THEN
-                   /\ delisted' = [delisted EXCEPT ![id] = FALSE]
-                   /\ rowAlphaDimmed' = [rowAlphaDimmed EXCEPT ![id] = FALSE]
-                   /\ resurrectedDelisted' = TRUE
-                   /\ UNCHANGED <<visibleOrder, partyFactsHeld, nativeLive, notifiedDelist, badInteraction, orderShiftedOnLiveUpdate>>
-               ELSE
-                   UNCHANGED <<visibleOrder, delisted, partyFactsHeld, nativeLive, notifiedDelist, rowAlphaDimmed, badInteraction, orderShiftedOnLiveUpdate, resurrectedDelisted>>
-           ELSE IF ~nativeLive[id] THEN
-               IF Mutation = "remove-delisted-on-pending" THEN
-                   /\ visibleOrder' = RemoveFromSeq(visibleOrder, id)
-                   /\ partyFactsHeld' = [partyFactsHeld EXCEPT ![id] = FALSE]
-                   /\ notifiedDelist' = notifiedDelist \cup {id}
-                   /\ orderShiftedOnLiveUpdate' = TRUE
-                   /\ UNCHANGED <<delisted, nativeLive, rowAlphaDimmed, badInteraction, resurrectedDelisted>>
-               ELSE
-                   /\ delisted' = [delisted EXCEPT ![id] = TRUE]
-                   /\ partyFactsHeld' = IF Mutation = "leak-party-facts-on-delist"
-                                        THEN partyFactsHeld
-                                        ELSE [partyFactsHeld EXCEPT ![id] = FALSE]
-                   /\ notifiedDelist' = notifiedDelist \cup {id}
-                   /\ rowAlphaDimmed' = [rowAlphaDimmed EXCEPT ![id] = TRUE]
-                   /\ UNCHANGED <<visibleOrder, nativeLive, badInteraction, orderShiftedOnLiveUpdate, resurrectedDelisted>>
-           ELSE
-               IF Mutation = "reorder-on-pending-update" /\ Len(visibleOrder) > 1 THEN
-                   /\ visibleOrder' = ReverseSeq(visibleOrder)
-                   /\ orderShiftedOnLiveUpdate' = TRUE
-                   /\ UNCHANGED <<delisted, partyFactsHeld, nativeLive, notifiedDelist, rowAlphaDimmed, badInteraction, resurrectedDelisted>>
-               ELSE
-                   UNCHANGED <<visibleOrder, delisted, partyFactsHeld, nativeLive, notifiedDelist, rowAlphaDimmed, badInteraction, orderShiftedOnLiveUpdate, resurrectedDelisted>>
+    /\ \E id \in cachedLive \cup delisted :
+        LET live == IF Mutation = "resurrect-delisted-row" /\ id \in nativeLive
+                    THEN cachedLive \cup {id}
+                    ELSE IF id \in nativeLive THEN cachedLive ELSE cachedLive \ {id}
+        IN PublishStable("pending", live, matches)
+    /\ UNCHANGED missedRead
+
+LiveDecorationRefresh ==
+    /\ \E accepted \in {matches} \cup {Toggle(matches, id) : id \in Listings} :
+           PublishStable("decorate", cachedLive, accepted)
+    /\ UNCHANGED missedRead
+
+BackgroundLive == nativeLive \ delisted
 
 LiveBackgroundRefresh ==
-    IF visibleOrder = <<>> THEN
-        ExplicitSearchRefresh
-    ELSE IF Mutation = "full-refresh-on-background-event" /\ \E i \in 1..Len(visibleOrder) : ~nativeLive[visibleOrder[i]] THEN
-        LET nextOrder == SelectSeq(visibleOrder, LAMBDA id : nativeLive[id])
-        IN /\ visibleOrder' = nextOrder
-           /\ delisted' = [id \in Listings |-> FALSE]
-           /\ partyFactsHeld' = [id \in Listings |-> IF InSeq(nextOrder, id) THEN partyFactsHeld[id] ELSE FALSE]
-           /\ rowAlphaDimmed' = [id \in Listings |-> FALSE]
-           /\ orderShiftedOnLiveUpdate' = TRUE
-           /\ UNCHANGED <<nativeLive, notifiedDelist, badInteraction, resurrectedDelisted>>
-    ELSE
-        LET newlyDelisted == {id \in Listings : InSeq(visibleOrder, id) /\ ~delisted[id] /\ ~nativeLive[id]}
-        IN /\ delisted' = [id \in Listings |-> delisted[id] \/ (id \in newlyDelisted)]
-           /\ partyFactsHeld' = [id \in Listings |-> IF id \in newlyDelisted /\ Mutation # "leak-party-facts-on-delist"
-                                                     THEN FALSE ELSE partyFactsHeld[id]]
-           /\ notifiedDelist' = notifiedDelist \cup newlyDelisted
-           /\ rowAlphaDimmed' = [id \in Listings |-> rowAlphaDimmed[id] \/ (id \in newlyDelisted)]
-           /\ UNCHANGED <<visibleOrder, nativeLive, badInteraction, orderShiftedOnLiveUpdate, resurrectedDelisted>>
+    /\ IF visibleOrder = <<>> THEN Rebuild(BackgroundLive)
+       ELSE PublishStable("background", BackgroundLive, matches)
+    /\ UNCHANGED missedRead
+
+CombinedBackgroundDecoration ==
+    /\ visibleOrder # <<>>
+    /\ LET live == IF Mutation = "drop-bg-read-on-combined-flush" THEN cachedLive ELSE BackgroundLive
+       IN \E id \in Listings : PublishStable("decorate", live, Toggle(matches, id))
+    /\ missedRead' = (cachedLive' # BackgroundLive)
+
+CombinedBackgroundRebuild ==
+    /\ Rebuild(IF Mutation = "drop-bg-read-on-rebuild" THEN cachedLive ELSE BackgroundLive)
+    /\ missedRead' = (cachedLive' # BackgroundLive)
 
 UserInteract ==
-    \E id \in Listings :
-        /\ InSeq(visibleOrder, id)
-        /\ IF delisted[id] THEN
-               /\ Mutation = "allow-click-delisted-row"
-               /\ badInteraction' = TRUE
-               /\ UNCHANGED <<visibleOrder, delisted, partyFactsHeld, nativeLive, notifiedDelist, rowAlphaDimmed, orderShiftedOnLiveUpdate, resurrectedDelisted>>
-           ELSE
-               UNCHANGED <<visibleOrder, delisted, partyFactsHeld, nativeLive, notifiedDelist, rowAlphaDimmed, badInteraction, orderShiftedOnLiveUpdate, resurrectedDelisted>>
+    /\ \E id \in IDs(visibleOrder) :
+           badInteraction' = (id \in delisted /\ Mutation = "allow-click-delisted-row")
+    /\ UNCHANGED <<visibleOrder, nativeLive, cachedLive, matches, blocked, delisted, partyFactsHeld,
+                   rowAlphaDimmed, mismatch, prefixLost, invalidAppend, resurrected, missedRead>>
 
 Next ==
+    \/ NativeChange
     \/ ExplicitSearchRefresh
     \/ ExplicitFilterRedraw
-    \/ NativeDelist
-    \/ NativeRelist
     \/ LivePendingUpdate
+    \/ LiveDecorationRefresh
     \/ LiveBackgroundRefresh
+    \/ CombinedBackgroundDecoration
+    \/ CombinedBackgroundRebuild
     \/ UserInteract
 
-StableOrderOnLiveUpdates == ~orderShiftedOnLiveUpdate
-
-DelistedReleasesPartyFacts ==
-    \A id \in Listings : delisted[id] => ~partyFactsHeld[id]
-
-DelistedMonotonicUntilRefresh == ~resurrectedDelisted
-
+StableOrderOnLiveUpdates == ~prefixLost
+OnlyEligibleAppends == ~invalidAppend
+EligibleRowsVisible == Eligible(cachedLive, matches) \subseteq IDs(visibleOrder)
+CombinedReadsNativeResults == ~missedRead
+MismatchExact == mismatch = (IDs(visibleOrder) \cap cachedLive) \ matches
+DelistedReleasesPartyFacts == delisted \cap partyFactsHeld = {}
+DelistedMonotonicUntilRefresh == ~resurrected
 NoDelistedInteraction == ~badInteraction
-
-VisibleMatchesDimmedState ==
-    \A i \in 1..Len(visibleOrder) : rowAlphaDimmed[visibleOrder[i]] = delisted[visibleOrder[i]]
-
+VisibleMatchesDimmedState == rowAlphaDimmed \cap IDs(visibleOrder) = delisted
 NoOrphanOrDuplicateVisible ==
-    /\ \A i, j \in 1..Len(visibleOrder) : i # j => visibleOrder[i] # visibleOrder[j]
-    /\ \A id \in Listings : delisted[id] => InSeq(visibleOrder, id)
+    /\ Cardinality(IDs(visibleOrder)) = Len(visibleOrder)
+    /\ delisted = IDs(visibleOrder) \ cachedLive
 
 ====

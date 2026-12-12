@@ -81,7 +81,7 @@ function G:SetCategory(category)
     filterCache[current] = nil
     self.Search:SelectCategory(id)
     local ok, reason = A.FindPreferences:SetCategory(current)
-    self.Results:SetFilters(self:GetFilters())
+    if self:HasViews("search") then self.Results:SetFilters(self:GetFilters()) end
     return ok, reason
 end
 
@@ -102,8 +102,10 @@ function G:SetFilters(changes)
     if not ok then return false, reason end
     extras[category] = session
     filterCache[category] = nil
-    if self:HasViews("search") then EnsureNotes() end
-    self.Results:SetFilters(self:GetFilters(category))
+    if self:HasViews("search") then
+        EnsureNotes()
+        self.Results:SetFilters(self:GetFilters(category))
+    end
     return true
 end
 
@@ -198,7 +200,7 @@ function G:Initialize()
         for key in pairs(keys) do self.Results:NoteChanged(key) end
     end, self)
     E:On(E.BLOCKED_LEADERS_CHANGED, function()
-        if self:HasViews("search") then self.Results:InvalidateView() end
+        if self:HasViews("search") then self.Results:QueueRebuild() end
     end, self)
     E:On(E.CONFIGURATION_CHANGED, function(changes)
         Wipe(filterCache)

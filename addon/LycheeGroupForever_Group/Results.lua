@@ -10,7 +10,7 @@ local Wipe = wipe or function(t)
     return t
 end
 
-local records, prevRecords = {}, {}
+local records = {}
 local visible, visibleAlt = {}, {}
 local visibleByID, visibleByIDAlt = {}, {}
 local prevPos, nextPos = {}, {}
@@ -19,7 +19,7 @@ local changed, nextChanged = {}, {}
 local leaderIDs, partyFacts = {}, {}
 local dirtyIDs, dirtyAlt = {}, {}
 local total, category, filters = 0, nil, P.Normalize()
-local full, bgRefresh, viewDirty, stale, resumeForce = nil, nil, nil, nil, nil
+local readMode, viewMode, stale
 local roles = { "TANK", "HEALER", "DAMAGER" }
 local rolePrefsKeys = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
 local roleRemKeys = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
@@ -30,7 +30,7 @@ local revisionCounter = 0
 local rowPool, memberPool, countsPool, setPool = {}, {}, {}, {}
 local MAX_ROW_POOL, MAX_MEMBER_POOL, MAX_SET_POOL = 256, 1024, 768
 local scratchSeen, scratchNames, scratchPlayer, scratchLiveIDs = {}, {}, {}, {}
-local roleReturns = {}
+local appendRows = {}
 local viewCache = { rows = visible, byID = visibleByID, changedKeys = changed, total = 0 }
 
 local function Pop(pool)
@@ -198,6 +198,7 @@ local function Capture(id, existing, forceRoster)
     if not nativeIDs then return nil, nil end
 
     local row = existing or Pop(rowPool)
+    if not existing then row.filterMismatch = nil end
     local sameActivities = false
     if existing and existing.activityIDs and existing.activities and existing.activitiesComplete ~= nil
         and existing.fullActivityName and existing.activityName then
@@ -263,6 +264,7 @@ local function Capture(id, existing, forceRoster)
     local pGUID = PublicString(info.partyGUID)
     local infoLeaderName = PublicString(info.leaderName)
     local canReuseRoster = existing ~= nil and not forceRoster and not filters.sameClassRole
+        and not filters.sameSpec and not filters.minLevel and not filters.maxLevel
         and existing.partyGUID == pGUID and existing.numMembers == members
         and existing.rawLeaderName == infoLeaderName and infoLeaderName ~= nil
         and existing.leaderClass ~= nil
@@ -422,17 +424,11 @@ local function TrackLeader(id, key, add)
     end
 end
 
-local function Store(id, row)
-    local previous = records[id]
-    if previous and previous ~= row then
-        TrackLeader(id, previous.leaderKey, false)
-        RecycleRow(previous)
-    elseif previous == row and row then
-        TrackLeader(id, row.leaderKey, false)
-    end
+local function RemoveRecord(id, row)
+    TrackLeader(id, row.leaderKey, false)
     ReleasePartyFacts(id)
-    records[id] = row
-    if row then TrackLeader(id, row.leaderKey, true) end
+    RecycleRow(row)
+    records[id] = nil
 end
 
 local function CollectParty(row, readSpecs, readClassRoles)
@@ -573,17 +569,18 @@ local function PrepareDecorateContext()
     return needRoles, needParty, needClassRoles, notes
 end
 
-local function Rebuild(forcedChanged, onlyIDs)
+local function SetMismatch(row, mismatch)
+    if row.filterMismatch == mismatch then return end
+    row.filterMismatch = mismatch
+    revisionCounter = revisionCounter + 1
+    row.rev = revisionCounter
+end
+
+local function Rebuild()
     local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
-    if onlyIDs then
-        for id in pairs(onlyIDs) do
-            local row = records[id]
-            if row then DecorateRow(row, needRoles, needParty, needClassRoles, notes) end
-        end
-    else
-        for _, row in pairs(records) do
-            DecorateRow(row, needRoles, needParty, needClassRoles, notes)
-        end
+    for _, row in pairs(records) do
+        SetMismatch(row, nil)
+        DecorateRow(row, needRoles, needParty, needClassRoles, notes)
     end
 
     local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
@@ -603,11 +600,6 @@ local function Rebuild(forcedChanged, onlyIDs)
     for id in pairs(prevPos) do
         if not nextPos[id] then nextChanged[id] = true end
     end
-    if forcedChanged then
-        for id in pairs(forcedChanged) do
-            if visibleByID[id] then nextChanged[id] = true end
-        end
-    end
     prevPos, nextPos = nextPos, prevPos
     prevRev, nextRev = nextRev, prevRev
     changed, nextChanged = nextChanged, changed
@@ -616,7 +608,8 @@ local function Rebuild(forcedChanged, onlyIDs)
 end
 
 function R:Suspend()
-    full, bgRefresh, viewDirty = nil, nil, nil
+    readMode, viewMode = nil, nil
+    Wipe(dirtyIDs)
     stale = category ~= nil
     G.Game:Cancel("groupResults")
 end
@@ -624,9 +617,7 @@ end
 function R:Resume()
     if not stale or not category then return end
     stale = nil
-    full = true
-    bgRefresh = nil
-    resumeForce = true
+    readMode, viewMode = "resume", "rebuild"
     G.Game:Schedule("groupResults", 0)
 end
 
@@ -639,9 +630,8 @@ function R:Reset(nextCategory)
         records[id] = nil
     end
     ReleaseLeaderIDs()
-    Wipe(dirtyIDs)
     self:Suspend()
-    stale, resumeForce = nil, nil
+    stale = nil
     Wipe(nextChanged)
     for id in pairs(prevPos) do nextChanged[id] = true end
     Wipe(visible)
@@ -661,24 +651,19 @@ function R:SetFilters(source)
             if not row.isDelisted then dirtyIDs[id] = true end
         end
     end
-    if category then self:InvalidateView() end
+    self:QueueRebuild()
 end
 
 function R:QueueFull()
-    if not category or full then return end
-    full = true
-    bgRefresh = nil
+    if not category or readMode == "full" or readMode == "resume" then return end
+    readMode, viewMode = "full", "rebuild"
     G.Game:Schedule("groupResults", bulkInterval)
 end
 
 function R:QueueBackgroundRefresh()
-    if not category or full then return end
-    if #visible == 0 then
-        self:QueueFull()
-        return
-    end
-    if bgRefresh then return end
-    bgRefresh = true
+    if not category or readMode then return end
+    readMode = "background"
+    if #visible == 0 then viewMode = "rebuild" end
     G.Game:Schedule("groupResults", bulkInterval)
 end
 
@@ -686,21 +671,29 @@ function R:QueueUpdate(id)
     id = C.CleanValue(id)
     if not category or not P.PositiveID(id) or not records[id] then return end
     dirtyIDs[id] = true
-    if not full and not bgRefresh then G.Game:Schedule("groupResults", 0) end
+    if not readMode then G.Game:Schedule("groupResults", 0) end
 end
 
-function R:InvalidateView()
+function R:QueueRebuild()
     if not category then return end
-    viewDirty = true
-    if not full and not bgRefresh then G.Game:Schedule("groupResults", 0) end
+    viewMode = "rebuild"
+    if not readMode then G.Game:Schedule("groupResults", 0) end
+end
+
+function R:QueueDecorations()
+    if not category or viewMode then return end
+    viewMode = "decorate"
+    if not readMode then G.Game:Schedule("groupResults", 0) end
 end
 
 function R:InvalidatePlayerRole()
-    if filters.sameClassRole then self:InvalidateView() end
+    if filters.sameClassRole and G:HasViews("search") and G.Search.state == "done" then
+        self:QueueDecorations()
+    end
 end
 
 function R:NoteChanged(key)
-    if key == nil or leaderIDs[key] then self:InvalidateView() end
+    if key == nil or leaderIDs[key] then self:QueueDecorations() end
 end
 
 function R:GetIDsForNote(key)
@@ -709,244 +702,132 @@ function R:GetIDsForNote(key)
     return out
 end
 
-local function MarkDelistedInPlace(id, prev, delistedGUID)
-    local guid = delistedGUID or (prev and prev.partyGUID)
-    if prev and not prev.isDelisted then
-        ReleasePartyFacts(id)
-        prev.classes, prev.specs = nil, nil
-        prev.isDelisted = true
-        revisionCounter = revisionCounter + 1
-        prev.rev = revisionCounter
-        prevRev[id] = prev.rev
-        nextChanged[id] = true
-        if guid and G.Apply then G.Apply:OnListingDelisted(guid) end
-    end
-end
-
-local function CheckRoleReturn(row, needRoles, needParty, needClassRoles, notes)
-    DecorateRow(row, needRoles, needParty, needClassRoles, notes)
-    local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
-    if F.Matches(row, filters, scratchPlayer, blockedSet) then roleReturns[#roleReturns + 1] = row end
-end
-
-local function PublishStableUpdates(needClassRoles)
-    if needClassRoles then
-        local count, kept = #visible, 0
-        for index = 1, count do
-            local row = visible[index]
-            local id = row.id
-            if not row.isDelisted and F.HasClassRole(row.classes, scratchPlayer) then
-                visibleByID[id], prevPos[id], prevRev[id] = nil, nil, nil
-                nextChanged[id] = true
-            else
-                kept = kept + 1
-                if kept ~= index then
-                    visible[kept], prevPos[id], nextChanged[id] = row, kept, true
-                end
-            end
+local function Delist(id, row, guid)
+    if row then
+        if row.isDelisted then return end
+        guid = guid or row.partyGUID
+        if visibleByID[id] then
+            ReleasePartyFacts(id)
+            row.classes, row.specs = nil, nil
+            row.isDelisted, row.filterMismatch = true, nil
+            revisionCounter = revisionCounter + 1
+            row.rev = revisionCounter
+        else
+            RemoveRecord(id, row)
         end
-        for _, row in ipairs(roleReturns) do
-            kept = kept + 1
-            local id = row.id
-            visible[kept], visibleByID[id], prevPos[id], prevRev[id] = row, row, kept, row.rev
-            nextChanged[id] = true
-        end
-        for index = kept + 1, count do visible[index] = nil end
-        Wipe(roleReturns)
     end
-    changed, nextChanged = nextChanged, changed
-    viewCache.rows, viewCache.byID, viewCache.changedKeys, viewCache.total = visible, visibleByID, changed, total
-    if next(changed) then G:Notify("results", changed) end
+    if guid and G.Apply then G.Apply:OnListingDelisted(guid) end
 end
 
-local function UpdateStableVisibleRow(id, prev, forceRoster, needRoles, needParty, needClassRoles, notes)
-    if prev and prev.isDelisted then return end
+local function SyncRow(id, forceRoster, refresh)
+    local prev = records[id]
+    if prev and prev.isDelisted then
+        if not refresh then return end
+        RemoveRecord(id, prev)
+        prev = nil
+    end
     local prevLeaderKey = prev and prev.leaderKey
-    local row, delistedGUID = Capture(id, prev, forceRoster)
+    local row, guid = Capture(id, prev, forceRoster)
     if not row then
-        MarkDelistedInPlace(id, prev, delistedGUID)
+        Delist(id, prev, guid)
         return
     end
-    if prev and prevLeaderKey ~= row.leaderKey then
+    if prevLeaderKey ~= row.leaderKey then
         TrackLeader(id, prevLeaderKey, false)
-        TrackLeader(id, row.leaderKey, true)
-    elseif not prev then
         TrackLeader(id, row.leaderKey, true)
     end
     records[id] = row
-    visibleByID[id] = row
-    local pos = prevPos[id]
-    if pos and visible[pos] ~= row then visible[pos] = row end
-    DecorateRow(row, needRoles, needParty, needClassRoles, notes)
-    if prevRev[id] ~= row.rev then
-        prevRev[id] = row.rev
-        nextChanged[id] = true
+end
+
+local function SyncResults(mode, pending)
+    if not mode then
+        for id in pairs(pending) do SyncRow(id, true, false) end
+        return
     end
-    local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
-    if blockedSet and row.leaderKey and blockedSet[row.leaderKey] then
-        R:InvalidateView()
+    stale = nil
+    local count, ids = C_LFGList.GetSearchResults()
+    total = PublicNumber(count) or (mode == "background" and total or 0)
+    G.Catalog:GetGroups(category)
+    Wipe(scratchLiveIDs)
+    local idList = PublicTable(ids)
+    if idList then
+        for index = 1, #idList do
+            local id = C.CleanValue(idList[index])
+            if P.PositiveID(id) and not scratchLiveIDs[id] then
+                scratchLiveIDs[id] = true
+                SyncRow(id, mode == "resume" or pending[id], mode ~= "background")
+            end
+        end
+    end
+    for id, row in pairs(records) do
+        if not scratchLiveIDs[id] then
+            if mode == "background" and visibleByID[id] then Delist(id, row)
+            else RemoveRecord(id, row) end
+        end
     end
 end
 
 local function PurgeDelistedRecords()
     for id, row in pairs(records) do
-        if row.isDelisted then Store(id, nil) end
+        if row.isDelisted then RemoveRecord(id, row) end
     end
 end
 
+local function ByID(left, right)
+    return left.id < right.id
+end
+
+local function PublishStableUpdates(onlyIDs)
+    local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
+    local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
+    local liveFilters = filters.sameClassRole or filters.sameSpec or filters.friendsOnly
+        or filters.guildOnly or filters.minLevel or filters.maxLevel
+    Wipe(nextChanged)
+    for id in pairs(onlyIDs or records) do
+        local row = records[id]
+        if row then
+            if not row.isDelisted then
+                DecorateRow(row, needRoles, needParty, needClassRoles, notes)
+                if not visibleByID[id] then
+                    if F.Matches(row, filters, scratchPlayer, blockedSet) then
+                        appendRows[#appendRows + 1] = row
+                    end
+                elseif liveFilters then
+                    SetMismatch(row, not F.Matches(row, filters, scratchPlayer, blockedSet) or nil)
+                end
+            end
+            if visibleByID[id] and prevRev[id] ~= row.rev then
+                prevRev[id], nextChanged[id] = row.rev, true
+            end
+        end
+    end
+    if #appendRows > 1 then table.sort(appendRows, ByID) end
+    for index = 1, #appendRows do
+        local row = appendRows[index]
+        local id, pos = row.id, #visible + 1
+        visible[pos], visibleByID[id], prevPos[id], prevRev[id] = row, row, pos, row.rev
+        nextChanged[id], appendRows[index] = true, nil
+    end
+    changed, nextChanged = nextChanged, changed
+    viewCache.changedKeys, viewCache.total = changed, total
+    if next(changed) then G:Notify("results", changed) end
+end
+
 function R:Flush()
-    local refresh, background, redraw, forceAll = full, bgRefresh, viewDirty, resumeForce
-    local pending = dirtyIDs
+    local mode, publish, pending = readMode, viewMode, dirtyIDs
+    if not category or not (mode or publish or next(pending)) then return end
     dirtyIDs, dirtyAlt = Wipe(dirtyAlt), dirtyIDs
-    full, bgRefresh, viewDirty, resumeForce = nil, nil, nil, nil
-    if not category then return end
+    readMode, viewMode = nil, nil
     if C.InChatLockdown() then
         self:Reset(category)
         return
     end
-    if refresh then
-        stale = nil
-        local count, ids = C_LFGList.GetSearchResults()
-        total = PublicNumber(count) or 0
-        records, prevRecords = Wipe(prevRecords), records
-        ReleaseLeaderIDs()
-        G.Catalog:GetGroups(category)
-        local idList = PublicTable(ids)
-        if idList then
-            for index = 1, #idList do
-                local id = C.CleanValue(idList[index])
-                if P.PositiveID(id) and not records[id] then
-                    local existing = prevRecords[id]
-                    prevRecords[id] = nil
-                    local reuse = existing and not existing.isDelisted and existing or nil
-                    if existing and not reuse then
-                        ReleasePartyFacts(id)
-                        RecycleRow(existing)
-                    end
-                    local row, delistedGUID = Capture(id, reuse, forceAll or pending[id])
-                    if not row and reuse then
-                        ReleasePartyFacts(id)
-                        RecycleRow(reuse)
-                    end
-                    if row then
-                        records[id] = row
-                        TrackLeader(id, row.leaderKey, true)
-                    end
-                    if delistedGUID and G.Apply then G.Apply:OnListingDelisted(delistedGUID) end
-                end
-            end
-        end
-        for id, old in pairs(prevRecords) do
-            ReleasePartyFacts(id)
-            RecycleRow(old)
-            prevRecords[id] = nil
-        end
-        Rebuild(pending, nil)
-    elseif background and not redraw and #visible > 0 then
-        Wipe(nextChanged)
-        Wipe(scratchLiveIDs)
-        local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
-        local count, ids = C_LFGList.GetSearchResults()
-        total = PublicNumber(count) or total
-        G.Catalog:GetGroups(category)
-        local idList = PublicTable(ids)
-        if idList then
-            for index = 1, #idList do
-                local id = C.CleanValue(idList[index])
-                if P.PositiveID(id) and not scratchLiveIDs[id] then
-                    scratchLiveIDs[id] = true
-                    local prev = records[id]
-                    if visibleByID[id] then
-                        UpdateStableVisibleRow(id, prev, pending[id] == true, needRoles, needParty, needClassRoles, notes)
-                    else
-                        local reuse = prev and not prev.isDelisted and prev or nil
-                        local prevLeaderKey = reuse and reuse.leaderKey
-                        local facts = needClassRoles and reuse and partyFacts[id]
-                        local wasExcluded = facts and F.HasClassRole(facts.classes, scratchPlayer)
-                        local row, delistedGUID = Capture(id, reuse, pending[id] == true)
-                        if not row then
-                            local guid = delistedGUID or (prev and prev.partyGUID)
-                            if prev then Store(id, nil) end
-                            if guid and G.Apply then G.Apply:OnListingDelisted(guid) end
-                        else
-                            if prev and prev ~= row then
-                                Store(id, row)
-                            elseif reuse and prevLeaderKey ~= row.leaderKey then
-                                TrackLeader(id, prevLeaderKey, false)
-                                TrackLeader(id, row.leaderKey, true)
-                                records[id] = row
-                            elseif not reuse then
-                                records[id] = row
-                                TrackLeader(id, row.leaderKey, true)
-                            else
-                                records[id] = row
-                            end
-                            if wasExcluded then CheckRoleReturn(row, needRoles, needParty, needClassRoles, notes) end
-                        end
-                    end
-                end
-            end
-        end
-        for index = 1, #visible do
-            local row = visible[index]
-            if row and not scratchLiveIDs[row.id] then
-                MarkDelistedInPlace(row.id, records[row.id], row.partyGUID)
-            end
-        end
-        for id in pairs(records) do
-            if not scratchLiveIDs[id] and not visibleByID[id] then Store(id, nil) end
-        end
-        PublishStableUpdates(needClassRoles)
-    elseif next(pending) and not redraw and #visible > 0 then
-        Wipe(nextChanged)
-        local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
-        for id in pairs(pending) do
-            local prev = records[id]
-            if visibleByID[id] then
-                UpdateStableVisibleRow(id, prev, true, needRoles, needParty, needClassRoles, notes)
-            else
-                local prevLeaderKey = prev and prev.leaderKey
-                local facts = needClassRoles and prev and not prev.isDelisted and partyFacts[id]
-                local wasExcluded = facts and F.HasClassRole(facts.classes, scratchPlayer)
-                local row, delistedGUID = Capture(id, prev, true)
-                if not row then
-                    local guid = delistedGUID or (prev and prev.partyGUID)
-                    Store(id, nil)
-                    if guid and G.Apply then G.Apply:OnListingDelisted(guid) end
-                else
-                    if prev and prevLeaderKey ~= row.leaderKey then
-                        TrackLeader(id, prevLeaderKey, false)
-                        TrackLeader(id, row.leaderKey, true)
-                    elseif not prev then
-                        TrackLeader(id, row.leaderKey, true)
-                    end
-                    records[id] = row
-                    if wasExcluded then CheckRoleReturn(row, needRoles, needParty, needClassRoles, notes) end
-                end
-            end
-        end
-        PublishStableUpdates(needClassRoles)
-    elseif next(pending) or redraw then
+    SyncResults(mode, pending)
+    if publish == "rebuild" then
         PurgeDelistedRecords()
-        for id in pairs(pending) do
-            local prev = records[id]
-            local prevLeaderKey = prev and prev.leaderKey
-            local row, delistedGUID = Capture(id, prev, true)
-            if not row then
-                local guid = delistedGUID or (prev and prev.partyGUID)
-                Store(id, nil)
-                if guid and G.Apply then G.Apply:OnListingDelisted(guid) end
-            else
-                if prev and prevLeaderKey ~= row.leaderKey then
-                    TrackLeader(id, prevLeaderKey, false)
-                    TrackLeader(id, row.leaderKey, true)
-                elseif not prev then
-                    TrackLeader(id, row.leaderKey, true)
-                end
-                records[id] = row
-            end
-        end
-        Rebuild(pending, not redraw and pending or nil)
+        Rebuild()
+    else
+        PublishStableUpdates(not mode and not publish and pending or nil)
     end
 end
 

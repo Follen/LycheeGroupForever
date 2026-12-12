@@ -226,6 +226,7 @@ function Tooltip:Build(host)
             frame:UnregisterEvent("GLOBAL_MOUSE_DOWN")
             self.ctx.Motion:Stop(frame)
             self.anchor, self.hoverAnchor, self.data, self.details, self.options, self.member, self.leader = nil, nil, nil, nil, nil, nil, nil
+            self.listingID, self.partyGUID, self.dataRev = nil, nil, nil
             self.leftAt, self.departureX, self.departureY, self.pinned = nil, nil, nil, nil
             for _, row in ipairs(self.rows) do
                 row.callback = nil
@@ -774,6 +775,14 @@ function Tooltip:Layout(reset)
     self:Place()
 end
 
+local function ListingDetails(host, data, opts)
+    if opts and opts.details then return opts.details end
+    if data.id and not data.isDelisted and (data.leaderName or opts and opts.source == "search") then
+        local group = host:GetGroup()
+        if group then return group:GetResultDetails(data.id) end
+    end
+end
+
 function Tooltip:Show(host, anchor, data, opts)
     if not host:IsOpen() or not anchor or not anchor:IsVisible()
         or (host.overlays:HasModal() and not (opts and opts.allowModal)) then return false end
@@ -782,17 +791,26 @@ function Tooltip:Show(host, anchor, data, opts)
     if not self.frame then self:Build(host) end
     if self.pinned and self.anchor ~= anchor then return false end
     local rev = type(data) == "table" and data.rev or nil
-    if self.anchor == anchor and self.data == data and self.dataRev == rev then return true end
+    local searchID = opts and opts.source == "search" and type(data) == "table" and data.id
+    if self.anchor == anchor then
+        if searchID and self.listingID == searchID and self.partyGUID == data.partyGUID then
+            if self.dataRev == rev then return true end
+            self.data, self.dataRev, self.hoverAnchor = data, rev, opts.hoverAnchor
+            self.leader = Leader(data)
+            if not data.isDelisted then self.details = ListingDetails(host, data, opts) or self.details end
+            self:Layout(false)
+            return true
+        elseif not searchID and not self.listingID and self.data == data and self.dataRev == rev then
+            return true
+        end
+    end
     self:Hide(true)
     self.anchor, self.data, self.dataRev, self.options = anchor, data, rev, opts or {}
     self.hoverAnchor = self.options.hoverAnchor
-    self.details = self.options.details or {}
+    if searchID then self.listingID, self.partyGUID = searchID, data.partyGUID end
     if type(data) == "table" then
         self.leader = Leader(data)
-        if not self.options.details and data.id and data.leaderName then
-            local group = host:GetGroup()
-            if group then self.details = group:GetResultDetails(data.id) or self.details end
-        end
+        self.details = ListingDetails(host, data, opts) or {}
     end
     self.departureX, self.departureY = GetCursorPosition()
     if self.options.pinned then self:Pin() end

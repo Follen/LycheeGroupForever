@@ -1026,7 +1026,8 @@ UI.Pages.find = function(host, container, ctx)
         local result = page.rows[id]
         if not result then return end
         local delisted = result.isDelisted == true
-        if row.SetAlpha then row:SetAlpha(delisted and 0.45 or 1) end
+        local mismatch = not delisted and result.filterMismatch == true
+        if row.SetAlpha then row:SetAlpha(delisted and 0.45 or (mismatch and 0.65 or 1)) end
         row.squad:Update(result.rosterMembers, result.rosterCounts, result.maxNumPlayers, nil, result.leaderKey,
             result.numMembers, result.id)
         SetSafeTitle(ctx, row.cells.title, result)
@@ -1488,7 +1489,9 @@ UI.Pages.find = function(host, container, ctx)
         if drawer and drawer:IsOpen() then drawer:Sync(self.category, self.group:GetFilters(), self.visible) end
         if self.tooltipRow then
             local row = self.tooltipRow
-            if self.tooltipID ~= row.key or not view.byID[row.key] then self:HideTooltip()
+            if not (UI.Tooltip and UI.Tooltip:IsOwned(row)) then
+                self.tooltipRow, self.tooltipID = nil, nil
+            elseif self.tooltipID ~= row.key or not view.byID[row.key] then self:HideTooltip()
             elseif full or changedKeys[row.key] then self:Tooltip(row, row.key) end
         end
     end
@@ -1513,8 +1516,7 @@ UI.Pages.find = function(host, container, ctx)
         if host.overlays:HasModal() or ctx:IsMenuOpen() then return end
         local result = self.rows[id]
         if not result then return end
-        local detail = self.group:GetResultDetails(id)
-        if UI:ShowTooltip(row, result, { source = "search", details = detail, hoverAnchor = row.titleHit }) then
+        if UI:ShowTooltip(row, result, { source = "search", hoverAnchor = row.titleHit }) then
             self.tooltipRow, self.tooltipID = row, id
         end
     end
