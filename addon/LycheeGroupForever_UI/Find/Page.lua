@@ -1029,7 +1029,7 @@ UI.Pages.find = function(host, container, ctx)
         local mismatch = not delisted and result.filterMismatch == true
         if row.SetAlpha then row:SetAlpha(delisted and 0.45 or (mismatch and 0.65 or 1)) end
         row.squad:Update(result.rosterMembers, result.rosterCounts, result.maxNumPlayers, nil, result.leaderKey,
-            result.numMembers, result.id)
+            result.numMembers, result.id, result)
         SetSafeTitle(ctx, row.cells.title, result)
         RenderActivityCell(row, result)
         ctx:SetText(row.cells.level, result.leaderLevel and tostring(result.leaderLevel) or "—")

@@ -265,10 +265,10 @@ local function Capture(id, existing, forceRoster)
     local infoLeaderName = PublicString(info.leaderName)
     local canReuseRoster = existing ~= nil and not forceRoster and not filters.sameClassRole
         and not filters.sameSpec and not filters.minLevel and not filters.maxLevel
+        and members ~= 1
         and existing.partyGUID == pGUID and existing.numMembers == members
         and existing.rawLeaderName == infoLeaderName and infoLeaderName ~= nil
         and existing.leaderClass ~= nil
-        and not (members == 1 and existing.rosterCounts ~= nil)
         and (existing.rosterMembers ~= nil or existing.rosterCounts ~= nil)
 
     local facts = partyFacts[id]
@@ -276,6 +276,12 @@ local function Capture(id, existing, forceRoster)
         ReleasePartyFacts(id)
     end
 
+    local prevSoloT = existing and existing.LEADER_ROLE_TANK
+    local prevSoloH = existing and existing.LEADER_ROLE_HEALER
+    local prevSoloD = existing and existing.LEADER_ROLE_DAMAGER
+    local prevCountT = existing and existing.rosterCounts and existing.rosterCounts.LEADER_ROLE_TANK
+    local prevCountH = existing and existing.rosterCounts and existing.rosterCounts.LEADER_ROLE_HEALER
+    local prevCountD = existing and existing.rosterCounts and existing.rosterCounts.LEADER_ROLE_DAMAGER
     local leaderName, leaderKey, leaderClass, leaderSpecName, leaderSpecID, leaderLevel, leaderRole
     local rosterMembers, rosterCounts
     if canReuseRoster then
@@ -304,6 +310,10 @@ local function Capture(id, existing, forceRoster)
         leaderRole = leader and PublicString(leader.assignedRole)
         if members == 1 or row.numMembers == 1 then
             local advertised = members == 1 and leader and PublicTable(leader.lfgRoles)
+            if members == 1 and not advertised then
+                local first = PublicTable(C_LFGList.GetSearchResultPlayerInfo(id, 1))
+                advertised = first and PublicTable(first.lfgRoles) or nil
+            end
             for _, role in ipairs(roles) do
                 local value = advertised and C.CleanValue(advertised[rolePrefsKeys[role]])
                 if type(value) ~= "boolean" then value = nil end
@@ -358,6 +368,12 @@ local function Capture(id, existing, forceRoster)
         or row.hasSelf ~= hasSelf
         or row.activitiesComplete ~= complete
         or row.leaderSpecID ~= leaderSpecID
+        or prevSoloT ~= row.LEADER_ROLE_TANK
+        or prevSoloH ~= row.LEADER_ROLE_HEALER
+        or prevSoloD ~= row.LEADER_ROLE_DAMAGER
+        or prevCountT ~= (rosterCounts and rosterCounts.LEADER_ROLE_TANK)
+        or prevCountH ~= (rosterCounts and rosterCounts.LEADER_ROLE_HEALER)
+        or prevCountD ~= (rosterCounts and rosterCounts.LEADER_ROLE_DAMAGER)
 
     if mutated or not row.rev then
         revisionCounter = revisionCounter + 1

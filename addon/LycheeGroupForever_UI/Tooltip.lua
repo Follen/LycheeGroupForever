@@ -60,10 +60,17 @@ end
 local function Leader(data)
     if type(data.leader) == "table" then return data.leader end
     if not data.leaderName then return end
+    local counts = type(data.rosterCounts) == "table" and data.rosterCounts or nil
+    local solo = data.numMembers == 1
     return {
         name = data.leaderName, nameKey = data.leaderKey, class = data.leaderClass,
         specName = data.leaderSpecName, level = data.leaderLevel, factionGroup = data.leaderFactionGroup,
-        isLeader = true, noteType = data.noteType,
+        assignedRole = data.leaderRole,
+        isLeader = not solo, isSolo = solo,
+        LEADER_ROLE_TANK = data.LEADER_ROLE_TANK ~= nil and data.LEADER_ROLE_TANK or (counts and counts.LEADER_ROLE_TANK == true or nil),
+        LEADER_ROLE_HEALER = data.LEADER_ROLE_HEALER ~= nil and data.LEADER_ROLE_HEALER or (counts and counts.LEADER_ROLE_HEALER == true or nil),
+        LEADER_ROLE_DAMAGER = data.LEADER_ROLE_DAMAGER ~= nil and data.LEADER_ROLE_DAMAGER or (counts and counts.LEADER_ROLE_DAMAGER == true or nil),
+        noteType = data.noteType,
         noteReason = data.noteReason,
         isBNetFriend = data.isBNetFriend == true,
         isCharFriend = data.isCharFriend == true or data.isFriend == true,
@@ -81,13 +88,45 @@ local function MergeLeader(base, member)
     for k, v in pairs(member) do
         if v ~= nil then out[k] = v end
     end
-    out.isLeader = true
+    out.isLeader = base.isLeader == true
+    out.isSolo = base.isSolo == true
+    out.LEADER_ROLE_TANK = base.LEADER_ROLE_TANK
+    out.LEADER_ROLE_HEALER = base.LEADER_ROLE_HEALER
+    out.LEADER_ROLE_DAMAGER = base.LEADER_ROLE_DAMAGER
     out.noteType = member.noteType or base.noteType
     out.noteReason = Text(member.noteReason) or Text(base.noteReason)
     out.isBNetFriend = member.isBNetFriend == true or base.isBNetFriend == true
     out.isCharFriend = member.isCharFriend == true or member.isFriend == true or base.isCharFriend == true
     out.isGuildMate = member.isGuildMate == true or base.isGuildMate == true
     return out
+end
+
+local soloRoleOrder = {
+    { "LEADER_ROLE_TANK", "TANK" },
+    { "LEADER_ROLE_HEALER", "HEALER" },
+    { "LEADER_ROLE_DAMAGER", "DAMAGER" },
+}
+local scratchMemberRoles = {}
+
+local function CollectMemberRoles(member)
+    local count = 0
+    if member.isSolo then
+        for _, entry in ipairs(soloRoleOrder) do
+            if member[entry[1]] == true then
+                count = count + 1
+                scratchMemberRoles[count] = entry[2]
+            end
+        end
+    end
+    if count == 0 then
+        local single = UI.Components.GetRole(member)
+        if single then
+            count = 1
+            scratchMemberRoles[1] = single
+        end
+    end
+    for index = count + 1, #scratchMemberRoles do scratchMemberRoles[index] = nil end
+    return scratchMemberRoles, count
 end
 
 local function ScreenRect(frame)
@@ -275,6 +314,13 @@ function Tooltip:AcquireRow()
         row.role = C.Icon(row, 18)
         row.role:SetDrawLayer("OVERLAY", 2)
         row.role:Hide()
+        row.roles = { row.role }
+        for index = 2, 3 do
+            local extra = C.Icon(row, 18)
+            extra:SetDrawLayer("OVERLAY", 2)
+            extra:Hide()
+            row.roles[index] = extra
+        end
         row.faction = C.Icon(row, 16)
         row.faction:SetDrawLayer("OVERLAY", 2)
         row.faction:Hide()
@@ -318,15 +364,26 @@ function Tooltip:Row(text, options)
         row.faction:SetSize(16, 16)
         local inset = 6
         local padY = 6
-        local isLeader = options.isLeader == true or member.isLeader == true
+        local isLeader = not member.isSolo and (options.isLeader == true or member.isLeader == true)
         local crownSpace = isLeader and 8 or 0
-        local showRole = UI:SetRoleIcon(row.role, UI.Components.GetRole(member))
-        row.role:SetShown(showRole == true)
+        local memberRoles, roleCount = CollectMemberRoles(member)
+        local shownRoles = 0
+        for index = 1, 3 do
+            local icon = row.roles[index]
+            icon:SetSize(18, 18)
+            local rKey = index <= roleCount and memberRoles[index] or nil
+            if rKey and UI:SetRoleIcon(icon, rKey) then
+                shownRoles = shownRoles + 1
+                icon:Show()
+            else
+                icon:Hide()
+            end
+        end
         local showFaction = UI:SetFactionIcon(row.faction, member)
         local marksW = UI.Members:BindMemberMarks(row.marks, member)
 
         local rightW = 0
-        if showRole then rightW = rightW + 18 end
+        if shownRoles > 0 then rightW = rightW + shownRoles * 18 + (shownRoles - 1) * 3 end
         if showFaction then rightW = rightW + (rightW > 0 and 4 or 0) + 16 end
         if marksW > 0 then rightW = rightW + (rightW > 0 and 4 or 0) + marksW end
 
@@ -377,10 +434,13 @@ function Tooltip:Row(text, options)
         row.leaderIcon:SetShown(isLeader)
 
         local rightX = -inset
-        if showRole then
-            row.role:ClearAllPoints()
-            row.role:SetPoint("RIGHT", row, "TOPRIGHT", rightX, centerY)
-            rightX = rightX - 18 - 4
+        if shownRoles > 0 then
+            for index = shownRoles, 1, -1 do
+                local icon = row.roles[index]
+                icon:ClearAllPoints()
+                icon:SetPoint("RIGHT", row, "TOPRIGHT", rightX, centerY)
+                rightX = rightX - 18 - (index > 1 and 3 or 4)
+            end
         end
         if showFaction then
             row.faction:ClearAllPoints()
@@ -408,7 +468,7 @@ function Tooltip:Row(text, options)
     row.sub:Hide()
     row.icon:Hide()
     row.leaderIcon:Hide()
-    row.role:Hide()
+    for index = 1, #row.roles do row.roles[index]:Hide() end
     row.faction:Hide()
     UI.Members:ClearMarks(row.marks)
     row.text:ClearAllPoints()
@@ -589,6 +649,7 @@ function Tooltip:CompactMemberCell(member, isLeader, x, y, cellW, cellH)
     row.role:SetSize(15, 15)
     local showRole = UI:SetRoleIcon(row.role, UI.Components.GetRole(member))
     row.role:SetShown(showRole == true)
+    for index = 2, #row.roles do row.roles[index]:Hide() end
     row.faction:SetSize(14, 14)
     local showFaction = UI:SetFactionIcon(row.faction, member)
     local marksW = UI.Members:BindMemberMarks(row.marks, member)
@@ -720,7 +781,7 @@ function Tooltip:Listing(roster, compact, cols)
         })
     end
     for index, member in ipairs(roster) do
-        local isLeader = (index == 1 and self.leader ~= nil) or member.isLeader == true
+        local isLeader = not member.isSolo and ((index == 1 and self.leader ~= nil and self.leader.isLeader == true) or member.isLeader == true)
         AddMember(member, isLeader)
     end
 end

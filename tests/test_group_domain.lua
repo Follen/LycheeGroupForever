@@ -1042,6 +1042,8 @@ local function TestAdapters(eq, fixture)
     Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
     Advance(0.21)
     CheckRoles({ [71] = true }, "bulk refresh observes solo role change despite stale counts")
+    eq(group:GetResult(73).LEADER_ROLE_TANK, true, "solo tank role recorded on row")
+    eq(group:GetResult(73).LEADER_ROLE_DAMAGER, false, "solo dps role cleared on row")
 
     pending = { tank = true, dps = true }
     Emit("LFG_LIST_ROLE_UPDATE")
@@ -1054,6 +1056,20 @@ local function TestAdapters(eq, fixture)
     Advance(0)
     Visible("71,74")
     eq(group:SetFilters({ sameClassRoleTarget = false }), true)
+    Advance(0)
+    eq(group:SetFilters({ sameClassRole = false }), true)
+    Advance(0)
+    local soloRevBefore = group:GetResult(73).rev
+    nativeLeaders[73].lfgRoles.tank = false
+    nativeLeaders[73].lfgRoles.healer = true
+    Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    Advance(0.21)
+    eq(group:GetResult(73).LEADER_ROLE_HEALER, true, "solo role updates even without role filter active")
+    eq(group:GetResult(73).rev > soloRevBefore, true, "solo role change bumps rev for UI redraw")
+    eq(group:GetChangedResults()[73], true, "solo role change marks row changed")
+    nativeLeaders[73].lfgRoles.healer = false
+    nativeLeaders[73].lfgRoles.tank = true
+    eq(group:SetFilters({ sameClassRole = true }), true)
     Advance(0)
 
     playerClass, pending, savedRoles = "MAGE", nil, nil

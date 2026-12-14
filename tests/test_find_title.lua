@@ -324,4 +324,135 @@ return function(eq, fixture)
     eq(tip.listingID, nil)
     eq(tip.partyGUID, nil)
     eq(tip.dataRev, nil)
+
+    A.UI.Components = {
+        GetRole = function(member)
+            if not member then return nil end
+            local r = member.assignedRole or member.role
+            if r == "TANK" or r == "HEALER" or r == "DAMAGER" then return r end
+        end,
+    }
+    A.UI.GetContext = function() return ctx end
+    A.UI.productMedia = function(name) return name end
+    A.UI.GetMemberBorderPath = function() return "border" end
+    A.UI.SetMemberIcon = function(_, icon, member) icon._memberClass = member and (member.class or member.classFile) end
+    A.UI.SetRoleIcon = function(_, icon, role)
+        if role == "TANK" or role == "HEALER" or role == "DAMAGER" then
+            icon._role = role
+            return true
+        end
+        icon._role = nil
+        return false
+    end
+    A.UI.SetFactionIcon = function() return false end
+    A.UI.SpecName = Noop
+    A.UI.ClassColor = function() return 1, 1, 1, 1 end
+    ctx.ResolveValue = function(_, v) return type(v) == "number" and v or 22 end
+    theme.rosterRoleSize, theme.rosterCountIconSize, theme.rosterCountStride, theme.rosterCountGap = 11, 16, 42, 4
+    widget.SetDrawLayer, widget.SetScale, widget.RegisterForClicks, widget.SetAllPoints = Noop, Noop, Noop, Noop
+    function widget:SetDesaturated(flag) self.desaturated = flag end
+    setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Members.lua")), env)()
+    local squad = A.UI.Members:CreateRoster(Widget(), 23, 4)
+
+    local soloTank = {
+        id = 101, numMembers = 1, maxNumPlayers = 5, leaderClass = "PALADIN", leaderKey = "p1",
+        LEADER_ROLE_TANK = true, LEADER_ROLE_HEALER = false, LEADER_ROLE_DAMAGER = false,
+        rosterMembers = { { class = "PALADIN", assignedRole = "NONE", nameKey = "p1", isLeader = true } },
+    }
+    squad:Update(soloTank.rosterMembers, nil, 5, nil, "p1", 1, 101, soloTank)
+    eq(squad.isParty, true, "5-man solo uses slot layout")
+    eq(squad.slots[1].icon:IsShown(), true, "solo class icon shown")
+    eq(squad.slots[1].icon._memberClass, "PALADIN")
+    eq(squad.slots[1].role:IsShown(), false, "solo class icon has no corner role badge")
+    eq(squad.slots[1].leader:IsShown(), false, "solo player hides leader crown")
+    eq(squad.slots[2].icon:IsShown(), false)
+    eq(squad.slots[2].role:IsShown(), true, "solo advertised tank shown in slot 2")
+    eq(squad.slots[2].role._role, "TANK")
+    eq(squad.slots[2].role.desaturated, false, "solo role icon is full color")
+    eq(squad.slots[2].role.alpha, 1, "solo role icon is full alpha")
+    eq(squad.slots[3].role:IsShown(), false, "unused solo slot 3 hidden")
+    eq(squad.slots[4].role:IsShown(), false, "unused solo slot 4 hidden")
+    eq(squad.slots[5].role:IsShown(), false, "unused solo slot 5 hidden")
+
+    local soloDual = {
+        id = 102, numMembers = 1, maxNumPlayers = 5, leaderClass = "PRIEST", leaderKey = "p2",
+        LEADER_ROLE_TANK = false, LEADER_ROLE_HEALER = true, LEADER_ROLE_DAMAGER = true,
+        rosterMembers = { { class = "PRIEST", assignedRole = "NONE", nameKey = "p2", isLeader = true } },
+    }
+    squad:Update(soloDual.rosterMembers, nil, 5, nil, "p2", 1, 102, soloDual)
+    eq(squad.slots[2].role:IsShown(), true)
+    eq(squad.slots[2].role._role, "HEALER", "solo dual-role shows healer")
+    eq(squad.slots[3].role:IsShown(), true)
+    eq(squad.slots[3].role._role, "DAMAGER", "solo dual-role shows damager")
+    eq(squad.slots[4].role:IsShown(), false)
+
+    local soloRaid = {
+        id = 103, numMembers = 1, maxNumPlayers = 10, leaderClass = "PALADIN", leaderKey = "p3",
+        LEADER_ROLE_TANK = false, LEADER_ROLE_HEALER = true, LEADER_ROLE_DAMAGER = false,
+        rosterCounts = { TANK = 0, HEALER = 0, DAMAGER = 1, LEADER_ROLE_HEALER = true },
+    }
+    squad:Update(nil, soloRaid.rosterCounts, 10, nil, "p3", 1, 103, soloRaid)
+    eq(squad.isParty, true, "10-man solo renders solo icon + role instead of raid counts")
+    eq(squad.counts[1].icon:IsShown(), false, "raid counts hidden for solo")
+    eq(squad.raidToggle:IsShown(), false, "raid toggle hidden for solo")
+    eq(squad.slots[1].icon:IsShown(), true)
+    eq(squad.slots[1].icon._memberClass, "PALADIN")
+    eq(squad.slots[2].role:IsShown(), true)
+    eq(squad.slots[2].role._role, "HEALER", "10-man solo healer shows healer instead of 0/0/1 dps")
+    eq(squad.slots[2].role.desaturated, false)
+    eq(squad.slots[3].role:IsShown(), false)
+
+    local partyMembers = {
+        { class = "WARRIOR", assignedRole = "TANK", nameKey = "t1", isLeader = true },
+        { class = "MAGE", assignedRole = "DAMAGER", nameKey = "d1", isLeader = false },
+    }
+    squad:Update(partyMembers, nil, 5, nil, "t1", 2, 104, { id = 104, numMembers = 2 })
+    eq(squad.slots[1].icon:IsShown(), true)
+    eq(squad.slots[1].role._role, "TANK")
+    eq(squad.slots[2].icon:IsShown(), true)
+    eq(squad.slots[2].role._role, "DAMAGER")
+    eq(squad.slots[3].icon:IsShown(), false)
+    eq(squad.slots[3].role:IsShown(), true, "recycled party slot restores empty healer placeholder")
+    eq(squad.slots[3].role._role, "HEALER")
+    eq(squad.slots[3].role.desaturated, true, "empty party role placeholder is desaturated")
+    eq(squad.slots[3].role.alpha, 0.34, "empty party role placeholder uses dim alpha")
+    eq(squad.slots[5].role:IsShown(), true, "all 5 party seats populated")
+
+    local tipSolo = {
+        id = 105, rev = 1, partyGUID = "P105", categoryID = 2, numMembers = 1, maxNumPlayers = 5,
+        leaderName = "Solo Priest", leaderKey = "solo priest", leaderClass = "PRIEST", leaderLevel = 60,
+        LEADER_ROLE_TANK = false, LEADER_ROLE_HEALER = true, LEADER_ROLE_DAMAGER = true,
+        activityName = "Stratholme", fullActivityName = "Stratholme", comment = "LFG",
+    }
+    widget.SetJustifyV, widget.GetStringHeight, widget.IsMouseOver, widget.EnableMouse = Noop, function() return 16 end, function() return false end, Noop
+    ctx.C.SetFont, ctx.C.Panel = Noop, Widget
+    ctx.GetLineHeight = function() return 20 end
+    A.UI.Tooltip = nil
+    setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Tooltip.lua")), env)()
+    local soloTip = A.UI.Tooltip
+    soloTip.frame = nil
+    local soloHost = {
+        IsOpen = function() return true end,
+        GetContext = function() return ctx end,
+        GetGroup = function() return { GetResultDetails = function() return { members = { { name = "Solo Priest", nameKey = "solo priest", class = "PRIEST", assignedRole = "NONE", level = 60, isLeader = true } } } end } end,
+        overlays = {
+            Register = function(self, _, f, o) self.frame, self.options = f, o end,
+            Show = function(self) self.frame:Show(); self.options.reflow() end,
+            Close = function(self) self.frame:Hide(); self.options.onClose(); return true end,
+            HasModal = Noop,
+        },
+    }
+    local tipAnchor = Widget()
+    soloTip:Show(soloHost, tipAnchor, tipSolo, { source = "search" })
+    local memberRow
+    for _, r in ipairs(soloTip.rows) do
+        if r:IsShown() and r.memberData then memberRow = r; break end
+    end
+    eq(memberRow ~= nil, true, "solo tooltip renders leader row")
+    eq(memberRow.leaderIcon:IsShown(), false, "solo tooltip hides leader crown")
+    eq(memberRow.roles[1]:IsShown(), true, "solo tooltip shows first advertised role")
+    eq(memberRow.roles[1]._role, "HEALER")
+    eq(memberRow.roles[2]:IsShown(), true, "solo tooltip shows second advertised role")
+    eq(memberRow.roles[2]._role, "DAMAGER")
+    eq(memberRow.roles[3]:IsShown(), false, "solo tooltip hides unselected third role")
 end
