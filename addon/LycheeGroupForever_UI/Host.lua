@@ -159,6 +159,52 @@ local function CreateNav(host, parent, entry, primary)
     return button
 end
 
+local function EstimateTextWidth(text, fontSize)
+    if type(text) ~= "string" or text == "" then return 0 end
+    local plain = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    local total, index, length = 0, 1, #plain
+    local size = fontSize or 14
+    while index <= length do
+        local byte = plain:byte(index)
+        if byte < 128 then
+            total = total + size * 0.58
+            index = index + 1
+        elseif byte < 224 then
+            total = total + size * 0.7
+            index = index + 2
+        elseif byte < 240 then
+            total = total + size
+            index = index + 3
+        else
+            total = total + size
+            index = index + 4
+        end
+    end
+    return math.ceil(total)
+end
+
+local function MeasureLabelWidth(label, text, fontSize)
+    if not label then return 0, false end
+    local width = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or 0
+    if not width or width <= 0 then
+        width = label.GetStringWidth and label:GetStringWidth() or 0
+    end
+    width = math.ceil(width or 0)
+    if width > 0 then return width, false end
+    if type(text) == "string" and text ~= "" then
+        return EstimateTextWidth(text, fontSize), true
+    end
+    return 0, false
+end
+
+local function CancelNavMeasure(host)
+    if host.navMeasureTimer then
+        host.navMeasureTimer:Cancel()
+        host.navMeasureTimer = nil
+    end
+    host.navMeasureRetries = nil
+end
+
 function UI:UpdateNavigation(animate)
     local nav = self.navigation
     local target = self.navItems[self.pageID]
@@ -168,7 +214,7 @@ function UI:UpdateNavigation(animate)
         if button.icon then button.icon:SetSelected(active, button:IsMouseOver()) end
     end
     local underline, motion = self.underline, self:GetMotion()
-    if not target or not target.primary then
+    if not target or not target.primary or (target.labelWidth or 0) <= 0 then
         motion:FinishRect(underline)
         underline:Hide()
         return
@@ -176,13 +222,14 @@ function UI:UpdateNavigation(animate)
     local theme = self.Theme
     local duration = animate and underline:IsShown() and theme.windowNavMotionDuration or 0
     underline:Show()
-    motion:Rect(underline, target.navX + (target.icon and 34 or 4),
+    motion:Rect(underline, target.navX + (target.icon and (theme.hostLabelLeftX or 34) or 4),
         -(nav:GetHeight() + target.label:GetHeight()) / 2 - 5, target.labelWidth, theme.hostUnderlineHeight, duration)
 end
 
 function UI:LayoutHeader()
     local frame, nav = self.frame, self.navigation
     if not nav or not self.primaryPages then return end
+    self.headerDirty = nil
     local theme = self.Theme
     local width, gap = frame:GetWidth(), theme.navGap
     local baseX = theme.pageInset + theme.sidebarWidth + theme.contentGap + theme.mainInset
@@ -208,10 +255,12 @@ function UI:LayoutHeader()
     local brandVisible = first >= brandRight + 8
     self.brandTitle:SetShown(brandVisible)
     first = math.max(brandVisible and brandRight + 8 or (theme.pageInset + theme.logoSize + 12), first)
+    nav:ClearAllPoints()
     nav:SetPoint("TOPLEFT", frame, "TOPLEFT", first, 0)
     local x = 0
     for _, button in ipairs(self.primaryPages) do
         button.navX = x
+        button:ClearAllPoints()
         button:SetPoint("TOPLEFT", nav, "TOPLEFT", x, 0)
         x = x + button:GetWidth() + gap
     end
@@ -221,6 +270,9 @@ end
 
 function UI:RefreshNavigation()
     local ctx, theme = self:GetContext(), self.Theme
+    local navSize = ctx.GetFontSize and ctx:GetFontSize("font14") or 14
+    local brandSize = ctx.GetFontSize and ctx:GetFontSize("font20") or 20
+    local unmeasured = false
     self.primaryPages, self.utilityPages, self.primaryWidth = {}, {}, 0
     for _, kind in ipairs({ "primary", "utility" }) do
         local primary = kind == "primary"
@@ -232,8 +284,11 @@ function UI:RefreshNavigation()
                     button = CreateNav(self, primary and self.navigation or self.frame, entry, primary)
                     self.navItems[entry.id] = button
                 end
-                ctx:SetText(button.label, self:T(entry.labelKey or entry.id))
-                button.labelWidth = math.ceil(button.label:GetStringWidth())
+                local text = self:T(entry.labelKey or entry.id)
+                ctx:SetText(button.label, text)
+                local width, missing = MeasureLabelWidth(button.label, text, navSize)
+                button.labelWidth = width
+                if missing then unmeasured = true end
                 local reserve = primary and (theme.hostNavTextReserve or 38) or (theme.hostSettingsTextReserve or 52)
                 button:SetWidth(button.labelWidth + (button.icon and reserve or 12))
                 button.primary = primary
@@ -243,13 +298,34 @@ function UI:RefreshNavigation()
         end
     end
     if self.guideButton then
-        ctx:SetText(self.guideButton.label, self:T("guideNav"))
+        local guideText = self:T("guideNav")
+        ctx:SetText(self.guideButton.label, guideText)
+        local guideWidth, missing = MeasureLabelWidth(self.guideButton.label, guideText, navSize)
+        if missing then unmeasured = true end
         local reserve = theme.hostSettingsTextReserve or 52
-        self.guideButton:SetWidth(math.ceil(self.guideButton.label:GetStringWidth()) + reserve)
+        self.guideButton:SetWidth(guideWidth + reserve)
     end
     local brand = ctx:Hex(theme.brand) .. self:T("brandName") .. "|r" .. self:T("brandSuffix")
     ctx:SetText(self.brandTitle, brand)
-    self.brandWidth = math.ceil(self.brandTitle:GetStringWidth())
+    local brandWidth, missing = MeasureLabelWidth(self.brandTitle, brand, brandSize)
+    if missing then unmeasured = true end
+    self.brandWidth = brandWidth
+    if not self.frame or not self.frame:IsShown() then
+        self.navDirty = true
+        CancelNavMeasure(self)
+    elseif unmeasured then
+        self.navDirty = true
+        if self:IsOpen() and not self.navMeasureTimer and (self.navMeasureRetries or 0) < 6 then
+            self.navMeasureRetries = (self.navMeasureRetries or 0) + 1
+            self.navMeasureTimer = C_Timer.NewTimer(0.05, function()
+                self.navMeasureTimer = nil
+                if self:IsOpen() then self:RefreshNavigation() end
+            end)
+        end
+    else
+        self.navDirty = nil
+        CancelNavMeasure(self)
+    end
     self:LayoutHeader()
 end
 
@@ -265,6 +341,7 @@ end
 function UI:FinishHide()
     if not self.hiding and not self.current then return end
     self.hiding = true
+    CancelNavMeasure(self)
     self.overlays:CloseAll("hide")
     ClosePage(self)
     self.Native:ReleaseComment("hide")
@@ -442,7 +519,9 @@ function UI:Open(pageId, params)
         frame:Show()
         frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
     end
-    if self.headerDirty then
+    if self.navDirty then
+        self:RefreshNavigation()
+    elseif self.headerDirty then
         self.headerDirty = nil
         self:LayoutHeader()
     end

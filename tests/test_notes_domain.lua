@@ -470,6 +470,175 @@ local function TestNoteEditor(eq)
     eq(notes:Find("Alice Storm").guid, "Player-Storm")
 end
 
+local function TestHostNavMeasurement(eq)
+    local env, addon = Fixture()
+    local function Noop() end
+    local timers = {}
+    env.C_Timer = {
+        NewTimer = function(delay, fn)
+            local handle = { delay = delay, fn = fn, cancelled = false }
+            function handle:Cancel() self.cancelled = true end
+            timers[#timers + 1] = handle
+            return handle
+        end,
+        After = Noop,
+    }
+    env.UISpecialFrames = {}
+    env.InCombatLockdown = function() return false end
+    local fontReady = false
+    local function MakeWidget()
+        local w = { width = 0, height = 20, shown = true, text = "", scripts = {}, points = {} }
+        function w:Show() self.shown = true end
+        function w:Hide() self.shown = false end
+        function w:SetShown(v) self.shown = v == true end
+        function w:IsShown() return self.shown end
+        function w:IsMouseOver() return false end
+        function w:SetSize(width, height) self.width, self.height = width, height end
+        function w:SetWidth(width) self.width = width end
+        function w:SetHeight(height) self.height = height end
+        function w:GetWidth() return self.width end
+        function w:GetHeight() return self.height end
+        function w:GetLeft() return nil end
+        function w:GetTop() return nil end
+        function w:SetPoint(a, b, c, d, e) self.points[#self.points + 1] = { a, b, c, d, e } end
+        function w:ClearAllPoints() self.points = {} end
+        function w:SetAllPoints() end
+        function w:SetFrameStrata() end
+        function w:SetFrameLevel() end
+        function w:GetFrameLevel() return 1 end
+        function w:SetToplevel() end
+        function w:SetScale() end
+        function w:EnableMouse() end
+        function w:EnableMouseWheel() end
+        function w:RegisterEvent() end
+        function w:UnregisterEvent() end
+        function w:SetScript(name, fn) self.scripts[name] = fn end
+        function w:HookScript() end
+        function w:SetColorTexture() end
+        function w:SetTexture() end
+        function w:SetTextColors() end
+        function w:SetSelected() end
+        function w:SetActive(v) self.active = v == true end
+        function w:SetText(t) self.text = t or "" end
+        function w:GetText() return self.text end
+        function w:CreateTexture() return MakeWidget() end
+        function w:GetUnboundedStringWidth()
+            if not fontReady then return 0 end
+            return 64
+        end
+        function w:GetStringWidth()
+            if not fontReady then return 0 end
+            return 64
+        end
+        return w
+    end
+    env.CreateFrame = function() return MakeWidget() end
+    local rectArgs = {}
+    local motion = {
+        SetPresence = Noop,
+        Presence = Noop,
+        FinishRect = Noop,
+        FinishPlacement = Noop,
+        CapturePosition = Noop,
+        StopAll = Noop,
+        Rect = function(_, target, x, y, width, height)
+            rectArgs = { target = target, x = x, y = y, width = width, height = height }
+        end,
+    }
+    local theme = {
+        headerHeight = 56, pageInset = 12, sidebarWidth = 208, contentGap = 16, mainInset = 16,
+        navGap = 32, logoSize = 28, hostNavTextReserve = 38, hostSettingsTextReserve = 52,
+        hostIconLeftX = 4, hostIconWidth = 22, hostLabelLeftX = 34, hostUnderlineHeight = 3,
+        windowNavMotionDuration = 0, brand = { 1, 0.3, 0.3, 1 }, accent = { 1, 0.3, 0.3, 1 },
+    }
+    local C = {
+        Text = function() return MakeWidget() end,
+        SetLineHeight = Noop,
+        Glyph = function() return MakeWidget() end,
+        Style = function() return { Bind = Noop, SetState = Noop } end,
+        Button = function() local b = MakeWidget(); b.label = MakeWidget(); return b end,
+        IconButton = function() return MakeWidget() end,
+        Icon = function() return MakeWidget() end,
+        Shadow = function() return MakeWidget() end,
+        Panel = function() return MakeWidget() end,
+        Draggable = function() return { AddHandle = Noop, Stop = Noop } end,
+    }
+    local ctx = {
+        C = C, Theme = theme, Motion = motion,
+        SetWindow = Noop, Resume = Noop, Hide = Noop, ClearFocus = Noop,
+        CloseMenu = Noop, IsMenuOpen = function() return false end,
+        GetFontSize = function(_, key) return key == "font20" and 20 or 14 end,
+        Hex = function() return "|cffff4444" end,
+        SetText = function(_, label, text) label:SetText(text) end,
+    }
+    local labels = {
+        find = "寻求组队", create = "创建组队", notes = "荔枝笔记",
+        settings = "设置", guideNav = "引导", brandName = "荔枝", brandSuffix = "组队",
+    }
+    addon.Appearance = {
+        GetWindowSize = function() return 980, 620 end,
+        GetUIScale = function() return 1 end,
+    }
+    addon.CreateBrandMotion = function() return { Play = Noop, Stop = Noop } end
+    addon.UIMedia = function(f) return f end
+    addon.Loader:MarkReady("group", {})
+    addon.Registry:RegisterPage("find", { kind = "primary", order = 10, labelKey = "find" })
+    addon.Registry:RegisterPage("create", { kind = "primary", order = 20, labelKey = "create" })
+    addon.Registry:RegisterPage("notes", { kind = "primary", order = 30, labelKey = "notes" })
+    addon.Registry:RegisterPage("settings", { kind = "utility", order = 40, labelKey = "settings" })
+    local ui = {
+        C = C, Theme = theme, Pages = {},
+        T = function(_, key) return labels[key] or key end,
+        GetContext = function() return ctx end,
+        GetMotion = function() return motion end,
+        Element = Noop,
+        IsPresenceMoving = function() return false end,
+        RevealPage = Noop,
+        HideTooltip = Noop,
+        productMedia = function(f) return f end,
+        Resize = {
+            Fit = function(_, _, w, h) return w or 980, h or 620 end,
+            Create = Noop, Stop = Noop,
+        },
+        OverlayHost = {
+            New = function()
+                return { CloseAll = Noop, Reflow = Noop, HasModal = function() return false end, CloseTop = function() return false end }
+            end,
+        },
+        Native = { ReleaseComment = Noop, ClearFocus = Noop, SyncFont = Noop },
+    }
+    ui.Pages.find = function()
+        return { Enter = Noop, Leave = Noop, Reflow = Noop }
+    end
+    addon.UI = ui
+    Load(env, "LycheeGroupForever_UI", {}, { "Host" })
+
+    ui:Build()
+    eq(ui.navDirty, true, "hidden build marks navigation dirty for post-show remeasurement")
+    eq(#timers, 0, "hidden build does not arm any timer")
+    local findBtn = ui.navItems.find
+    local createBtn = ui.navItems.create
+    eq(findBtn.labelWidth, 56, "cold font falls back to non-zero UTF-8 estimate so nav icons never collide")
+    eq(createBtn.navX, findBtn:GetWidth() + theme.navGap, "create tab starts past estimated find tab width")
+
+    assert(ui:Open("find", { skipFirstRunGuide = true }))
+    eq(#timers, 1, "cold font still zero after show schedules bounded remeasure timer")
+    eq(rectArgs.width, 56, "underline uses non-zero width on first frame")
+
+    fontReady = true
+    timers[1].fn()
+    eq(findBtn.labelWidth, 64, "remeasure timer snaps labelWidth to exact native width once font is ready")
+    eq(createBtn.navX, 64 + theme.hostNavTextReserve + theme.navGap, "create tab repositions to exact measured spacing")
+    eq(rectArgs.width, 64, "underline width updates to exact measured label width")
+    eq(ui.navDirty, nil, "navDirty clears once all labels measure positive")
+
+    fontReady = false
+    ui:RefreshNavigation()
+    eq(#timers, 2, "unmeasured visible refresh schedules retry timer")
+    ui:FinishHide()
+    eq(timers[2].cancelled, true, "closing host cancels pending nav remeasure timer")
+end
+
 local function Run(eq)
     TestStore(eq)
     TestAdapters(eq)
@@ -478,6 +647,7 @@ local function Run(eq)
     TestInviteOnlyLogin(eq)
     TestBlockedLeaders(eq)
     TestNoteEditor(eq)
+    TestHostNavMeasurement(eq)
 end
 
 if arg and arg[0] and arg[0]:match("test_notes_domain%.lua$") then
