@@ -61,6 +61,7 @@ local dispatch = {
     LFG_LIST_ACTIVE_ENTRY_UPDATE = function(created) G.Listing:OnEntryUpdate(created) end,
     LFG_LIST_ENTRY_CREATION_FAILED = function() G.Listing:OnCreationFailed() end,
     LFG_LIST_ROLE_UPDATE = function()
+        G.Listing:OnRoleUpdate()
         G:Notify("roles")
         G.Results:InvalidatePlayerRole()
     end,

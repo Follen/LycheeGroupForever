@@ -1486,12 +1486,76 @@ local function TestAllLevelSearchScope(eq, fixture)
     eq(#fallback, 4, "0 matching activities safely falls back to full category")
 end
 
+local function TestAsyncSoloRoles(eq, fixture)
+    local env, Load = fixture()
+    local now = 100
+    local liveRoles = { tank = false, healer = false, dps = true }
+    local queuedRoles = nil
+    local setCalls = 0
+    env.GetTime = function() return now end
+    env.IsInGroup = function() return false end
+    env.LE_PARTY_CATEGORY_HOME = 1
+    env.CreateFrame = function()
+        local f = { events = {} }
+        function f:RegisterEvent(e) self.events[e] = true end
+        function f:UnregisterEvent(e) self.events[e] = nil end
+        function f:SetScript(name, fn) self[name] = fn end
+        return f
+    end
+    env.C_LFGList = {
+        HasActiveEntryInfo = function() return false end,
+        GetActiveEntryInfo = function() return nil end,
+    }
+    env.C_LFGListRoles = {
+        GetRoles = function() return { tank = liveRoles.tank, healer = liveRoles.healer, dps = liveRoles.dps } end,
+        GetSavedRoles = function() return { tank = false, healer = false, dps = true } end,
+        SetRoles = function(r)
+            setCalls = setCalls + 1
+            queuedRoles = { tank = r.tank == true, healer = r.healer == true, dps = r.dps == true }
+            return true
+        end,
+    }
+    Load("Locale", "Core/Events", "Core/Registry", "Core/Loader", "Platform/Compat", "Platform/WorldData",
+        "Configuration", "FindPreferences")
+    local G = {}
+    for _, name in ipairs({ "Domain/Preferences", "Domain/FilterSort", "Domain/ApplyProtocol", "Listing" }) do
+        local chunk = assert(loadfile("addon/LycheeGroupForever_Group/" .. name .. ".lua"))
+        setfenv(chunk, env)("LycheeGroupForever_Group", G)
+    end
+    local L = G.Listing
+
+    eq(L:GetRoles().dps, true)
+    eq(L:SetRoles({ tank = false, healer = true, dps = false }), true)
+    eq(setCalls, 1)
+    eq(L:GetRoles().healer, true, "async SetRoles reflects healer immediately before native GetRoles catches up")
+    eq(L:GetRoles().dps, false)
+
+    eq(L:SetRoles({ tank = false, healer = false, dps = true }), true)
+    eq(L:GetRoles().dps, true, "switching back while first async write is still in flight reflects dps immediately")
+    eq(L:GetRoles().healer, false)
+
+    eq(L:SetRoles({ tank = false, healer = true, dps = false }), true)
+    liveRoles = queuedRoles
+    L:OnRoleUpdate()
+    eq(L:GetRoles().healer, true, "native catch-up clears pending role cleanly")
+
+    liveRoles = { tank = true, healer = false, dps = false }
+    L:OnRoleUpdate()
+    eq(L:GetRoles().tank, true, "external native role update applies immediately after pending clears")
+
+    eq(L:SetRoles({ tank = false, healer = true, dps = false }), true)
+    eq(L:GetRoles().healer, true)
+    now = now + 2.5
+    eq(L:GetRoles().tank, true, "stale pending role expires back to native truth after TTL")
+end
+
 local function Suite(eq, fixture)
     TestDomain(eq)
     TestAdapters(eq, fixture)
     TestGroupTitle(eq, fixture)
     TestRaidCatalogMultiSelect(eq, fixture)
     TestAllLevelSearchScope(eq, fixture)
+    TestAsyncSoloRoles(eq, fixture)
 end
 
 if arg and type(arg[0]) == "string" and arg[0]:match("test_group_domain%.lua$") then

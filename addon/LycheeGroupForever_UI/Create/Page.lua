@@ -640,7 +640,13 @@ UI.Pages.create = function(host, container, ctx)
             self:SyncRoles()
             return
         end
-        if soloRole == roleToken then return end
+        if soloRole == roleToken then
+            if self.soloRole ~= roleToken then
+                self:SyncRoles()
+                self:SyncRoster()
+            end
+            return
+        end
         local nextRoles = RoleTokenToTable(roleToken)
         if UI.SaveSoloRoles then
             UI:SaveSoloRoles(self.group, nextRoles)

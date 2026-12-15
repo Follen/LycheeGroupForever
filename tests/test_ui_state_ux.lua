@@ -508,6 +508,16 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     eq(page.roleButtons.dps.active, true)
     eq(page.rosterList.rendered[1].roleIcon:IsShown(), true)
     eq(page.rosterList.rendered[1].roleIcon.roleToken, "DAMAGER")
+
+    nativeRoles = { tank = false, healer = true, dps = false }
+    page:ToggleRole("healer", "HEALER")
+    eq(page.roleButtons.healer.active, true, "clicking desynced solo role reconciles stale UI state")
+    eq(page.roleButtons.dps.active, false)
+    eq(page.rosterList.rendered[1].roleIcon.roleToken, "HEALER")
+
+    page:ToggleRole("dps", "DAMAGER")
+    eq(page.roleButtons.dps.active, true)
+    eq(page.rosterList.rendered[1].roleIcon.roleToken, "DAMAGER")
     eq(labelTexts[page.submitButton.label], "Find a Group", "leaving group restores publishSolo label")
     eq(page.rolePollButton:IsShown(), false)
     eq(page.rosterRoleWarn:IsShown(), false)

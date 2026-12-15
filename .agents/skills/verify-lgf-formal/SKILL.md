@@ -19,7 +19,7 @@ The runner checks each baseline with one TLC worker and uses temporary configs t
 
 ### Verified status
 
-All **sixteen** baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 13,008 distinct states, `P2PApplyFsm` 547,392 distinct states, `ResultsPoolFsm` 115,529 distinct states, `GuideSandboxFsm` 93 distinct states, `WhisperMonitorFsm` 57,600 distinct states, `StableResultsFsm` 8,536 distinct states, `CreateRoleSyncFsm` 3,248 distinct states, `OverlayTooltipFsm` 10,241 distinct states, `NotesReminderFsm` 2,988 distinct states, `FloatingApiFsm` 130 distinct states, `ConfigPrefsFsm` 99 distinct states, `WhisperCatalogFsm` 5,960 distinct states, `RosterInspectFsm` 162 distinct states) and all **151/151** negative mutation controls trigger their named safety invariant (`exit 0`, `baseline findings=0, unexpected results=0`).
+All **sixteen** baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 13,008 distinct states, `P2PApplyFsm` 547,392 distinct states, `ResultsPoolFsm` 115,529 distinct states, `GuideSandboxFsm` 93 distinct states, `WhisperMonitorFsm` 57,600 distinct states, `StableResultsFsm` 8,536 distinct states, `CreateRoleSyncFsm` 6,384 distinct states, `OverlayTooltipFsm` 10,241 distinct states, `NotesReminderFsm` 2,988 distinct states, `FloatingApiFsm` 130 distinct states, `ConfigPrefsFsm` 99 distinct states, `WhisperCatalogFsm` 5,960 distinct states, `RosterInspectFsm` 162 distinct states) and all **152/152** negative mutation controls trigger their named safety invariant (`exit 0`, `baseline findings=0, unexpected results=0`).
 
 The full-repository formal audit on `2460b2b` surfaced and fixed 23 real counterexamples across all five packages (all reproduced and locked with Lua 5.1 regression tests, `2,646` assertions passing):
 
@@ -94,7 +94,7 @@ The full-repository formal audit on `2460b2b` surfaced and fixed 23 real counter
 ### CreateRoleSyncFsm
 
 - `addon/LycheeGroupForever/Platform/Compat.lua` (`SetPlayerRole`), `Platform/Roster.lua` (`PLAYER_ROLES_ASSIGNED`), `addon/LycheeGroupForever_UI/Components.lua` (`ResolveSoloRoles`, `SaveSoloRoles`), and `addon/LycheeGroupForever_UI/Create/Page.lua`.
-- `SoloExactlyOne`, `RolesWithinClass`, `GroupFollowsAssignedRole`, `SelfMenuWithinClass`, `RoleWriteMatchesMember`, `SoloMatchesNativeWhenPresent`, `PublishContractExact`, and `NoCombatGroupRoleWrite` (11 mutations).
+- `SoloExactlyOne`, `RolesWithinClass`, `GroupFollowsAssignedRole`, `PendingToggleImmediate`, `SelfMenuWithinClass`, `RoleWriteMatchesMember`, `SoloMatchesNativeWhenPresent`, `PublishContractExact`, and `NoCombatGroupRoleWrite` (12 mutations).
 - Bound: three class shapes (`{"D"}`, `{"T","D"}`, `{"T","H","D"}`), solo/group transitions, unassigned (`NONE`) grouped role, teammate slot shifts, native role updates, combat lockdown, and listing publication.
 
 ### OverlayTooltipFsm

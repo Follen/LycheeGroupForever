@@ -6,8 +6,9 @@ local L = {}
 G.Listing = L
 
 local pending, result, snapshot
+local pendingRoles, pendingRolesPrev, pendingRolesAt
 local failures = { publish = "publishFailed", update = "updateFailed", remove = "removeFailed" }
-local timeout = 60
+local timeout, pendingRolesTTL = 60, 2
 
 local function PublicTable(value)
     value = C.CleanValue(value)
@@ -21,8 +22,39 @@ local function CopyRoles(roles)
     end
 end
 
+local function RolesEqual(left, right)
+    if not left or not right then return false end
+    return left.tank == right.tank and left.healer == right.healer and left.dps == right.dps
+end
+
+local function ClearPendingRoles()
+    pendingRoles, pendingRolesPrev, pendingRolesAt = nil, nil, nil
+end
+
 function L:GetRoles()
-    return CopyRoles(C_LFGListRoles.GetRoles()) or self:GetSavedRoles()
+    local live = CopyRoles(C_LFGListRoles.GetRoles())
+    if pendingRoles then
+        if RolesEqual(live, pendingRoles) then
+            ClearPendingRoles()
+            return live
+        end
+        local now = type(GetTime) == "function" and GetTime() or 0
+        if (pendingRolesPrev and live and not RolesEqual(live, pendingRolesPrev))
+            or (pendingRolesAt and now - pendingRolesAt >= pendingRolesTTL) then
+            ClearPendingRoles()
+            return live or self:GetSavedRoles()
+        end
+        return CopyRoles(pendingRoles)
+    end
+    return live or self:GetSavedRoles()
+end
+
+function L:OnRoleUpdate()
+    if not pendingRoles then return end
+    local live = CopyRoles(C_LFGListRoles.GetRoles())
+    if RolesEqual(live, pendingRoles) or (pendingRolesPrev and live and not RolesEqual(live, pendingRolesPrev)) then
+        ClearPendingRoles()
+    end
 end
 
 function L:GetSavedRoles()
@@ -34,8 +66,18 @@ function L:SetRoles(roles)
     if not roles or C.CleanValue(IsInGroup(LE_PARTY_CATEGORY_HOME)) ~= false then
         return false, G:T("rolesFailed")
     end
+    local hadPending = pendingRoles ~= nil
+    local before = CopyRoles(C_LFGListRoles.GetRoles())
     local ok, accepted = pcall(C_LFGListRoles.SetRoles, roles)
     if not ok or C.CleanValue(accepted) ~= true then return false, G:T("rolesFailed") end
+    local after = CopyRoles(C_LFGListRoles.GetRoles())
+    if not hadPending and RolesEqual(after, roles) then
+        ClearPendingRoles()
+    else
+        pendingRoles = CopyRoles(roles)
+        pendingRolesPrev = after or before
+        pendingRolesAt = type(GetTime) == "function" and GetTime() or 0
+    end
     return true
 end
 

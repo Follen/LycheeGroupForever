@@ -140,6 +140,7 @@ $mutations = [ordered]@{
         'highlight-solo-when-unassigned' = 'GroupFollowsAssignedRole'
         'allow-unavailable-self-menu' = 'SelfMenuWithinClass'
         'write-shifted-slot' = 'RoleWriteMatchesMember'
+        'read-stale-native-after-toggle' = 'PendingToggleImmediate'
         'ignore-native-solo-update' = 'SoloMatchesNativeWhenPresent'
         'omit-payload-roles' = 'PublishContractExact'
         'publish-solo-roles-when-grouped' = 'PublishContractExact'
