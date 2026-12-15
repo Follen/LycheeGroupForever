@@ -389,6 +389,8 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     }
     local subscribers = {}
 
+    local partyGUID = "p2"
+    env.UnitGUID = function(unit) if unit == "party2" then return partyGUID end end
     env.UnitGetAvailableRoles = function() return canTank, canHealer, canDPS end
     env.IsInGroup = function() return grouped end
     env.LE_PARTY_CATEGORY_HOME = 1
@@ -532,10 +534,41 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     eq(page.rosterRoleWarn:IsShown(), true, "unassigned member triggers rosterRoleWarn")
     eq(labelTexts[page.submitButton.label], A:T("publish"), "grouped Create uses publish label")
 
+    assignedRole, rosterMembers[1].role = "NONE", "NONE"
+    canTank, canHealer = false, false
+    A.Events:Emit(A.Events.ROSTER_CHANGED)
+    eq(page.roleButtons.dps.active, false, "unassigned grouped player has no highlighted solo role")
+    eq(page.rosterList.rendered[1].unsetText:IsShown(), true)
+    page:OpenMemberRoleMenu(page.rosterList.rendered[1].roleBtn, "self")
+    eq(openedMenu.items[1].disabled, true)
+    eq(openedMenu.items[2].disabled, true)
+    eq(openedMenu.items[3].disabled, false)
+    menuCallback("TANK")
+    eq(#setUnitRoleCalls, 0, "grouped pure DPS cannot request tank")
+    menuCallback("DAMAGER")
+    eq(setUnitRoleCalls[1], "player:DAMAGER")
+    canTank, canHealer = true, true
+    page:OpenMemberRoleMenu(page.rosterList.rendered[3].roleBtn, "p2")
+    partyGUID = "replacement"
+    menuCallback("TANK")
+    eq(#setUnitRoleCalls, 1, "shifted party slot rejects a stale role menu")
+    partyGUID = "p2"
     page:OpenMemberRoleMenu(page.rosterList.rendered[3].roleBtn, "p2")
     eq(openedMenu ~= nil and #openedMenu.items == 3, true, "leader opens teammate role menu")
     menuCallback("TANK")
     eq(setUnitRoleCalls[#setUnitRoleCalls], "party2:TANK", "selecting teammate role calls UnitSetRole on party2")
+
+    rosterMembers[3].guid, rosterMembers[3].nameKey = nil, "Unassigned"
+    local unitName = "Other"
+    env.UnitName = function() return unitName end
+    A.Events:Emit(A.Events.ROSTER_CHANGED)
+    page:OpenMemberRoleMenu(page.rosterList.rendered[3].roleBtn, "Unassigned")
+    menuCallback("HEALER")
+    eq(#setUnitRoleCalls, 2, "missing GUID still requires a matching name")
+    unitName = "Unassigned"
+    page:OpenMemberRoleMenu(page.rosterList.rendered[3].roleBtn, "Unassigned")
+    menuCallback("HEALER")
+    eq(setUnitRoleCalls[3], "party2:HEALER", "matching canonical name permits the write without GUID")
 
     activeListing = { active = true, activityID = 805, activityIDs = { 805 }, categoryID = 2, activityName = "Graveyard", comment = "LFG" }
     page:SyncListing()
@@ -572,7 +605,7 @@ end
 
 return function(eq, fixture)
     local env, load = fixture()
-    local A = load("Locale", "Core/Events", "Platform/Compat", "Configuration")
+    local A = load("Locale", "Core/Events", "Platform/Compat", "Platform/Identity", "Configuration")
     function A:GetSetting(key) return self.Configuration:GetSetting(key) end
     function A:SetSetting(key, value) return self.Configuration:SetSetting(key, value) end
     env.CreateFrame = Widget

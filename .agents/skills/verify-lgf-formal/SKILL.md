@@ -1,11 +1,11 @@
 ---
 name: verify-lgf-formal
-description: "Model-check LycheeGroupForever's load-on-demand lifecycle, native comment lease, player identity, search/listing, P2P apply, results object-pooling, guide sandbox, recruit whisper monitor, stable results / delisted placeholder, and Create solo/group role sync state machines after changes to those Lua paths. Run TLC, replay counterexamples in Lua, and keep the models synchronized with the addon."
+description: "Model-check all 16 LycheeGroupForever state machines across Core, Group, Notes, UI, and Guide (LoaderLifecycle, NativeCommentLease, ForeverIdentity, SearchListingFsm, P2PApplyFsm, ResultsPoolFsm, GuideSandboxFsm, WhisperMonitorFsm, StableResultsFsm, CreateRoleSyncFsm, OverlayTooltipFsm, NotesReminderFsm, FloatingApiFsm, ConfigPrefsFsm, WhisperCatalogFsm, and RosterInspectFsm). Run TLC, replay counterexamples in Lua, and keep every model synchronized with the addon."
 ---
 
 # Verify LycheeGroupForever state machines
 
-The models in `formal/` describe the Forever 16001 addon. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all ten.
+The models in `formal/` describe the Forever 16001 addon across all five packages. TLC checks every reachable state within the bounds below. Use the paired `.tla` and `.cfg` files to check one subsystem and the runner to verify all sixteen.
 
 ## Run
 
@@ -15,117 +15,128 @@ Use PowerShell 7, Java 21 on PATH, and [TLA+ Tools v1.7.4](https://github.com/tl
 pwsh -NoProfile -File tools/Verify-Formal.ps1
 ```
 
-The runner checks each baseline with one TLC worker and uses temporary configs to check each mutation against its named invariant. A mutation is caught only when TLC returns its invariant-violation exit code and names the expected rule. Exit 0 requires all ten baselines passing and every mutation caught. Exit 1 covers any active baseline finding, a missed mutation, or a verification error. Read each result with `/statechart` to see the explored transitions or the shortest violation path. Reproduce that path with the Lua 5.1 fixtures before treating a model violation as a source bug.
+The runner checks each baseline with one TLC worker and uses temporary configs to check each mutation against its named invariant. A mutation is caught only when TLC returns its invariant-violation exit code and names the expected rule. Exit 0 requires all sixteen baselines passing and every mutation caught. Exit 1 covers any active baseline finding, a missed mutation, or a verification error. Read each result with `/statechart` to see the explored transitions or the shortest violation path. Reproduce that path with the Lua 5.1 fixtures before treating a model violation as a source bug.
 
 ### Verified status
 
-All **ten** baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 12,528 distinct states, `P2PApplyFsm` 234,048 distinct states, `ResultsPoolFsm` 46,721 distinct states, `GuideSandboxFsm` 93 distinct states, `WhisperMonitorFsm` 57,600 distinct states, `StableResultsFsm` 8,536 distinct states, `CreateRoleSyncFsm` 632 distinct states) and all **85/85** negative mutation controls trigger their named safety invariant (`exit 0`, `baseline findings=0, unexpected results=0`).
+All **sixteen** baseline specifications pass TLC (`LoaderLifecycle` 144 distinct states, `NativeCommentLease` 78 distinct states, `ForeverIdentity` 2,880 distinct states, `SearchListingFsm` 13,008 distinct states, `P2PApplyFsm` 547,392 distinct states, `ResultsPoolFsm` 115,529 distinct states, `GuideSandboxFsm` 93 distinct states, `WhisperMonitorFsm` 57,600 distinct states, `StableResultsFsm` 8,536 distinct states, `CreateRoleSyncFsm` 3,248 distinct states, `OverlayTooltipFsm` 10,241 distinct states, `NotesReminderFsm` 2,988 distinct states, `FloatingApiFsm` 130 distinct states, `ConfigPrefsFsm` 99 distinct states, `WhisperCatalogFsm` 5,960 distinct states, `RosterInspectFsm` 162 distinct states) and all **151/151** negative mutation controls trigger their named safety invariant (`exit 0`, `baseline findings=0, unexpected results=0`).
 
-The initial `GuideSandboxFsm` check against `addon/LycheeGroupForever_Guide/Guide.lua` surfaced a real reentrancy bug in `Guide:Start()` (`Guide.lua:291`): `Start()` only checked `if not self.active then return end`, so a second `Start()` call while `self.sandbox` was already active overwrote `self.returnPage` and `self.savedWindowW/H` and replaced `self.sandbox`. Fixed by guarding `if not self.active or self.sandbox or self.index then return end`, verified with a Lua 5.1 regression test in `tests/test_guide_sandbox.lua`, and guarded by the `skip-start-reentry-guard` mutation.
+The full-repository formal audit on `2460b2b` surfaced and fixed 23 real counterexamples across all five packages (all reproduced and locked with Lua 5.1 regression tests, `2,646` assertions passing):
 
-The initial `ResultsPoolFsm` check against `b9fc5de` surfaced two real bugs in `addon/LycheeGroupForever_Group/Results.lua` (both reproduced in Lua 5.1):
-1. **`CountsPoolNoLeak`** (`Results.lua:256-265,343`): When a role filter populated `row.memberCounts` on a 5-man row (`rosterCounts == nil`), a subsequent full `Flush()` hitting `canReuseRoster == true` skipped recycling `row.memberCounts` before clearing it to `nil`. Fixed by pushing `prevMemberCounts` to `countsPool` when `prevMemberCounts ~= existing.rosterCounts`, verified with a Lua 5.1 regression test in `tests/test_perf_invariants.lua`, and guarded by the `leak-counts-on-reuse` mutation.
-2. **`LeaderIndexExact`** (`Results.lua:632-645`): On a single-row `QueueUpdate(id) -> Flush()` leader transfer, `Capture(id, prev, true)` mutated `prev.leaderKey` in place (`prev == row`) before `Flush` compared `prev.leaderKey ~= row.leaderKey`. Fixed by saving `prevLeaderKey` before `Capture`, verified in `tests/test_perf_invariants.lua`, and guarded by the `skip-prev-leader-capture` mutation.
-
-Maintenance audit after `f9d1ecc` verified all covered files: `LoaderLifecycle`, `ForeverIdentity` (fast-path `CanonicalKey` cache with regional/separator invalidation), `SearchListingFsm`, `P2PApplyFsm` (`Decode` scratch table reuse), and `NativeCommentLease` (`a1482ed` `HideArt` records `stockBorder`, `NineSlice`, `CharCount`, and `comment:GetRegions()` into `lease.art` and restores each region on release) all remain **in sync** with zero model drift and zero invariant violations.
-
-The initial check against `79a03e0` surfaced a real bug where `Search.lua:EndBrowse` left `retryAt` and `failures` set after leaving Browse or switching categories; `3ee7ad1` fixed `EndBrowse` to reset both fields, added a Lua 5.1 regression test in `tests/test_group_domain.lua`, and set `ResetBrowseBackoff = TRUE` in `formal/SearchListingFsm.cfg`. The `keep-backoff-on-exit` mutation continues to catch any regression of that reset.
+- **`SearchListingFsm`**: False `"暂无招募"` flash during the 200 ms `QueueFull` / 1-frame `Resume` read window, plus missing `"search"` notification when `Results:Flush()` aborts on chat lockdown. Fixed via `Results:IsSyncing()`, `Group:IsResultsSyncing()`, `Find/Page.lua:UpdateStatus()`, and lockdown notification.
+- **`P2PApplyFsm`**: Whisper sent before enforcing `MaxApps` (rejected apply leaked outbound whisper), cached beacon trusted instead of re-verifying live `info` beacon, detached `LFG_LIST_SEARCH_RESULT_UPDATED` delist dropped while applications were active, `CANCEL` / `SetListingState` missing `partyGUID` verification, and stale `invitedRoles` surviving cancel/decline/eviction.
+- **`ResultsPoolFsm`**: Synchronous `OnListingDelisted` emitted before `Rebuild()` / `PublishStableUpdates()` could expose a recycled row under an old published key, plus missing capacity-mode (`<= 5` vs `> 5`) check in `canReuseRoster` and `Capture` mutation detection.
+- **`StableResultsFsm`**: Live `filterMismatch` skipped `minMembers`/`maxMembers` filters, `Whisper:ValidateTarget` lacked `row.isDelisted` guard for relisted placeholders, `BlockedLeaders` / `FilterSort` missed case-insensitive matches, and `FilterSort` Level column failed to reverse on `sortDesc`.
+- **`CreateRoleSyncFsm`**: Grouped `assignedRole == "NONE"` highlighted solo saved role, grouped self-row menu offered roles outside `UnitGetAvailableRoles("player")`, and teammate role menu wrote by stale party slot after roster reorder.
+- **`OverlayTooltipFsm`**: Tooltip kept stale pinned `self.member` after that member departed on a same-listing refresh, and re-clicking the already-active tab re-entered the page and wiped unsaved drafts.
+- **`NotesReminderFsm`**: Notes editor could not clear class back to `"unknown"` (`false`), renaming a new note inherited the previous player's prefilled class, `RosterReminder` acquired `Platform.Roster` when only `inviteReminder` was enabled, `inviteNotified` stuck after disable/cancel/join, and `BlockedLeaders` only indexed one casing.
+- **`FloatingApiFsm`**: `API:ShowPopup` bypassed `IsAvailable()` when given an explicit DataBroker anchor and failed to dismiss an active external popup when disabled.
+- **`ConfigPrefsFsm`**: `FindPreferences` ignored configured `defaultSort` after reload when `rememberFilters == false`; `Theme/Import.lua` reported custom theme active instead of built-in fallback and readable error when `main` compilation failed.
+- **`WhisperCatalogFsm`**: Open `ActivityPicker` did not refresh on `"activities"` updates, could submit stale activity/group keys, and `Catalog:AddSubAreas` dropped sub-areas sharing the group's name.
+- **`RosterInspectFsm`**: `Platform/Roster.lua` read the original `partyN` slot instead of resolving `INSPECT_READY(guid)` to the current unit, permanently skipped retries after a dropped inspect, and starved later slots behind repeated retries of slot 1.
 
 ## Covered paths and properties
 
 ### LoaderLifecycle
 
-- `addon/LycheeGroupForever/Core/Loader.lua` functions `RegisterManifest`, `EnsureModule`, `LoadAddon`, `MarkReady`, `Ready`, `Fail`, and `OnModuleReady`. `addon/LycheeGroupForever/Core/Events.lua` functions `On`, `Emit`, and `OffOwner` implement waiter ownership and delivery.
-- `addon/LycheeGroupForever/Entrypoints.lua` functions `Initialize`, `RegisterWake`, `Terminal`, `WakeModules`, and `PruneWake` govern wake subscriptions.
-- `NoDuplicateLoad` checks that a reentrant ensure cannot enter the load path again. `NoStrandedWaiters` checks delivery on ready and removal on either terminal outcome. Controls bypass the loading guard or remove emission or owner cleanup.
-- `WakePrunedAfterDispatch` checks that a wake dispatch prunes terminal descriptors while preserving the independent active-listing frame subscription. Controls omit pruning or incorrectly unregister that event.
-- The bound is one manifest at a time, chosen from group and notes, two waiters, and the corresponding registered wake events. Synchronous load callbacks may reenter before the outer return. An already-loading native response with no callback returns the manifest to unloaded in the same step. A module loaded directly can leave wake descriptors registered until a matching wake dispatch, as confirmed with the Lua fixture.
+- `addon/LycheeGroupForever/Core/Loader.lua` (`RegisterManifest`, `EnsureModule`, `LoadAddon`, `MarkReady`, `Ready`, `Fail`, `OnModuleReady`), `Core/Events.lua` (`On`, `Emit`, `OffOwner`), and `Entrypoints.lua` (`Initialize`, `RegisterWake`, `Terminal`, `WakeModules`, `PruneWake`).
+- `NoDuplicateLoad`, `NoStrandedWaiters`, and `WakePrunedAfterDispatch` (6 mutations).
+- Bound: one manifest at a time (group/notes), two waiters, corresponding wake events, synchronous reentrant load callbacks.
 
 ### NativeCommentLease
 
-- `addon/LycheeGroupForever_UI/Native.lua` functions `AcquireComment`, `Configure`, `SyncFont`, `BindScripts`, `IsAuthenticated`, `ShowAuthenticatorPopup`, `ReleaseComment`, `GetLeaseState`, `WatchParent`, `WatchWindow`, `WatchShell`, `SaveRegion`, `RestoreRegion`, and `Restore`.
-- `addon/LycheeGroupForever_UI/Host.lua` `UI:FinishHide` and `addon/LycheeGroupForever_UI/Create/Page.lua` `page:Leave` are release callers.
-- `ReleasedResources` checks stock parents, geometry, appearance, scripts, enabled state, and focus after release. Controls omit parent, anchor, font, script, appearance, or focus restoration. `ReleaseIsIdempotent` catches a second release that modifies the restored focus.
-- `UnauthenticatedClickOpensPopup` checks a live authentication denial on a left click. `LeasedParentOwned` checks that an external `SetParent` ends the lease synchronously. Controls omit the popup or bypass parent watching.
-- The bound is one stock comment/edit-box pair, one shell, both authentication outcomes, and stock enabled/focus combinations. The protected native hooks remain installed by design and check the current lease. The model represents the temporary scripts as resources restored on release.
+- `addon/LycheeGroupForever_UI/Native.lua` (`AcquireComment`, `Configure`, `SyncFont`, `BindScripts`, `IsAuthenticated`, `ShowAuthenticatorPopup`, `ReleaseComment`, `GetLeaseState`, `WatchParent`, `WatchWindow`, `WatchShell`, `SaveRegion`, `RestoreRegion`, `Restore`), `Host.lua` `FinishHide`, and `Create/Page.lua` `Leave`.
+- `ReleasedResources`, `ReleaseIsIdempotent`, `UnauthenticatedClickOpensPopup`, and `LeasedParentOwned` (9 mutations).
+- Bound: one stock comment/edit-box pair, one shell, both auth outcomes, stock enabled/focus combinations.
 
 ### ForeverIdentity
 
-- `addon/LycheeGroupForever/Platform/Identity.lua` functions `GetSurnameSeparator`, `WhisperSeparator`, `IsRegionalUniqueNames`, `SplitParts`, `FromUnit`, `CanonicalKey`, and `IsPlayerMe`.
-- `addon/LycheeGroupForever_Notes/Domain/Store.lua` functions `Normalize`, `Index`, `Unindex`, `Save`, `Find`, and `Remove`.
-- `DistinctSurnameKeys` checks that players with the same first name and distinct surnames have distinct canonical and Notes index keys. `IncompleteDoesNotAlias` checks that a single token cannot find or overwrite a full-name record. Controls drop the surname or infer one for incomplete input.
-- `ExactSelf` checks the exact first name and surname, with the native `NameUtil` result respected when present. `SeparatorAliases` checks equivalent complete inputs and the regional-only hyphen rule. Controls compare first name alone or reject the regional hyphen.
-- The bound is three first-name spellings, four surname spellings, both regional modes, six input forms, and three native `NameUtil` outcomes for a fully named local player. Case variants share a Notes lookup key by design. Records represent valid writes with distinguishable single-token and full-name provenance.
+- `addon/LycheeGroupForever/Platform/Identity.lua` (`GetSurnameSeparator`, `WhisperSeparator`, `IsRegionalUniqueNames`, `SplitParts`, `FromUnit`, `CanonicalKey`, `IsPlayerMe`) and `addon/LycheeGroupForever_Notes/Domain/Store.lua` (`Normalize`, `Index`, `Unindex`, `Save`, `Find`, `Remove`).
+- `DistinctSurnameKeys`, `IncompleteDoesNotAlias`, `ExactSelf`, and `SeparatorAliases` (4 mutations).
+- Bound: three first-name spellings, four surname spellings, both regional modes, six input forms, three native `NameUtil` outcomes.
 
 ### SearchListingFsm
 
-- `addon/LycheeGroupForever_Group/Search.lua` functions `StartFromClick`, `SubmitPendingFromClick`, `SelectCategory`, `EndBrowse`, `SuspendBrowse`, `WatchesNativeSearch`, `ClearInFlight`, `Complete`, `Fail`, `OnSearchFailed`, and `GetRetryDelay`; `addon/LycheeGroupForever_Group/Results.lua` `Suspend`, `Resume`, `Flush`, and `Reset`; `addon/LycheeGroupForever_Group/Game.lua` `RefreshSubscriptions` and `work.groupRestriction`.
-- `addon/LycheeGroupForever_UI/Find/Page.lua` `page:Leave` calls `G:Detach` in `addon/LycheeGroupForever_Group/Group.lua`. Leaving the last search view calls `SuspendBrowse`, which retains completed `"done"` state while marking `Results` stale, clearing pending flush queues, and unregistering all search/result events; re-attaching calls `Results:Resume()` to flush any deferred or missed updates from the native cache on the next frame. Non-`"done"` exits and category switches (`SelectCategory`) call `EndBrowse`.
-- `addon/LycheeGroupForever_Group/Listing.lua` functions `Publish`, `Update`, `RemoveListing`, `Submit`, `Finish`, `OnEntryUpdate`, and `OnCreationFailed`. `addon/LycheeGroupForever_Group/Voice.lua` functions `Prepare` and `Restore` own the CVar change and rollback.
-- `SearchQueueBound` checks at most one addon-owned active request and one pending request. `BrowseExitDropsPending` checks empty in-flight, pending, and flush-pending search slots at the browse boundary. `DetachedSearchIdle` checks that detaching the search view leaves `watchingResults` and `flushPending` false and `inFlight`/`pending` empty. `RetainedResultsMatchDone` checks that retained results only exist in `"done"` for a valid category (always cleared on category switch). `DoneAttachedHasResultsOrFlush` checks that an attached `"done"` search always either holds flushed results or has a resume flush scheduled (eliminating the 200ms debounce-window drop). Controls bypass the active-request guard, accumulate pending requests, omit exit clearing, keep watching results while detached, keep results across a category switch, or omit `Resume()` after suspending.
-- `BrowseExitClearsBackoff` checks the retry gate and escalation count at the same boundary. `VoiceRolledBackOnRejection` checks the old provider after synchronous rejection. `ListingTimeoutCleared` checks that only a listing waiting for completion owns a timer. Controls omit the reset, restore, or timer cancellation respectively.
-- The bound is two categories, three search request identities, two reusable listing request identities, two voice providers, and the five throttling levels. Drain, delay, and timeout are event boundaries. Listing confirmation, failure, and timeout share `Finish`. Synchronous state changes during the native listing call are recorded before `Submit` decides whether to finish or arm the timer. Voice rollback assumes the native API accepts the restore write.
+- `addon/LycheeGroupForever_Group/Search.lua`, `Results.lua` (`Suspend`, `Resume`, `IsSyncing`, `Flush`, `Reset`), `Game.lua` (`RefreshSubscriptions`, `work.groupRestriction`), `Listing.lua`, `Voice.lua`, and `addon/LycheeGroupForever_UI/Find/Page.lua` (`UpdateStatus`, `Leave`).
+- `SearchQueueBound`, `BrowseExitDropsPending`, `BrowseExitClearsBackoff`, `DetachedSearchIdle`, `RetainedResultsMatchDone`, `DoneAttachedHasResultsOrFlush`, `NoFalseEmptyFlash`, `LockdownFlushSettled`, `VoiceRolledBackOnRejection`, and `ListingTimeoutCleared` (13 mutations).
+- Bound: two categories, three search request IDs, two reusable listing request IDs, two voice providers, five throttling levels, chat-lockdown flush aborts, and Find UI status projection (`searching` vs `noListings` vs `rows`).
 
 ### P2PApplyFsm
 
-- `addon/LycheeGroupForever_Group/Domain/ApplyProtocol.lua` and `addon/LycheeGroupForever_Group/Apply.lua` implement the three-way native beacon (`voiceMode = 2`, `newPlayerFriendly = true`, `generalPlaystyle = 4`) and fire-and-forget three-message P2P protocol (`APPLY`, `CANCEL`, `DECLINED` over `C_ChatInfo.SendAddonMessage("WHISPER")`, with native `PARTY_INVITE_REQUEST` for invite delivery and `isDelisted` / `ERR_CHAT_PLAYER_NOT_FOUND_S` for cleanup).
-- `AppSlotBound` checks active applications never exceed `MaxApps`. `LeaderZeroAckOnApply` checks incoming `APPLY` storms produce zero automatic outbound replies from the leader. `LeaderQueueRequiresActiveManagedListing` checks ending a listing or losing leader authority clears pending applicants. `BeaconExactMatch` checks partial beacons cannot enter P2P apply. `DeclineOnlyMatchingLeader` rejects spoofed decline senders. `ApplicantCapBound` enforces bounded leader applicant storage. Controls violate each rule individually.
+- `addon/LycheeGroupForever_Group/Domain/ApplyProtocol.lua`, `Apply.lua`, `Game.lua` (`LFG_LIST_SEARCH_RESULT_UPDATED`), and `Listing.lua` (`partyGUID` preservation).
+- `AppSlotBound`, `LeaderZeroAckOnApply`, `LeaderQueueRequiresActiveManagedListing`, `BeaconExactMatch`, `NoRejectedWhisper`, `DetachedDelistClosesApplication`, `PartyIdentityExact`, `InvitedRolesOwned`, `DeclineOnlyMatchingLeader`, and `ApplicantCapBound` (15 mutations).
+- Bound: two applicants, two listings/party GUIDs, `MaxApps = 2`, `MaxApplicants = 2`, live vs cached beacon drift, detached Find delist events, and invite/cancel/decline/eviction auto-role lifecycle.
 
 ### ResultsPoolFsm
 
-- `addon/LycheeGroupForever_Group/Results.lua` functions `Pop`, `Push`, `RecycleMembers`, `RecycleRow`, `ReleaseLeaderIDs`, `ReadCounts`, `CaptureCompactRoster`, `Capture`, `TrackLeader`, `RemoveRecord`, `DecorateRow`, `Reset`, and `Flush` (both full refresh and pending single-row update paths).
-- `NoDoubleFree` checks no pooled row, member, counts, or leader-set table is pushed twice (guards `row.memberCounts ~= row.rosterCounts` aliasing). `NoAliasedOwnership` checks no table is simultaneously live and pooled or owned by two live listings. `PoolCapsBounded` checks each free pool respects its cap. `CountsPoolNoLeak` checks every discarded `memberCounts` table is returned to `countsPool`. `LeaderIndexExact` checks `leaderIDs` exactly mirrors live `records` and recycles empty sets. `NoStaleRosterReuse` checks `canReuseRoster` never reuses roster data across party, leader, mode, or `forceRoster` transitions.
-- The bound is two listing IDs, two leaders, two party GUIDs, compact (5-man) and raid (>5) modes, two table tokens per pool, and pool caps `MaxRowPool = 1`, `MaxMemberPool = 1`, `MaxSetPool = 1`, `MaxCountsPool = 2` (so both cap eviction and double-free aliasing are reachable). Individual multi-member array shrinkage beyond one slot, string formatting, and Lua GC timing are outside the model and verified by `tests/test_perf_invariants.lua` and live probes.
+- `addon/LycheeGroupForever_Group/Results.lua` (`Pop`, `Push`, `RecycleMembers`, `RecycleRow`, `ReleaseLeaderIDs`, `ReadCounts`, `CaptureCompactRoster`, `Capture`, `TrackLeader`, `RemoveRecord`, `Delist`, `DecorateRow`, `Reset`, `Flush`).
+- `NoDoubleFree`, `PartySetsOwned`, `PartySetsReturned`, `NoAliasedOwnership`, `PoolCapsBounded`, `CountsPoolNoLeak`, `LeaderIndexExact`, `NoStaleRosterReuse`, `NoSoloRosterReuse`, and `PublishedRowsOwned` (12 mutations).
+- Bound: two listing IDs, two leaders, two party GUIDs, solo / 5-man compact / raid (>5) modes, two table tokens per pool, pool caps `1/1/1/2`, and deferred `OnListingDelisted` notification ordering after view publish.
 
 ### GuideSandboxFsm
 
-- `addon/LycheeGroupForever_Guide/Guide.lua` functions `Open`, `Start`, `Move`, `OnSandboxAction`, `RestoreSandbox`, `Finish`, `Stop`, and `BindHost`; `addon/LycheeGroupForever_Guide/Sandbox.lua` mock `group` and `notes` providers; `addon/LycheeGroupForever_UI/Host.lua` `SetGuideProviders`, `GetGroup`, and `GetNotes`.
-- `NoSandboxLeakToLive` checks that sandbox actions never mutate real LFG listings, applications, notes, or SavedVariables while `hostProviders` is swapped to the sandbox.
-- `InactiveCleanResources` checks that leaving the guide clears `sandboxActive`, `hostProviders`, `activeGuideBound`, `eventsRegistered`, `timersArmed`, `viewMode`, and `step`.
-- `ProvidersMatchSandbox` checks that `Host.guideGroup` and `Host.guideNotes` remain swapped if and only if `Guide.sandbox` is active, including across `Finish()` to the completion card.
-- `NoDoubleStartCorruption` checks that a reentrant `Guide:Start()` while a sandbox is active cannot overwrite `returnPage` or replace the active sandbox.
-- `CombatTerminatesGuide` checks that entering combat (`PLAYER_REGEN_DISABLED`) terminates an active guide session and restores real providers.
-- `ClosedHostTerminatesSandbox` checks that hiding `Host.frame` (`OnHide` hook) terminates the active sandbox synchronously so the next normal `/lg` open starts on live providers.
-- The bound is one guide controller, one host window, three pages (`find`, `create`, `notes`), six ordered guide steps (`1..6`), combat toggle, and a single timer-armed flag. Visual spotlight geometry, tooltip avoidance, and animation timing are outside the model and verified by `tests/test_guide_sandbox.lua` and `tests/live/probe_e2e_features.lua`.
+- `addon/LycheeGroupForever_Guide/Guide.lua`, `Sandbox.lua`, and `addon/LycheeGroupForever_UI/Host.lua` (`SetGuideProviders`, `GetGroup`, `GetNotes`).
+- `NoSandboxLeakToLive`, `InactiveCleanResources`, `ProvidersMatchSandbox`, `NoDoubleStartCorruption`, `CombatTerminatesGuide`, and `ClosedHostTerminatesSandbox` (8 mutations).
+- Bound: one guide controller, one host window, three pages, six ordered steps, combat toggle, single timer-armed flag.
 
 ### WhisperMonitorFsm
 
-- `addon/LycheeGroupForever_Group/Domain/WhisperInbox.lua` functions `NewState`, `SetListingState`, `ReceiveIncoming`, `RecordOutgoing`, `MarkRead`, `MarkAllRead`, `MarkInvited`, `SyncRoster`, `RemoveSender`, `Clear`, `GetEntries`, and `GetCounts`; `addon/LycheeGroupForever_Group/WhisperMonitor.lua` functions `IsActive`, `SyncListing`, `OnWhisperIncoming`, `OnWhisperOutgoing`, `OnRosterChanged`, `InviteSender`, `ReplySender`, `DismissSender`, and `Clear`; `addon/LycheeGroupForever_Group/Game.lua` `RefreshSubscriptions` and `CheckListingAuthority`; `addon/LycheeGroupForever_UI/Create/Whispers.lua` inline reply attachment (`OpenReply`, `CloseReply`, `Send`).
-- `WhisperEventsRequireActiveManagedListing` checks that `CHAT_MSG_WHISPER` and `CHAT_MSG_WHISPER_INFORM` are subscribed if and only if the listing is active and manageable (`listingActive /\ canManage`). Control: `keep-whisper-events-when-inactive`.
-- `AuthorityWatchedWhenUnmanagedActive` checks that an active listing without leader authority still watches `PARTY_LEADER_CHANGED` / `GROUP_ROSTER_UPDATE` so gaining leader mid-listing wakes the monitor. Control: `omit-authority-watch`.
-- `InactiveListingClearsInbox` checks that delisting or losing leader authority empties `byKey`/`order`, resets `unreadCount` to `0`, and closes `replyKey`. Control: `keep-inbox-on-delist`.
-- `UnreadCountExact` checks that incremental `unreadCount` always equals the exact count of `"unread"` conversations across arrivals, replies, reads, invites, roster joins, dismissals, and FIFO evictions. Control: `skip-unread-decrement-on-evict`.
-- `OrderAndCapsValid` checks `Len(order) <= MaxSenders`, per-sender message count `<= MaxMessages`, exact bijection between `order` and active `byKey` entries with no duplicates, and `replyKey` validity. Control: `skip-sender-cap`.
-- `JoinedAndInvitedMonotonic` checks that once a sender reaches `"invited"` or `"joined"`, subsequent incoming whispers never regress their status back to `"unread"`. Control: `reunread-invited-on-incoming`.
-- `ExcludedSendersNeverCaptured` checks that outgoing whispers to unrelated targets never create new inbox entries and existing P2P applicants never duplicate into the whisper inbox. Controls: `create-thread-on-outgoing` and `accept-applicant-whisper`.
-- The bound is three senders (`S1..S3`), `MaxSenders = 2`, `MaxMessages = 2`, chat lockdown toggle, roster/applicant membership toggles, and inline reply open/send/close. Text parsing heuristics, UTF-8 byte truncation, and tooltip layout are outside the model and verified by `tests/test_whisper_inbox.lua` and `tests/test_ui_state_ux.lua`.
+- `addon/LycheeGroupForever_Group/Domain/WhisperInbox.lua`, `WhisperMonitor.lua`, `Game.lua` (`RefreshSubscriptions`, `CheckListingAuthority`), and `addon/LycheeGroupForever_UI/Create/Whispers.lua`.
+- `WhisperEventsRequireActiveManagedListing`, `AuthorityWatchedWhenUnmanagedActive`, `InactiveListingClearsInbox`, `UnreadCountExact`, `OrderAndCapsValid`, `JoinedAndInvitedMonotonic`, and `ExcludedSendersNeverCaptured` (8 mutations).
+- Bound: three senders, `MaxSenders = 2`, `MaxMessages = 2`, chat lockdown, roster/applicant membership, inline reply lifecycle.
 
 ### StableResultsFsm
 
-- `addon/LycheeGroupForever_Group/Results.lua` snapshots the pending IDs, `readMode`, and `viewMode` in `Flush`. `SyncResults` reads native data first. `PublishStableUpdates` preserves existing positions. Explicit search, resume, filter changes, and blocking use `Rebuild` after purging delisted records. A background refresh also rebuilds an empty view.
-- `Game.lua` and `Group.lua` route social, note, and player changes to `QueueDecorations`. `LiveDecorationRefresh` changes the filter outcome for a cached row or leaves all outcomes unchanged. `CombinedBackgroundDecoration` and `CombinedBackgroundRebuild` cover a native refresh queued alongside a view change.
-- `StableOrderOnLiveUpdates` checks that the previous sequence remains an exact prefix. Controls include `remove-delisted-on-pending`, `reorder-on-pending-update`, `full-refresh-on-background-event`, `rebuild-on-social-event`, `remove-mismatch-on-role-update`, and `prepend-append-row`.
-- `OnlyEligibleAppends` and `EligibleRowsVisible` require appending every newly eligible cached row and exclude blocked or delisted rows. Controls include `append-blocked-row`, `append-delisted-row`, and `omit-eligible-row`. `NoOrphanOrDuplicateVisible` detects `duplicate-append-row` and `leave-orphan-delisted-on-redraw`.
-- `MismatchExact` checks the mismatch flag for visible live rows. `VisibleMatchesDimmedState` checks the separate delisted state. Controls include `skip-mismatch-update` and `skip-dim-reset-on-refresh`.
-- `CombinedReadsNativeResults` compares the synchronized cache with native results, excluding retained placeholders. Controls include `drop-bg-read-on-combined-flush` and `drop-bg-read-on-rebuild`.
-- `DelistedReleasesPartyFacts`, `DelistedMonotonicUntilRefresh`, and `NoDelistedInteraction` check resource release, placeholder retention, and interaction guards. Controls include `leak-party-facts-on-delist`, `resurrect-delisted-row`, and `allow-click-delisted-row`.
-- The model bounds the cache to three listings. It covers native presence, eligibility changes, and a blocked leader. `tests/test_group_domain.lua` checks concrete event routing, read counts, and debounce timing. `tests/test_find_title.lua` checks row alpha, actions, and tooltip continuity in `Find/Page.lua` and `Tooltip.lua`.
+- `addon/LycheeGroupForever_Group/Results.lua` (`Flush`, `SyncResults`, `Rebuild`, `PublishStableUpdates`), `Domain/FilterSort.lua` (`Matches`, `SortCompare`), `Whisper.lua` (`ValidateTarget`), `Game.lua`, `Group.lua`, `Find/Page.lua`, and `Tooltip.lua`.
+- `StableOrderOnLiveUpdates`, `OnlyEligibleAppends`, `EligibleRowsVisible`, `NoOrphanOrDuplicateVisible`, `MismatchExact`, `VisibleMatchesDimmedState`, `CombinedReadsNativeResults`, `DelistedReleasesPartyFacts`, `DelistedMonotonicUntilRefresh`, `NoDelistedInteraction`, and `LevelSortReverses` (22 mutations).
+- Bound: three listings, native presence, full filter/eligibility changes (including member counts and case-insensitive blocked leaders), level sort direction, and delisted placeholder interaction guards.
 
 ### CreateRoleSyncFsm
 
-- `addon/LycheeGroupForever/Platform/Compat.lua` (`SetPlayerRole`), `addon/LycheeGroupForever/Platform/Roster.lua` (`PLAYER_ROLES_ASSIGNED` event registration & refresh), `addon/LycheeGroupForever_UI/Components.lua` (`ResolveSoloRoles`, `SaveSoloRoles`), and `addon/LycheeGroupForever_UI/Create/Page.lua` (`GetSoloRole`, `GetSelfGroupRole`, `SyncRoles`, `ToggleRole`, `SyncRoster`, `Payload`).
-- `SoloExactlyOne` checks that while solo, exactly one class-available role remains selected and displayed on the Create page and right-hand roster self row (neither empty nor multi-select). Controls: `allow-empty-solo-role` and `allow-multi-solo-role`.
-- `RolesWithinClass` checks that UI displayed and toggled roles never include roles outside `UnitGetAvailableRoles("player")`. Control: `allow-unavailable-class-role`.
-- `GroupFollowsAssignedRole` checks that while grouped, `Roster` and Create UI strictly track `UnitGroupRolesAssigned("player")` across `PLAYER_ROLES_ASSIGNED` updates. Control: `omit-player-roles-assigned-event`.
-- `SoloMatchesNativeWhenPresent` checks that while solo, any non-empty `C_LFGListRoles.GetRoles()` state is reflected synchronously on `LFG_LIST_ROLE_UPDATE`. Control: `ignore-native-solo-update`.
-- `PublishContractExact` checks that solo `Payload()` carries resolved non-empty roles to `C_LFGListRoles.SetRoles`, while grouped `Payload()` omits `roles` so native solo preferences are never mutated while in a party. Controls: `omit-payload-roles` and `publish-solo-roles-when-grouped`.
-- `NoCombatGroupRoleWrite` checks that `Compat.SetPlayerRole` refuses `UnitSetRole` calls during `InCombatLockdown()`. Control: `allow-combat-set-role`.
-- The bound covers three class availability shapes (pure DPS `{"D"}`, 2-role hybrid `{"T","D"}`, 3-role hybrid `{"T","H","D"}`), solo/group transitions, external native role updates, combat lockdown toggles, and listing publication. Icon texture coordinates and button layout geometry are verified separately by `tests/test_ui_state_ux.lua` and `tests/live/probe_e2e_features.lua`.
+- `addon/LycheeGroupForever/Platform/Compat.lua` (`SetPlayerRole`), `Platform/Roster.lua` (`PLAYER_ROLES_ASSIGNED`), `addon/LycheeGroupForever_UI/Components.lua` (`ResolveSoloRoles`, `SaveSoloRoles`), and `addon/LycheeGroupForever_UI/Create/Page.lua`.
+- `SoloExactlyOne`, `RolesWithinClass`, `GroupFollowsAssignedRole`, `SelfMenuWithinClass`, `RoleWriteMatchesMember`, `SoloMatchesNativeWhenPresent`, `PublishContractExact`, and `NoCombatGroupRoleWrite` (11 mutations).
+- Bound: three class shapes (`{"D"}`, `{"T","D"}`, `{"T","H","D"}`), solo/group transitions, unassigned (`NONE`) grouped role, teammate slot shifts, native role updates, combat lockdown, and listing publication.
+
+### OverlayTooltipFsm
+
+- `addon/LycheeGroupForever_UI/Host.lua` (`Open`, `Hide`, `FinishHide`, `ShowTab`, resize drag/cancel, Escape handling), `OverlayHost.lua` (exclusive modal stacking & Escape precedence), and `Tooltip.lua` (`ShowListing`, `PinMember`, same-listing refresh & member reconciliation).
+- `HostLifecycle`, `ActiveTabStable`, `ModalExclusive`, `EscapePrecedence`, `ResizeSavePolicy`, `MemberCurrent`, and `PinBoundToParty` (7 mutations).
+- Bound: one host window (`closed`/`open`/`fading`), two mutually exclusive modals (`filter`/`transfer`), dropdown menu, resize drag with guide/cancel flags, two listings, and roster revisions `0..2`.
+
+### NotesReminderFsm
+
+- `addon/LycheeGroupForever_Notes/Domain/Store.lua`, `Notes.lua`, `RosterReminder.lua`, `addon/LycheeGroupForever/BlockedLeaders.lua`, and `addon/LycheeGroupForever_UI/Notes/Page.lua`.
+- `RecordsFlagExact`, `DraftPreserved`, `UnknownClearsClass`, `ClassFollowsIdentity`, `RosterSubscriptionExact`, `InviteSubscriptionExact`, `InviteOncePerCycle`, `InviteReset`, and `BlockedCaseEquivalent` (9 mutations).
+- Bound: two players (`Alice`, `Bob`), four reminder modes (`off`, `invite`, `party`, `both`), editor draft/rename/class-clear transitions, invite lifecycle, and mixed-case blocked-leader keys.
+
+### FloatingApiFsm
+
+- `addon/LycheeGroupForever/API.lua` (`IsAvailable`, `IsAttached`, `Attach`, `Detach`, `ShowPopup`, `HidePopup`, `PublishStatus`), `addon/LycheeGroupForever/Floating.lua` (external popup ownership, fade/delay drivers, minimap drag vs click), and `addon/LycheeGroupForever/Adapters/DataBroker.lua`.
+- `ExternalPopupAvailable`, `MountOwnerExclusive`, `PopupOwnerExclusive`, `HiddenPanelClean`, and `DragSuppressesClick` (6 mutations).
+- Bound: floating/external toggles, two external mount owners (`barA`, `barB`), DataBroker popup owner (`broker`), panel animation phases, and minimap drag/click sequence.
+
+### ConfigPrefsFsm
+
+- `addon/LycheeGroupForever/Configuration.lua` (atomic batch writes), `FindPreferences.lua` (session vs persistent filters, `defaultSort` inheritance on reload, bounded unique favorites), and `addon/LycheeGroupForever/Theme/Import.lua` (monotonic import revisions and `main` theme compilation fallback reporting).
+- `BatchAtomic`, `SessionIsolated`, `SessionDefaultSort`, `FavoritesUnique`, `FavoritesBounded`, `RevisionIncreases`, and `MainFallbackReported` (7 mutations).
+- Bound: two-key batch writes, remember-filter toggle and reload, three favorite keys with cap 2, and theme revisions `1..3` with lazy `main` compilation success/failure.
+
+### WhisperCatalogFsm
+
+- `addon/LycheeGroupForever_Group/Whisper.lua` (`ValidateTarget`, `Send`, `Invite`), `Catalog.lua` (`AddSubAreas`), `addon/LycheeGroupForever_UI/Find/ActivityPicker.lua` (open refresh & commit pruning), `addon/LycheeGroupForever_UI/Members.lua` (slot/counts recycling across solo/party/raid), and `addon/LycheeGroupForever/Platform/Relations.lua` (ref-counted social subscriptions).
+- `TargetMatches`, `ChatUnlocked`, `ListingLive`, `InviteAuthorized`, `OpenCatalogCurrent`, `AllVariantsVisible`, `CommittedSelectionExact`, `RosterSlotsExact`, and `RelationsReleased` (9 mutations).
+- Bound: nine target/invite error conditions, two activities (with namesake sub-area split), three roster layouts (`solo`/`party`/`raid`), and two `Relations` owners.
+
+### RosterInspectFsm
+
+- `addon/LycheeGroupForever/Platform/Roster.lua` (party-slot shift handling, `INSPECT_READY(guid)` resolution by current unit, retry clearance on dropped inspect, and anti-starvation candidate selection).
+- `SpecMatchesGuid`, `ReadableReadyApplied`, `LateReadyIgnored`, `RetryRemainsPossible`, and `NoRetryStarvation` (5 mutations).
+- Bound: two teammate GUIDs across five two-slot roster permutations, cooldown timer, late/unrelated `INSPECT_READY`, and readable/unreadable inspect completions.
 
 ## Update the verification
 
-1. Compare changes to the covered functions against the sync commit (last synchronized at `5501311` + `1.0.7` CreateRoleSyncFsm wave). Confirm each modeled phase and transition against the real callback or return path. For an intentional behavior change, update the model and the expected negative controls together with the contract.
-2. For a broken rule, follow the `/statechart` path and replay it with the same initial inputs. Use `tests/test_core_registry.lua` for loader and binding behavior, `tests/test_native_lease.lua` for frame behavior, `tests/test_identity.lua` and `tests/test_notes_domain.lua` for names, `tests/test_group_domain.lua` for search and listings, `tests/test_whisper_inbox.lua` for recruit whisper inbox lifecycle and event gating, `tests/test_perf_invariants.lua` for results pooling and hot-path allocation bounds, and `tests/test_guide_sandbox.lua` for guide sandbox isolation and reentrancy. For a changed invariant, make a temporary Lua edit that breaks the promised behavior and replay the path. Revert the edit and rerun the formal runner and `pwsh -NoProfile -File tools/Check-Repo.ps1`.
+1. Compare changes to the covered functions against the last synchronized state (`2460b2b` + 16-spec formal verification wave). Confirm each modeled phase and transition against the real callback or return path. For an intentional behavior change, update the model and the expected negative controls together with the contract.
+2. For a broken rule, follow the `/statechart` path and replay it with the same initial inputs using the corresponding Lua 5.1 test suite under `tests/`. For a changed invariant, make a temporary Lua edit that breaks the promised behavior and replay the path. Revert the edit and rerun `pwsh -NoProfile -File tools/Verify-Formal.ps1` and `pwsh -NoProfile -File tools/Check-Repo.ps1`.
 3. Move the sync commit forward only after confirming agreement with source and recording any real counterexample. Use `/maintain-formal-verification-skill` after source changes that were made without rechecking the models.
 
-The verification covers safety at the modeled action boundaries. External engine failures, taint, API or FrameXML contract validation, arbitrary name strings, Notes GUIDs and import/export, indefinite callback progress, timer durations, late native events after the drain deadline, and live performance are outside the model. The Lua fixture replays and the repository checks provide separate evidence.
+The verification covers safety at the modeled action boundaries. External engine failures, taint, API or FrameXML contract validation, arbitrary name strings, Notes GUIDs and import/export, indefinite callback progress, timer durations, late native events after the drain deadline, visual layout geometry, and live client performance are outside the model. The Lua fixture replays (`tests/run.lua`), repository fitness checks (`tools/Check-Repo.ps1`), and live client probes (`tools/Verify-Live.ps1`) provide separate evidence.

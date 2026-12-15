@@ -70,7 +70,8 @@ function C:RegisterDefinitions(definitions)
     for path, definition in pairs(definitions) do
         if type(path) ~= "string" or self.definitions[path] or not PlainTable(definition)
             or (definition.storage and definition.storage ~= "account" and definition.storage ~= "character")
-            or not Valid(definition, definition.default) then
+            or not Valid(definition, definition.default)
+            or (definition.sessionDefault ~= nil and not Valid(definition, definition.sessionDefault)) then
             return false, A:T("invalidSetting", tostring(path))
         end
     end
@@ -110,11 +111,16 @@ local function Stored(storage)
     if PlainTable(settings) then return settings end
 end
 
+local function Default(definition, storage)
+    if storage == "session" and definition.sessionDefault ~= nil then return definition.sessionDefault end
+    return definition.default
+end
+
 local function Effective(definition, path, storage)
     local settings = Stored(storage)
     local value = settings and settings[path]
     if value ~= nil and Valid(definition, value) then return value end
-    return definition.default
+    return Default(definition, storage)
 end
 
 function C:Get(path, options)
@@ -132,14 +138,14 @@ local function Write(changes, options, reset)
             return false, A:T("invalidSetting", path)
         end
         if not reset and not Valid(definition, value) then return false, A:T("invalidSetting", path) end
-        local target
-        if not reset and not Equal(value, definition.default) then target = Copy(value) end
+        local default, target = Default(definition, storage)
+        if not reset and not Equal(value, default) then target = Copy(value) end
         local settings = Stored(storage)
         local current = settings and settings[path]
         if (current ~= nil and not Valid(definition, current)) or not Equal(current, target) then
             staged[#staged + 1] = { path = path, storage = storage, value = target }
             local old, new = Effective(definition, path, storage), target
-            if new == nil then new = definition.default end
+            if new == nil then new = default end
             if not Equal(old, new) then
                 effective[path] = { old = Copy(old), new = Copy(new), storage = storage }
             end

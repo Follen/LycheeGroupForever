@@ -6,8 +6,16 @@ local Records, Text = private.Records, private.Text
 local Reminder = {}
 private.RosterReminder = Reminder
 
-local frame, subscription
-local partyNotified, inviteNotified = {}, {}
+for _, path in ipairs({ "settings.notesRemindOnInvite", "settings.notesRemindOnParty" }) do
+    if not A.Configuration.definitions[path] then
+        assert(A.Configuration:RegisterDefinitions({ [path] = { default = true } }))
+    end
+end
+
+local frame, subscription, invitesEnabled
+local partyNotified = {}
+local inviteNotified, inviteExpires
+local inviteDedupSeconds = 3
 
 local function Show(record, label)
     if A:GetSetting("reminders") == "off" then return false end
@@ -18,7 +26,7 @@ end
 
 local function OnRosterChanged(members, authority)
     local current = {}
-    if authority.isGrouped and A:GetSetting("notesRemindOnParty") ~= false then
+    if authority.isGrouped then
         for _, member in ipairs(members) do
             if not member.isSelf then
                 local record = Records.FindByGUID(member.guid) or Records.Find(member.nameKey or member.identity)
@@ -44,30 +52,48 @@ local function FindInviter(displayName, guid)
 end
 
 function Reminder.OnPartyInviteRequest(displayName, _, _, _, _, _, _, inviterGUID)
-    if not subscription or A:GetSetting("notesRemindOnInvite") == false then return end
+    if not invitesEnabled then return end
     local record = FindInviter(displayName, inviterGUID)
-    if record and not inviteNotified[record.key] and Show(record, "inviteReceived") then
-        inviteNotified[record.key] = true
+    if not record then return end
+    local now = time()
+    if inviteNotified == record.key and now < inviteExpires then return end
+    if Show(record, "inviteReceived") then
+        inviteNotified, inviteExpires = record.key, now + inviteDedupSeconds
     end
+end
+
+local function OnInviteEvent(_, event, ...)
+    if event == "PARTY_INVITE_REQUEST" then return Reminder.OnPartyInviteRequest(...) end
+    inviteNotified, inviteExpires = nil, nil
 end
 
 function Reminder.Sync()
     local enabled = A:GetSetting("notesEnabled") and A:GetSetting("notesHasRecords")
         and A:GetSetting("reminders") ~= "off"
-        and (A:GetSetting("notesRemindOnInvite") ~= false or A:GetSetting("notesRemindOnParty") ~= false)
-    if enabled then
+    local inviteReminder = enabled and A:GetSetting("notesRemindOnInvite") ~= false
+    local rosterReminder = enabled and A:GetSetting("notesRemindOnParty") ~= false
+    if inviteReminder and not invitesEnabled then
+        if not frame then
+            frame = CreateFrame("Frame")
+            frame:SetScript("OnEvent", OnInviteEvent)
+        end
+        frame:RegisterEvent("PARTY_INVITE_REQUEST")
+        frame:RegisterEvent("PARTY_INVITE_CANCEL")
+        frame:RegisterEvent("GROUP_JOINED")
+        invitesEnabled = true
+    elseif not inviteReminder and invitesEnabled then
+        frame:UnregisterEvent("PARTY_INVITE_REQUEST")
+        frame:UnregisterEvent("PARTY_INVITE_CANCEL")
+        frame:UnregisterEvent("GROUP_JOINED")
+        invitesEnabled, inviteNotified, inviteExpires = nil, nil, nil
+    end
+    if rosterReminder then
         if not subscription then
-            if not frame then
-                frame = CreateFrame("Frame")
-                frame:SetScript("OnEvent", function(_, _, ...) Reminder.OnPartyInviteRequest(...) end)
-            end
-            frame:RegisterEvent("PARTY_INVITE_REQUEST")
             subscription = E:On(E.ROSTER_CHANGED, OnRosterChanged, Reminder)
             R:Acquire(Reminder)
         end
         OnRosterChanged(R:Get(), R:GetAuthority())
     elseif subscription then
-        frame:UnregisterEvent("PARTY_INVITE_REQUEST")
         E:Off(subscription)
         subscription = nil
         R:Release(Reminder)

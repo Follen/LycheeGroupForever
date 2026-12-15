@@ -30,7 +30,7 @@ local revisionCounter = 0
 local rowPool, memberPool, countsPool, setPool = {}, {}, {}, {}
 local MAX_ROW_POOL, MAX_MEMBER_POOL, MAX_SET_POOL = 256, 1024, 768
 local scratchSeen, scratchNames, scratchPlayer, scratchLiveIDs = {}, {}, {}, {}
-local appendRows = {}
+local appendRows, delistedGUIDs = {}, {}
 local viewCache = { rows = visible, byID = visibleByID, changedKeys = changed, total = 0 }
 
 local function Pop(pool)
@@ -266,6 +266,7 @@ local function Capture(id, existing, forceRoster)
     local canReuseRoster = existing ~= nil and not forceRoster and not filters.sameClassRole
         and not filters.sameSpec and not filters.minLevel and not filters.maxLevel
         and members ~= 1
+        and ((existing.maxNumPlayers or 5) <= 5) == ((activity.maxNumPlayers or 5) <= 5)
         and existing.partyGUID == pGUID and existing.numMembers == members
         and existing.rawLeaderName == infoLeaderName and infoLeaderName ~= nil
         and existing.leaderClass ~= nil
@@ -350,6 +351,7 @@ local function Capture(id, existing, forceRoster)
     local mutated = not existing
         or forceRoster == true
         or row.activityID ~= activity.id
+        or row.maxNumPlayers ~= activity.maxNumPlayers
         or row.activityName ~= compactActivityName
         or row.fullActivityName ~= fullActivityName
         or row.name ~= name
@@ -392,7 +394,10 @@ local function Capture(id, existing, forceRoster)
     row.mapID = activity.mapID
     row.maxNumPlayers = activity.maxNumPlayers
     row.leaderName = leaderName
-    row.leaderKey = leaderKey
+    if row.leaderKey ~= leaderKey then
+        row.leaderKey = leaderKey
+        row.leaderKeyLower = leaderKey and leaderKey:lower() or nil
+    end
     row.leaderClass = leaderClass
     row.leaderLevel = cleanLevel
     row.leaderSpecName = leaderSpecName
@@ -732,7 +737,7 @@ local function Delist(id, row, guid)
             RemoveRecord(id, row)
         end
     end
-    if guid and G.Apply then G.Apply:OnListingDelisted(guid) end
+    if guid and G.Apply then delistedGUIDs[#delistedGUIDs + 1] = guid end
 end
 
 local function SyncRow(id, forceRoster, refresh)
@@ -796,20 +801,17 @@ end
 local function PublishStableUpdates(onlyIDs)
     local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
     local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
-    local liveFilters = filters.sameClassRole or filters.sameSpec or filters.friendsOnly
-        or filters.guildOnly or filters.minLevel or filters.maxLevel
     Wipe(nextChanged)
     for id in pairs(onlyIDs or records) do
         local row = records[id]
         if row then
             if not row.isDelisted then
                 DecorateRow(row, needRoles, needParty, needClassRoles, notes)
-                if not visibleByID[id] then
-                    if F.Matches(row, filters, scratchPlayer, blockedSet) then
-                        appendRows[#appendRows + 1] = row
-                    end
-                elseif liveFilters then
-                    SetMismatch(row, not F.Matches(row, filters, scratchPlayer, blockedSet) or nil)
+                local matches = F.Matches(row, filters, scratchPlayer, blockedSet)
+                if visibleByID[id] then
+                    SetMismatch(row, not matches or nil)
+                elseif matches then
+                    appendRows[#appendRows + 1] = row
                 end
             end
             if visibleByID[id] and prevRev[id] ~= row.rev then
@@ -829,6 +831,10 @@ local function PublishStableUpdates(onlyIDs)
     if next(changed) then G:Notify("results", changed) end
 end
 
+function R:IsSyncing()
+    return readMode == "full" or readMode == "resume"
+end
+
 function R:Flush()
     local mode, publish, pending = readMode, viewMode, dirtyIDs
     if not category or not (mode or publish or next(pending)) then return end
@@ -836,6 +842,7 @@ function R:Flush()
     readMode, viewMode = nil, nil
     if C.InChatLockdown() then
         self:Reset(category)
+        if mode == "full" or mode == "resume" then G:Notify("search") end
         return
     end
     SyncResults(mode, pending)
@@ -844,6 +851,12 @@ function R:Flush()
         Rebuild()
     else
         PublishStableUpdates(not mode and not publish and pending or nil)
+    end
+    while #delistedGUIDs > 0 do
+        local index = #delistedGUIDs
+        local guid = delistedGUIDs[index]
+        delistedGUIDs[index] = nil
+        G.Apply:OnListingDelisted(guid)
     end
 end
 

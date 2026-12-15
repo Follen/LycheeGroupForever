@@ -67,18 +67,19 @@ end
 local function Pump()
     if count == 0 or pending or timer or InCombatLockdown() then return end
     if InspectFrame and InspectFrame:IsShown() then return end
-    local target
+    local target, oldest
     for _, member in ipairs(members) do
         local guid = member.guid
-        if not member.isSelf and guid and not member.specID and not attempted[guid]
+        if not member.isSelf and guid and not member.specID
             and C.CleanValue(UnitGUID(member.unit)) == guid and C.CleanValue(CanInspect(member.unit)) then
-            target = member
-            break
+            local last = attempted[guid] or -math.huge
+            if not oldest or last < oldest then target, oldest = member, last end
+            if not attempted[guid] then break end
         end
     end
     if not target then return end
     local now = GetTime()
-    local delay = math.max(libraryWait, lastInspect + 2) - now
+    local delay = math.max(libraryWait, lastInspect + 2, oldest + 5) - now
     if delay > 0 then
         timer = C_Timer.NewTimer(delay, function()
             timer = nil
@@ -87,7 +88,7 @@ local function Pump()
         return
     end
     local guid, unit = target.guid, target.unit
-    pending, attempted[guid], lastInspect = target, true, now
+    pending, attempted[guid], lastInspect = guid, now, now
     timer = C_Timer.NewTimer(5, function()
         timer, pending = nil, nil
         Pump()
@@ -95,12 +96,16 @@ local function Pump()
     NotifyInspect(unit)
 end
 
-local function Refresh()
+local function Refresh(inspectedGUID)
     authority = ReadAuthority()
     local roster, seen = {}, {}
     local function Add(unit, raidIndex)
         local member = ReadMember(unit, raidIndex, authority.isLeader)
         if not member then return end
+        if inspectedGUID and member.guid == inspectedGUID then
+            member.specID = Positive(C.GetInspectSpecialization(unit))
+            specs[inspectedGUID] = member.specID
+        end
         roster[#roster + 1] = member
         if member.guid then seen[member.guid] = true end
     end
@@ -113,7 +118,7 @@ local function Refresh()
     members = roster
     for guid in pairs(specs) do if not seen[guid] then specs[guid] = nil end end
     for guid in pairs(attempted) do if not seen[guid] then attempted[guid] = nil end end
-    if pending and not seen[pending.guid] then
+    if pending and not seen[pending] then
         pending = nil
         CancelTimer()
     end
@@ -123,14 +128,10 @@ end
 
 local function OnInspectReady(guid)
     guid = C.CleanValue(guid)
-    if not pending or not guid or guid ~= pending.guid then return end
-    local unit = pending.unit
+    if not pending or guid ~= pending then return end
     CancelTimer()
     pending = nil
-    if C.CleanValue(UnitGUID(unit)) == guid then
-        specs[guid] = Positive(C.GetInspectSpecialization(unit))
-    end
-    Refresh()
+    Refresh(guid)
 end
 
 local function OnEvent(_, event, argument)
@@ -160,7 +161,7 @@ local function OnLibrarySpec(specID, _, _, name)
         if member.nameKey == key and guid and not member.isSelf and C.CleanValue(UnitGUID(member.unit)) == guid then
             if specs[guid] == specID then return end
             specs[guid] = specID
-            if pending and pending.guid == guid then
+            if pending == guid then
                 CancelTimer()
                 pending = nil
             end

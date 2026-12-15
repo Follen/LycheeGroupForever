@@ -47,7 +47,7 @@ ExplicitSearchRefresh == Rebuild(nativeLive) /\ UNCHANGED missedRead
 ExplicitFilterRedraw == Rebuild(cachedLive) /\ UNCHANGED missedRead
 
 LiveOrder(kind, live, accepted) ==
-    LET allowed == Eligible(live, accepted)
+    LET allowed == IF Mutation = "ignore-blocked-case" THEN live \cap accepted ELSE Eligible(live, accepted)
         additions == Ordered(allowed \ IDs(visibleOrder))
         normal == visibleOrder \o additions
     IN CASE Mutation = "remove-delisted-on-pending" /\ kind = "pending" ->
@@ -71,7 +71,8 @@ PublishStable(kind, live, accepted) ==
     /\ visibleOrder' = LiveOrder(kind, live, accepted)
     /\ delisted' = IDs(visibleOrder) \ live
     /\ partyFactsHeld' = IF Mutation = "leak-party-facts-on-delist" THEN partyFactsHeld \cup live ELSE live
-    /\ mismatch' = IF Mutation = "skip-mismatch-update" THEN mismatch
+    /\ mismatch' = IF Mutation = "skip-mismatch-update"
+                      \/ (kind = "members" /\ Mutation = "skip-members-mismatch") THEN mismatch
                    ELSE (IDs(visibleOrder') \cap live) \ accepted
     /\ rowAlphaDimmed' = delisted'
     /\ prefixLost' = ~Prefix(visibleOrder, visibleOrder')
@@ -86,6 +87,10 @@ LivePendingUpdate ==
                     THEN cachedLive \cup {id}
                     ELSE IF id \in nativeLive THEN cachedLive ELSE cachedLive \ {id}
         IN PublishStable("pending", live, matches)
+    /\ UNCHANGED missedRead
+
+LiveMemberCountChange ==
+    /\ \E id \in cachedLive \cap nativeLive : PublishStable("members", cachedLive, Toggle(matches, id))
     /\ UNCHANGED missedRead
 
 LiveDecorationRefresh ==
@@ -112,7 +117,9 @@ CombinedBackgroundRebuild ==
 
 UserInteract ==
     /\ \E id \in IDs(visibleOrder) :
-           badInteraction' = (id \in delisted /\ Mutation = "allow-click-delisted-row")
+           LET click == Mutation = "allow-click-delisted-row"
+               whisper == id \in nativeLive /\ Mutation = "whisper-relisted-placeholder"
+           IN badInteraction' = (id \in delisted /\ (click \/ whisper))
     /\ UNCHANGED <<visibleOrder, nativeLive, cachedLive, matches, blocked, delisted, partyFactsHeld,
                    rowAlphaDimmed, mismatch, prefixLost, invalidAppend, resurrected, missedRead>>
 
@@ -122,10 +129,17 @@ Next ==
     \/ ExplicitFilterRedraw
     \/ LivePendingUpdate
     \/ LiveDecorationRefresh
+    \/ LiveMemberCountChange
     \/ LiveBackgroundRefresh
     \/ CombinedBackgroundDecoration
     \/ CombinedBackgroundRebuild
     \/ UserInteract
+
+LevelBefore(a, b, flipped) ==
+    IF flipped /\ Mutation # "ignore-level-direction" THEN a < b ELSE a > b
+
+LevelSortReverses ==
+    \A a, b \in IDs(visibleOrder) : a # b => (LevelBefore(a, b, FALSE) <=> LevelBefore(b, a, TRUE))
 
 StableOrderOnLiveUpdates == ~prefixLost
 OnlyEligibleAppends == ~invalidAppend

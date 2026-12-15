@@ -423,6 +423,7 @@ end
 
 function UI:Open(pageId, params)
     pageId = pageId or A:GetDefaultPage()
+    if params == nil and self.current and self.pageID == pageId and self:IsOpen() then return true end
     local descriptor = Registry:GetPage(pageId)
     if not descriptor then return false, A:T("unknownPage", pageId) end
     local factory = self.Pages[pageId]

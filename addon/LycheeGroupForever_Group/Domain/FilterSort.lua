@@ -128,7 +128,8 @@ end
 
 local function Matches(row, filters, player, keyword, included, blockedLeaders)
     if row.isDelisted or row.hasSelf or not MatchesActivities(row, filters) then return false end
-    if blockedLeaders and row.leaderKey and blockedLeaders[row.leaderKey] then return false end
+    if blockedLeaders and row.leaderKey
+        and (blockedLeaders[row.leaderKey] or blockedLeaders[row.leaderKeyLower or row.leaderKey:lower()]) then return false end
     if filters.lycheeOnly and not row.isLychee then return false end
     local level = row.leaderLevel
     if filters.minLevel and (not level or level < filters.minLevel) then return false end
@@ -148,7 +149,7 @@ end
 
 local function SortValue(row, order)
     if order == "activity" then return row.activityName and row.activityName:lower() end
-    if order == "leader" then return row.leaderName and row.leaderName:lower() end
+    if order == "leader" then return row.leaderKeyLower or (row.leaderName and row.leaderName:lower()) end
     if order == "members" then return row.numMembers end
     if order == "level" then return row.leaderLevel end
     return row.age
@@ -166,7 +167,10 @@ local function SortCompare(left, right)
         if b == nil then return true end
         if sortOrder == "oldest" then return a > b end
         if sortOrder == "newest" or sortOrder == "default" then return a < b end
-        if sortOrder == "level" and not sortDesc then return a > b end
+        if sortOrder == "level" then
+            if sortDesc then return a < b end
+            return a > b
+        end
         if sortDesc then return a > b end
         return a < b
     end

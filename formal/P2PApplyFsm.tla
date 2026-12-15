@@ -4,7 +4,7 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS Mutation
 VARIABLES apps, leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
           netApply, netCancel, netDecline, netNativeInvite, netOffline, netDelist,
-          appliedOnPartialBeacon
+          appliedOnPartialBeacon, rejectedSend, missedDelist, wrongParty, invited
 
 Leaders == {"L1", "L2", "L3"}
 Applicants == {"B1", "B2", "B3"}
@@ -27,16 +27,22 @@ Init ==
     /\ netOffline = {}
     /\ netDelist = {}
     /\ appliedOnPartialBeacon = FALSE
+    /\ rejectedSend = FALSE
+    /\ missedDelist = FALSE
+    /\ wrongParty = FALSE
+    /\ invited = {}
 
 SubmitApply ==
-    \E l \in Leaders, b \in Beacons:
-        LET isBeacon == (b = "full") \/ (Mutation = "accept-partial-beacon")
-            alreadyActive == apps[l] \in {"applied", "invited"}
-            hasRoom == Cardinality(ActiveAppSet) < MaxApps \/ Mutation = "skip-app-limit"
-        IN /\ isBeacon
-           /\ (alreadyActive \/ hasRoom)
-           /\ apps' = [apps EXCEPT ![l] = "applied"]
-           /\ appliedOnPartialBeacon' = (appliedOnPartialBeacon \/ (b # "full"))
+    \E l \in Leaders, cached \in Beacons, native \in Beacons:
+        LET marked == (cached = "full" \/ Mutation = "accept-partial-beacon")
+                      /\ (native = "full" \/ Mutation = "trust-cached-beacon")
+            room == l \in ActiveAppSet \/ Cardinality(ActiveAppSet) < MaxApps
+            recorded == room \/ Mutation = "skip-app-limit"
+            sent == recorded \/ Mutation = "send-before-app-limit"
+        IN /\ marked /\ sent
+           /\ apps' = IF recorded THEN [apps EXCEPT ![l] = "applied"] ELSE apps
+           /\ rejectedSend' = ~recorded
+           /\ appliedOnPartialBeacon' = (cached # "full" \/ native # "full")
            /\ netApply' = IF l = "L1" THEN netApply \cup {"B1"} ELSE netApply
            /\ UNCHANGED <<leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
                           netCancel, netDecline, netNativeInvite, netOffline, netDelist>>
@@ -79,32 +85,34 @@ LeaderTransfer ==
     /\ UNCHANGED <<apps, leaderListing, leaderOutboundOnApply, netApply, netCancel, netDecline,
                    netNativeInvite, netOffline, netDelist, appliedOnPartialBeacon>>
 
-LeaderReceiveApply ==
-    \E a \in netApply:
-        /\ netApply' = netApply \ {a}
-        /\ IF leaderListing /\ leaderCanManage
-           THEN /\ IF a \in applicants
-                   THEN applicants' = applicants
-                   ELSE IF Cardinality(applicants) < MaxApplicants \/ Mutation = "skip-applicant-cap"
-                        THEN applicants' = applicants \cup {a}
-                        ELSE \E victim \in applicants:
-                                applicants' = (applicants \ {victim}) \cup {a}
-                /\ leaderOutboundOnApply' = IF Mutation = "send-ack-on-apply"
-                                            THEN leaderOutboundOnApply + 1
-                                            ELSE leaderOutboundOnApply
-           ELSE UNCHANGED <<applicants, leaderOutboundOnApply>>
-        /\ UNCHANGED <<apps, leaderListing, leaderCanManage, netCancel, netDecline,
-                       netNativeInvite, netOffline, netDelist, appliedOnPartialBeacon>>
+LeaderReceiveApply(a, guid) ==
+    /\ netApply' = netApply \ {a}
+    /\ IF leaderListing /\ leaderCanManage /\ (guid = "current" \/ Mutation = "apply-wrong-party")
+       THEN /\ IF a \in applicants
+               THEN applicants' = applicants
+               ELSE IF Cardinality(applicants) < MaxApplicants \/ Mutation = "skip-applicant-cap"
+                    THEN applicants' = applicants \cup {a}
+                    ELSE \E victim \in applicants:
+                            applicants' = (applicants \ {victim}) \cup {a}
+            /\ leaderOutboundOnApply' = IF Mutation = "send-ack-on-apply"
+                                        THEN leaderOutboundOnApply + 1
+                                        ELSE leaderOutboundOnApply
+       ELSE UNCHANGED <<applicants, leaderOutboundOnApply>>
+    /\ UNCHANGED <<apps, leaderListing, leaderCanManage, netCancel, netDecline,
+                   netNativeInvite, netOffline, netDelist, appliedOnPartialBeacon>>
 
 LeaderReceiveCancel ==
-    \E a \in netCancel:
+    \E a \in netCancel, guid \in {"current", "old"}:
         /\ netCancel' = netCancel \ {a}
-        /\ applicants' = applicants \ {a}
+        /\ applicants' = IF guid = "current" \/ Mutation = "cancel-wrong-party"
+                         THEN applicants \ {a} ELSE applicants
+        /\ wrongParty' = (guid # "current" /\ applicants' # applicants)
         /\ UNCHANGED <<apps, leaderListing, leaderCanManage, leaderOutboundOnApply, netApply,
                        netDecline, netNativeInvite, netOffline, netDelist, appliedOnPartialBeacon>>
 
 LeaderInvite ==
     \E a \in applicants:
+        /\ invited' = invited \cup {a}
         /\ leaderListing /\ leaderCanManage
         /\ netNativeInvite' = IF a = "B1" THEN netNativeInvite \cup {"L1"} ELSE netNativeInvite
         /\ UNCHANGED <<apps, leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
@@ -143,9 +151,11 @@ ApplicantReceiveNativeInvite ==
                        netApply, netCancel, netDecline, netOffline, netDelist, appliedOnPartialBeacon>>
 
 ApplicantReceiveDelist ==
-    \E l \in netDelist:
+    \E l \in netDelist, attached \in BOOLEAN:
         /\ netDelist' = netDelist \ {l}
-        /\ apps' = IF apps[l] \in {"applied", "invited"} THEN [apps EXCEPT ![l] = "delisted"] ELSE apps
+        /\ apps' = IF l \in ActiveAppSet /\ (attached \/ Mutation # "skip-detached-delist")
+                   THEN [apps EXCEPT ![l] = "delisted"] ELSE apps
+        /\ missedDelist' = (l \in ActiveAppSet')
         /\ UNCHANGED <<leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
                        netApply, netCancel, netDecline, netNativeInvite, netOffline, appliedOnPartialBeacon>>
 
@@ -156,26 +166,51 @@ ApplicantObserveOffline ==
         /\ UNCHANGED <<leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
                        netApply, netCancel, netDecline, netNativeInvite, netOffline, netDelist, appliedOnPartialBeacon>>
 
+LeaderRosterJoin ==
+    /\ \E a \in applicants : applicants' = applicants \ {a}
+    /\ UNCHANGED <<apps, leaderListing, leaderCanManage, leaderOutboundOnApply, netApply,
+                   netCancel, netDecline, netNativeInvite, netOffline, netDelist, appliedOnPartialBeacon>>
+
+ReplaceListing ==
+    /\ leaderListing /\ leaderCanManage
+    /\ applicants' = IF Mutation = "keep-previous-party" THEN applicants ELSE {}
+    /\ wrongParty' = (applicants' # {})
+    /\ UNCHANGED <<apps, leaderListing, leaderCanManage, leaderOutboundOnApply, netApply,
+                   netCancel, netDecline, netNativeInvite, netOffline, netDelist, appliedOnPartialBeacon>>
+
+ApplicantStep ==
+    \/ SubmitApply /\ UNCHANGED missedDelist
+    \/ ApplicantReceiveDelist /\ UNCHANGED rejectedSend
+    \/ /\ CancelApply \/ ExternalApplyArrives \/ SpoofDeclineInjected
+          \/ ApplicantReceiveDecline \/ ApplicantReceiveNativeInvite \/ ApplicantObserveOffline
+       /\ UNCHANGED <<rejectedSend, missedDelist>>
+
+LeaderStep ==
+    \/ LeaderInvite /\ UNCHANGED wrongParty
+    \/ /\ LeaderReceiveCancel
+       /\ invited' = IF Mutation = "keep-role-on-cancel" THEN invited ELSE invited \cap applicants'
+    \/ /\ ReplaceListing
+       /\ invited' = invited \cap applicants'
+    \/ \E a \in netApply, guid \in {"current", "old"} :
+           /\ LeaderReceiveApply(a, guid)
+           /\ wrongParty' = (guid # "current" /\ applicants' # applicants)
+           /\ invited' = IF guid # "current" THEN invited
+                         ELSE IF Mutation = "keep-role-on-eviction" THEN invited \ {a}
+                         ELSE (invited \ {a}) \cap applicants'
+    \/ /\ LeaderDecline
+       /\ invited' = IF Mutation = "keep-role-on-decline" THEN invited ELSE invited \cap applicants'
+       /\ UNCHANGED wrongParty
+    \/ /\ LeaderStartListing \/ LeaderEndListing \/ LeaderTransfer \/ LeaderRosterJoin
+       /\ invited' = invited \cap applicants'
+       /\ UNCHANGED wrongParty
+
 Next ==
-    \/ SubmitApply
-    \/ CancelApply
-    \/ ExternalApplyArrives
-    \/ LeaderStartListing
-    \/ LeaderEndListing
-    \/ LeaderTransfer
-    \/ LeaderReceiveApply
-    \/ LeaderReceiveCancel
-    \/ LeaderInvite
-    \/ LeaderDecline
-    \/ SpoofDeclineInjected
-    \/ ApplicantReceiveDecline
-    \/ ApplicantReceiveNativeInvite
-    \/ ApplicantReceiveDelist
-    \/ ApplicantObserveOffline
+    \/ ApplicantStep /\ UNCHANGED <<invited, wrongParty>>
+    \/ LeaderStep /\ UNCHANGED <<rejectedSend, missedDelist>>
 
 Spec == Init /\ [][Next]_<<apps, leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
                             netApply, netCancel, netDecline, netNativeInvite, netOffline, netDelist,
-                            appliedOnPartialBeacon>>
+                            appliedOnPartialBeacon, invited, wrongParty, rejectedSend, missedDelist>>
 
 AppSlotBound == Cardinality(ActiveAppSet) <= MaxApps
 LeaderZeroAckOnApply == leaderOutboundOnApply = 0
@@ -183,5 +218,10 @@ LeaderQueueRequiresActiveManagedListing == (~leaderListing \/ ~leaderCanManage) 
 BeaconExactMatch == ~appliedOnPartialBeacon
 DeclineOnlyMatchingLeader == \A l \in Leaders : apps[l] # "spoofed"
 ApplicantCapBound == Cardinality(applicants) <= MaxApplicants
+
+NoRejectedWhisper == ~rejectedSend
+DetachedDelistClosesApplication == ~missedDelist
+PartyIdentityExact == ~wrongParty
+InvitedRolesOwned == invited \subseteq applicants
 
 ====

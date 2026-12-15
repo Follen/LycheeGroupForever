@@ -29,6 +29,9 @@ return function(eq, fixture)
     eq(next(base.selectedGroups), nil)
     eq(env.LycheeGroupForeverPrefsDB, nil)
 
+    eq(F:SetFilters("2", { sort = "default" }), true)
+    eq(env.LycheeGroupForeverPrefsDB, nil, "unchanged defaults need no character write")
+
     local filters = F:NormalizeFilters({
         minLevel = "50.75", maxLevel = "12", lycheeOnly = true, tank = true, healer = "yes",
         dps = true, rolesMode = "all", sort = "leader", searchMode = "leader", friendsOnly = true,
@@ -229,4 +232,23 @@ return function(eq, fixture)
     eq(F:ValidateFavorites({ { category = 2, label = "Test", selectedActivities = { [10] = true }, selectedGroups = {} } }), true)
     eq(F:ValidateFavorites({ { category = 999, label = "Bad" } }), false)
     eq(F:ValidateFavorites("not-a-table"), false)
+
+    eq(C:SetSetting("rememberFilters", false), true)
+    eq(C:SetSetting("defaultSort", "leader"), true)
+    eq(F:SetSort("leader"), true)
+    eq(F:SetFilters(2, { tank = true }), true)
+    local reload, reloadFiles = fixture()
+    reload.LycheeGroupForeverPrefsDB = env.LycheeGroupForeverPrefsDB
+    local fresh = reloadFiles("Locale", "Core/Events", "Platform/Compat", "Platform/WorldData",
+        "Configuration", "FindPreferences")
+    fresh.Configuration:Bind()
+    local prefs = fresh.FindPreferences
+    eq(prefs:Category(2).tank, false)
+    eq(prefs:Category(2).sort, "leader", "session inherits saved default sort on reload")
+    eq(prefs:Category(2, true).sort, "oldest")
+    eq(prefs:SetFilters(2, { sort = "default" }), true)
+    eq(prefs:Category(2).sort, "default", "explicit session sort wins")
+    eq(prefs:Category(114).sort, "leader")
+    eq(prefs:ResetCategory(2), true)
+    eq(prefs:Category(2).sort, "leader")
 end

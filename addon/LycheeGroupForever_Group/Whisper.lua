@@ -10,7 +10,7 @@ function W:ValidateTarget(id, guid, leader)
     if not G.Preferences.PositiveID(id) or type(guid) ~= "string" or guid == ""
         or type(leader) ~= "string" or leader == "" then return false, G:T("whisperStale") end
     local row = G.Results:GetRawResult(id)
-    if not row or row.partyGUID ~= guid or row.leaderName ~= leader then return false, G:T("whisperStale") end
+    if not row or row.isDelisted or row.partyGUID ~= guid or row.leaderName ~= leader then return false, G:T("whisperStale") end
 
     local info = C.CleanValue(C_LFGList.GetSearchResultInfo(id))
     if type(info) ~= "table" or C.CleanValue(info.isDelisted) ~= false or C.CleanValue(info.hasSelf) ~= false

@@ -63,6 +63,7 @@ local function EnsureBound()
                 }
                 normalized[key] = entry
                 blockedSet[key] = true
+                blockedSet[lower] = true
                 byLower[lower] = key
                 count = count + 1
             end
@@ -110,6 +111,7 @@ function B:Add(player, info)
     local entry = { key = key, name = key, classFile = classFile, blockedAt = now }
     store[key] = entry
     blockedSet[key] = true
+    blockedSet[lower] = true
     byLower[lower] = key
     count = count + 1
     E:Emit(E.BLOCKED_LEADERS_CHANGED, { [key] = true })
@@ -120,11 +122,13 @@ function B:Remove(player)
     EnsureBound()
     local target = ExtractTarget(player)
     local key = type(target) == "string" and blockedSet[target] and target or I.CanonicalKey(target)
-    local storedKey = key and byLower[key:lower()]
+    local lower = key and key:lower()
+    local storedKey = byLower[lower]
     if not storedKey then return false end
     store[storedKey] = nil
     blockedSet[storedKey] = nil
-    byLower[storedKey:lower()] = nil
+    blockedSet[lower] = nil
+    byLower[lower] = nil
     count = math.max(0, count - 1)
     E:Emit(E.BLOCKED_LEADERS_CHANGED, { [storedKey] = true })
     return true

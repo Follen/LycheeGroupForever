@@ -6,7 +6,7 @@ local App = {}
 G.Apply = App
 
 local state = Proto.NewState()
-local outbound, invitedRoles = {}, {}
+local outbound = {}
 local flushTimer, pruneTimer, initialized, notFoundPattern
 
 local function SingleApplicantRole(roles)
@@ -102,9 +102,6 @@ function App:SyncListing()
     local active = listing ~= nil and listing.active == true
     local canManage = active and G.Listing:CanManage() == true
     if Proto.SetListingState(state, active, canManage, listing and listing.partyGUID) then
-        if not active or not canManage then
-            for key in pairs(invitedRoles) do invitedRoles[key] = nil end
-        end
         G:Notify("applicants")
         if A.Floating and A.Floating.initialized then A.Floating:Update() end
     end
@@ -144,9 +141,12 @@ function App:GetPendingApplicantCount()
 end
 
 function App:ApplyToResult(id, guid, leader, roles, note)
-    local ok, err, row, target = G.Whisper:ValidateTarget(id, guid, leader)
+    local ok, err, row, target, info = G.Whisper:ValidateTarget(id, guid, leader)
     if not ok then return false, err end
-    if not row.isLychee then return false, G:T("applyFailed") end
+    if not row.isLychee or not Proto.IsLycheeBeacon(C.CleanValue(info.voiceMode),
+        C.CleanValue(info.newPlayerFriendly), C.CleanValue(info.generalPlaystyle)) then
+        return false, G:T("applyFailed")
+    end
     local _, classFile = UnitClass("player")
     classFile = C.CleanValue(classFile) or ""
     local specID = W.GetPlayerSpec() or 0
@@ -156,15 +156,8 @@ function App:ApplyToResult(id, guid, leader, roles, note)
     if not payload then return false, G:T("applyFailed") end
 
     local now = GetTime()
-    local allowed, wait = Proto.TakeToken(state.bucket, now)
-    if not allowed then return false, G:T("applyFailed") end
-    local sent, code = C.SendAddonWhisper(Proto.PREFIX, payload, target)
-    if not sent then
-        if code == 12 then return false, A:T("offline") end
-        if code == 11 then return false, A:T("chatLocked") end
-        return false, G:T("applyFailed")
-    end
-
+    local leaderKey = I.CanonicalKey(leader)
+    local previous, recent = state.applications[guid], state.recentTargets[leaderKey]
     local recorded, reason = Proto.RecordApply(state, {
         partyGUID = guid,
         resultID = id,
@@ -176,7 +169,7 @@ function App:ApplyToResult(id, guid, leader, roles, note)
         name = row.name,
         comment = row.comment,
         leaderName = leader,
-        leaderKey = I.CanonicalKey(leader),
+        leaderKey = leaderKey,
         leaderClass = row.leaderClass,
         maxNumPlayers = row.maxNumPlayers,
         numMembers = row.numMembers,
@@ -184,6 +177,17 @@ function App:ApplyToResult(id, guid, leader, roles, note)
         note = note,
     }, now)
     if not recorded then return false, A:T(reason or "applyFailed") end
+    local sent, code
+    if Proto.TakeToken(state.bucket, now) then
+        sent, code = C.SendAddonWhisper(Proto.PREFIX, payload, target)
+    end
+    if not sent then
+        state.applications[guid] = previous
+        if leaderKey then state.recentTargets[leaderKey] = recent end
+        if code == 12 then return false, A:T("offline") end
+        if code == 11 then return false, A:T("chatLocked") end
+        return false, G:T("applyFailed")
+    end
     SchedulePrune()
     G.Game:RefreshSubscriptions()
     G:Notify("applications")
@@ -211,8 +215,6 @@ function App:InviteApplicant(applicantKey)
     local target = I.BuildWhisperTarget(applicant.name)
     if not target or not C.InviteUnit(target) then return false, A:T("inviteFailed") end
     Proto.MarkApplicantInvited(state, applicant.key)
-    local singleRole = SingleApplicantRole(applicant.roles)
-    if singleRole then invitedRoles[applicant.key] = singleRole else invitedRoles[applicant.key] = nil end
     G:Notify("applicants")
     if A.Floating and A.Floating.initialized then A.Floating:Update() end
     return true
@@ -243,7 +245,7 @@ function App:OnAddonMessage(prefix, payload, channel, sender)
             if A.Floating and A.Floating.initialized then A.Floating:Update() end
         end
     elseif message.kind == "CANCEL" then
-        if Proto.ReceiveCancel(state, senderKey) then
+        if Proto.ReceiveCancel(state, senderKey, message.partyGUID) then
             G:Notify("applicants")
             if A.Floating and A.Floating.initialized then A.Floating:Update() end
         end
@@ -303,12 +305,11 @@ function App:OnRosterChanged()
     for _, member in ipairs(members) do
         if member.nameKey then
             keys[member.nameKey] = true
-            local desired = invitedRoles[member.nameKey]
-            if desired and not member.isSelf then
-                invitedRoles[member.nameKey] = nil
-                if member.unit and (not member.role or member.role == "NONE") and C.SetUnitRole then
-                    C.SetUnitRole(member.unit, desired)
-                end
+            local applicant = state.applicants[member.nameKey]
+            if applicant and applicant.status == "invited" and not member.isSelf and member.unit
+                and (not member.role or member.role == "NONE") then
+                local desired = SingleApplicantRole(applicant.roles)
+                if desired then C.SetUnitRole(member.unit, desired) end
             end
         end
     end
@@ -376,6 +377,5 @@ function App:ResetForTests()
     CancelFlush()
     CancelPrune()
     outbound = {}
-    invitedRoles = {}
     state = Proto.NewState()
 end

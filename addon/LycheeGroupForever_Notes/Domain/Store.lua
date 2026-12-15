@@ -134,6 +134,7 @@ function Store:Save(name, changes, now)
         if changes[field] ~= nil then data[field] = changes[field] end
         if data[field] == false then data[field] = nil end
     end
+    if data.classFile == "" then data.classFile = nil end
     for _, field in ipairs(editableFields) do
         if changes[field] ~= nil then data[field] = changes[field] end
     end

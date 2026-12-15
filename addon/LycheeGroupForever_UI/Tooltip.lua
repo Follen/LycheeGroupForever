@@ -786,7 +786,7 @@ function Tooltip:Listing(roster, compact, cols)
     end
 end
 
-function Tooltip:Layout(reset)
+function Tooltip:Layout(reset, refreshedRoster)
     local data = self.data
     if not data then return end
     local frame, theme = self.frame, self.ctx.Theme
@@ -794,7 +794,7 @@ function Tooltip:Layout(reset)
     local hint = not plain and data.kind == "hint"
     local player = not plain and not hint and (self.member or data.member or (self.options.kind == "player" or data.kind == "player") and data)
     local raid = not plain and not hint and tonumber(data.categoryID) == 114
-    local roster = (not plain and not hint and not player) and self:CollectRoster() or nil
+    local roster = (not plain and not hint and not player) and (refreshedRoster or self:CollectRoster()) or nil
     local rosterCount = roster and #roster or 0
     local compact = roster ~= nil and ((raid and rosterCount > 1) or rosterCount > 5)
     local scale = frame:GetEffectiveScale()
@@ -858,8 +858,21 @@ function Tooltip:Show(host, anchor, data, opts)
             if self.dataRev == rev then return true end
             self.data, self.dataRev, self.hoverAnchor = data, rev, opts.hoverAnchor
             self.leader = Leader(data)
-            if not data.isDelisted then self.details = ListingDetails(host, data, opts) or self.details end
-            self:Layout(false)
+            local details = not data.isDelisted and ListingDetails(host, data, opts)
+            self.details = details or self.details
+            local roster
+            if self.member and details then
+                roster = self:CollectRoster()
+                local previous = self.member
+                self.member = nil
+                for _, member in ipairs(roster) do
+                    if SamePlayer(previous, member) then
+                        self.member = member
+                        break
+                    end
+                end
+            end
+            self:Layout(false, roster)
             return true
         elseif not searchID and not self.listingID and self.data == data and self.dataRev == rev then
             return true

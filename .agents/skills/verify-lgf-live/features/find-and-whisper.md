@@ -14,7 +14,7 @@ Find lets players choose activities by category, filter and sort listings, apply
 
 ## How to get to it (user POV)
 
-- Enter `/lgf`, `/lg` or `/lycheelfg` when the window is closed. The default page follows whether you have a listing. The default toggle binding is `;` when available. The floating, RurutiaSuite top-bar (anchored left of Polaris), and minimap buttons also open the addon when enabled.
+- Enter `/lgf`, `/lg` or `/lycheelfg` when the window is closed. The default page follows whether you have a listing. The default toggle binding is `;` when available. The floating, external toolbar (`API.Floating` / DataBroker), and minimap buttons also open the addon when enabled.
 - Enter `/lgf find` or `/lgf search`, or choose Find in the header.
 - Choose a category in the left rail and pick activities. Click `自动申请` text or its role icons to configure default roles and note; double-click a Lychee premade to apply (or whisper for non-Lychee listings), or right-click for the context menu.
 

@@ -12,7 +12,7 @@ Providers == {"Legacy", "Discord"}
 Init ==
     /\ search = [category |-> 0, phase |-> "idle", attached |-> FALSE,
                  resultsRetained |-> FALSE, watchingResults |-> FALSE,
-                 flushPending |-> FALSE, stale |-> FALSE,
+                 flushPending |-> FALSE, stale |-> FALSE, lockedEmpty |-> FALSE, statusNotified |-> FALSE,
                  inFlight |-> {}, pending |-> {},
                  drain |-> FALSE, retry |-> FALSE, failures |-> 0, afterExit |-> FALSE]
     /\ \E provider \in Providers:
@@ -22,7 +22,7 @@ Init ==
 EndBrowse(category, isAttached) ==
     /\ LET resetsBackoff == ResetBrowseBackoff /\ Mutation # "keep-backoff-on-exit"
            retained == Mutation = "keep-results-on-category-switch" /\ isAttached /\ search.resultsRetained
-       IN search' = [search EXCEPT !.category = category, !.phase = "idle", !.attached = isAttached,
+       IN search' = [search EXCEPT !.category = category, !.phase = "idle", !.attached = isAttached, !.lockedEmpty = FALSE, !.statusNotified = FALSE,
                      !.resultsRetained = retained, !.watchingResults = FALSE,
                      !.flushPending = FALSE, !.stale = FALSE, !.inFlight = {},
                      !.drain = @ \/ search.inFlight # {},
@@ -36,6 +36,7 @@ EnterSearchPage ==
     /\ ~search.attached
     /\ IF search.phase = "done" /\ search.category \in Categories
        THEN search' = [search EXCEPT !.attached = TRUE, !.watchingResults = TRUE,
+                       !.lockedEmpty = FALSE, !.statusNotified = FALSE,
                        !.flushPending = IF search.stale /\ Mutation # "drop-flush-on-suspend-without-resume"
                                         THEN TRUE ELSE search.flushPending,
                        !.stale = FALSE, !.afterExit = FALSE]
@@ -79,13 +80,14 @@ StartFromClick ==
                                          !.afterExit = FALSE]
            ELSE search' = [search EXCEPT !.inFlight = @ \cup {request}, !.pending = {},
                                          !.phase = "searching", !.resultsRetained = FALSE,
+                                         !.lockedEmpty = FALSE, !.statusNotified = FALSE,
                                          !.watchingResults = FALSE, !.flushPending = FALSE,
                                          !.stale = FALSE, !.afterExit = FALSE]
     /\ UNCHANGED listing
 
 SearchCompletes ==
     /\ search.inFlight # {}
-    /\ search' = [search EXCEPT !.inFlight = {}, !.phase = "done",
+    /\ search' = [search EXCEPT !.inFlight = {}, !.phase = "done", !.lockedEmpty = FALSE,
                  !.resultsRetained = FALSE, !.watchingResults = search.attached,
                  !.flushPending = search.attached, !.stale = ~search.attached,
                  !.retry = FALSE, !.failures = 0, !.afterExit = FALSE]
@@ -95,7 +97,14 @@ FlushResults ==
     /\ search.attached
     /\ search.phase = "done"
     /\ search.flushPending
-    /\ search' = [search EXCEPT !.flushPending = FALSE, !.resultsRetained = TRUE, !.stale = FALSE]
+    /\ search' = [search EXCEPT !.flushPending = FALSE, !.resultsRetained = TRUE, !.stale = FALSE, !.lockedEmpty = FALSE]
+    /\ UNCHANGED listing
+
+LockdownDuringFlush ==
+    /\ search.attached /\ search.phase = "done" /\ search.flushPending
+    /\ search' = [search EXCEPT !.flushPending = (Mutation = "keep-pending-on-lockdown"), !.stale = FALSE,
+                   !.resultsRetained = (Mutation = "keep-rows-on-lockdown" /\ @),
+                   !.lockedEmpty = TRUE, !.statusNotified = (Mutation # "omit-lockdown-notify")]
     /\ UNCHANGED listing
 
 SearchFails ==
@@ -168,6 +177,7 @@ Next ==
     \/ StartFromClick
     \/ SearchCompletes
     \/ FlushResults
+    \/ LockdownDuringFlush
     \/ SearchFails
     \/ SearchThrottled
     \/ DrainEnds
@@ -185,7 +195,18 @@ BrowseExitDropsPending == search.afterExit =>
 BrowseExitClearsBackoff == search.afterExit => ~search.retry /\ search.failures = 0
 DetachedSearchIdle == ~search.attached => ~search.watchingResults /\ ~search.flushPending /\ search.inFlight = {} /\ search.pending = {}
 RetainedResultsMatchDone == search.resultsRetained => (search.phase = "done" /\ search.category \in Categories)
-DoneAttachedHasResultsOrFlush == (search.attached /\ search.phase = "done") => (search.resultsRetained \/ search.flushPending)
+DoneAttachedHasResultsOrFlush == (search.attached /\ search.phase = "done") => (search.resultsRetained \/ search.flushPending \/ search.lockedEmpty)
+LockdownFlushSettled == search.lockedEmpty => (~search.flushPending /\ ~search.resultsRetained /\ search.statusNotified)
+UiStatus ==
+    IF search.phase = "searching"
+       \/ (search.phase = "done" /\ ~search.resultsRetained /\ search.flushPending /\ Mutation # "flash-empty-before-flush")
+    THEN "searching"
+    ELSE IF search.phase = "done" /\ ~search.resultsRetained THEN "empty"
+    ELSE IF search.phase = "done" THEN "results"
+    ELSE search.phase
+
+NoFalseEmptyFlash ==
+    (search.attached /\ search.phase = "done" /\ search.flushPending /\ ~search.resultsRetained) => UiStatus = "searching"
 VoiceRolledBackOnRejection == listing.phase = "rejected" => listing.provider = listing.previous
 ListingTimeoutCleared == listing.timer = (IF listing.phase = "waiting" THEN {listing.pending} ELSE {})
 

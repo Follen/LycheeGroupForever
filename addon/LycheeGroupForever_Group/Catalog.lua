@@ -169,25 +169,36 @@ function Catalog:GetActivities(key)
     return result
 end
 
+local function AreaName(activity, group)
+    if activity.shortName and activity.shortName ~= "" then return activity.shortName end
+    if activity.name and activity.name ~= "" then return activity.name end
+    return group.name
+end
+
+local function NeedsSubAreas(group)
+    for _, activity in ipairs(group.variants) do
+        if AreaName(activity, group) ~= group.name or activity.name ~= group.name then return true end
+    end
+end
+
 local function AddSubAreas(group, index)
+    if not NeedsSubAreas(group) then return end
     local areas, children = {}, {}
     for _, activity in ipairs(group.variants) do
-        local name = activity.shortName or activity.name
-        if name and name ~= "" and (name ~= group.name or activity.name ~= group.name) then
-            local identity = tostring(activity.mapID or "") .. "\0" .. name .. "\0" .. (activity.name or "")
-            local area = areas[identity]
-            if not area then
-                area = { key = areaKeyBase + activity.id, parentKey = group.key, name = name,
-                    categoryID = group.categoryID, activity = activity, variants = {} }
-                areas[identity] = area
-                index[area.key], children[#children + 1] = area, area
-            end
-            area.variants[#area.variants + 1] = activity
-            if SuggestedLevel(activity) < SuggestedLevel(area.activity) then area.activity = activity end
-            activity.areaKey = area.key
+        local name = AreaName(activity, group) or ""
+        local identity = tostring(activity.mapID or "") .. "\0" .. name .. "\0" .. (activity.name or "")
+        local area = areas[identity]
+        if not area then
+            area = { key = areaKeyBase + activity.id, parentKey = group.key, name = name,
+                categoryID = group.categoryID, activity = activity, variants = {} }
+            areas[identity] = area
+            index[area.key], children[#children + 1] = area, area
         end
+        area.variants[#area.variants + 1] = activity
+        if SuggestedLevel(activity) < SuggestedLevel(area.activity) then area.activity = activity end
+        activity.areaKey = area.key
     end
-    if #children > 0 then group.children = children end
+    group.children = children
 end
 
 local function CleanGroupTitle(name)

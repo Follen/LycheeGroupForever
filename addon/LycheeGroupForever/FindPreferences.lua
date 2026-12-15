@@ -250,7 +250,10 @@ end
 
 function F:Category(category, remember)
     category = self:NormalizeCategory(category)
-    return self:NormalizeFilters(C:Get(CategoryPath(category), Storage(remember)), category)
+    local storage = Storage(remember)
+    local source = C:Get(CategoryPath(category), storage)
+    if storage == session and not source.sort then source.sort = C:GetSetting("defaultSort") end
+    return self:NormalizeFilters(source, category)
 end
 
 function F:SetFilters(category, changes, remember)
@@ -288,7 +291,7 @@ local definitions = {
 }
 for _, category in ipairs(F.categories) do
     definitions[CategoryPath(category)] = {
-        default = defaults, storage = "character",
+        default = defaults, sessionDefault = {}, storage = "character",
         validate = function(value) return F:ValidateFilters(value, category) end,
     }
 end

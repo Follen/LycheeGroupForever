@@ -1457,7 +1457,9 @@ UI.Pages.find = function(host, container, ctx)
 
     function page:UpdateStatus()
         local state, pending = self.group:GetSearchState()
-        local busy = state == "searching"
+        local syncing = state == "done" and (self.visible or 0) == 0
+            and self.group.IsResultsSyncing and self.group:IsResultsSyncing() == true
+        local busy = state == "searching" or syncing
         if ctx.Motion and ctx.Motion.Spin then
             ctx.Motion:Spin(refresh.icon, busy, 0.9)
         end
@@ -1470,9 +1472,9 @@ UI.Pages.find = function(host, container, ctx)
         end
         ctx:SetText(empty, message or "")
         empty:SetShown(message ~= nil)
-        search:SetShown(state == "idle" or state == "failed" or state == "throttled" or (state == "done" and pending))
-        header:SetShown(state == "done" and (self.visible or 0) > 0)
-        list:SetShown(state == "done" and (self.visible or 0) > 0)
+        search:SetShown(state == "idle" or state == "failed" or state == "throttled" or (state == "done" and not syncing and pending))
+        header:SetShown(state == "done" and not syncing and (self.visible or 0) > 0)
+        list:SetShown(state == "done" and not syncing and (self.visible or 0) > 0)
     end
 
     function page:UpdateResults(changedKeys, full)
@@ -1612,6 +1614,7 @@ UI.Pages.find = function(host, container, ctx)
             elseif event == "activities" then
                 self.scopeCategory = nil
                 self:RefreshCategories()
+                if picker and picker:IsOpen() then picker:Refresh() end
                 self:SyncPreferences()
             end
         end, self)

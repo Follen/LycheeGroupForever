@@ -140,6 +140,8 @@ local function TestStore(eq)
     eq(#store:List({ query = "heals" }), 0)
     eq(next(select(2, store:Save("Alice Storm", { note = "Updated" }, 40))), nil)
     eq(store:Find("Alice Storm").updatedAt, 30)
+    eq(edited.classFile, "PRIEST", "partial edits retain class")
+    eq(store:Save("Alice Storm", { classFile = "" }, 41).classFile, nil, "empty class clears previous value")
     eq(store:Remove("aLiCe StOrM")["Alice Storm"], true)
     eq(store:Remove("Alice Moon")["Alice Moon"], true)
     eq(store:HasRecords(), false)
@@ -308,10 +310,174 @@ local function TestLoad(eq)
     eq(invalidEnv.LycheeGroupForeverNotesDB, invalid.saved)
 end
 
+local function TestReminderCycles(eq)
+    local _, addon, _, state = Fixture()
+    local notes = assert(addon:EnsureModule("notes"))
+    local roster = addon.Platform.Roster
+    assert(notes:Save("Alice Storm", { note = "Heals" }))
+    local frame = state.frames[1]
+    local function Invite()
+        frame:Fire("PARTY_INVITE_REQUEST", "Alice Storm")
+        notes:OnPartyInviteRequest("Alice Storm")
+    end
+    Invite()
+    eq(#state.messages, 1, "wake and frame dispatch share an invite")
+    frame:Fire("PARTY_INVITE_CANCEL")
+    Invite()
+    eq(#state.messages, 2, "new invite after cancellation")
+    frame:Fire("GROUP_JOINED")
+    Invite()
+    eq(#state.messages, 3, "new invite after joining")
+    state.now = state.now + 10
+    Invite()
+    eq(#state.messages, 4, "later invite without a cancellation event")
+    addon:SetSetting("reminders", "off")
+    Invite()
+    eq(#state.messages, 4)
+    addon:SetSetting("reminders", "all")
+    Invite()
+    eq(#state.messages, 5, "disabling reminders clears invite history")
+    assert(addon:SetSetting("notesRemindOnParty", false))
+    eq(roster.owner, nil, "invite-only releases the roster")
+    frame:Fire("PARTY_INVITE_CANCEL")
+    Invite()
+    eq(#state.messages, 6, "invite-only still delivers once")
+    assert(addon:SetSetting("notesRemindOnParty", true))
+    assert(addon:SetSetting("notesRemindOnInvite", false))
+    eq(frame.events.PARTY_INVITE_REQUEST, nil)
+    eq(frame.events.PARTY_INVITE_CANCEL, nil)
+    eq(frame.events.GROUP_JOINED, nil)
+    Invite()
+    eq(#state.messages, 6)
+    roster:Update({ { nameKey = "Alice Storm" } }, true)
+    eq(#state.messages, 7, "party-only still delivers")
+    assert(addon:SetSetting("notesRemindOnInvite", true))
+    Invite()
+    eq(#state.messages, 8)
+    eq(#state.errors, 0)
+end
+
+local function TestInviteOnlyLogin(eq)
+    local env, addon, _, state = Fixture()
+    env.LycheeGroupForeverDB = { settings = { ["settings.notesRemindOnParty"] = false } }
+    state.saved = { schemaVersion = 1, records = {
+        ["Alice Storm"] = { createdAt = 1, updatedAt = 1, note = "Heals", tags = {} },
+    } }
+    local notes = assert(addon:EnsureModule("notes"))
+    eq(addon.Platform.Roster.acquired, 0, "invite-only login needs no roster")
+    notes:OnPartyInviteRequest("Alice Storm")
+    eq(#state.messages, 1)
+end
+
+local function TestBlockedLeaders(eq)
+    local env, addon = Fixture()
+    Load(env, coreName, {}, { "BlockedLeaders" })
+    local group = {}
+    Load(env, "LycheeGroupForever_Group", group, { "Domain/FilterSort" })
+    local blocked = addon.BlockedLeaders
+    local filters = { category = "2", keyword = "", selectedActivities = {}, selectedGroups = {} }
+    local row = { categoryID = 2, leaderKey = "Alice Storm" }
+    local function Visible()
+        return group.FilterSort.Matches(row, filters, {}, blocked:GetSet())
+    end
+    eq(Visible(), true)
+    assert(blocked:Add("alice storm"))
+    eq(blocked:IsBlocked("Alice Storm"), true)
+    eq(Visible(), false, "manual lowercase block filters mixed-case leader")
+    eq(blocked:Remove("ALICE STORM"), true)
+    eq(Visible(), true)
+    assert(blocked:Add("Alice Storm"))
+    eq(blocked:GetSet()["alice storm"], true)
+    eq(blocked:GetSet()["Alice Storm"], true)
+    eq(blocked:Count(), 1)
+    Load(env, coreName, {}, { "BlockedLeaders" })
+    blocked = addon.BlockedLeaders
+    eq(blocked:GetSet()["alice storm"], true, "load rebuilds lowercase aliases")
+    eq(blocked:Remove("alice storm"), true)
+    eq(next(blocked:GetSet()), nil)
+end
+
+local function TestNoteEditor(eq)
+    local env, addon = Fixture()
+    local notes = assert(addon:EnsureModule("notes"))
+    addon:SetSetting("reminders", "off")
+    local function Noop() end
+    local methods = {
+        SetPoint = Noop, SetAllPoints = Noop, SetWidth = Noop, SetHeight = Noop, SetSize = Noop,
+        SetGutter = Noop, SetStyle = Noop, SetPlaceholder = Noop, SetWordWrap = Noop,
+        SetTextColors = Noop, SetShown = Noop, SetEnabled = Noop, SetAvailable = Noop,
+        SetTexture = Noop, SetVertexColor = Noop, SetTexCoord = Noop, SetCursorPosition = Noop,
+        ClearAllPoints = Noop, ClearFocus = Noop, Select = Noop, SetScript = Noop,
+        GetHeight = function() return 500 end, IsShown = function() return true end,
+        GetText = function(self) return self.text or "" end,
+        SetText = function(self, text) self.text = text end,
+        SetItems = function(self, ids) self.ids = ids end,
+        SetValue = function(self, value) self.value = value end,
+        HookScript = function(self, name, fn) self[name] = fn end,
+    }
+    local function Widget() return setmetatable({}, { __index = methods }) end
+    env.CreateFrame, env.date = Widget, os.date
+    local C = {
+        Text = Widget, Panel = Noop, Glyph = Widget, GameIcon = Widget, List = Widget,
+        MeasureTextWidth = function() return 40 end,
+        Button = function() local b = Widget(); b.label = Widget(); return b end,
+        Edit = function() local e = Widget(); e.box = Widget(); return e end,
+        Choice = function(_, _, entries, pick)
+            local choice = Widget()
+            choice.entries, choice.pick = entries(), pick
+            return choice
+        end,
+    }
+    local ctx = { C = C, Theme = { dim = { 1, 1, 1, 1 } }, Color = Noop, SetText = Noop }
+    local ui = { T = function(_, key) return addon:T(key) end, SetMemberIcon = Noop, GetContext = function() return ctx end }
+    addon.UI = ui
+    Load(env, "LycheeGroupForever_UI", {}, { "Notes/Page", "Host" })
+    ui.RefreshWindowSize, ui.LayoutPage = Noop, Noop
+    local editor = ui.Pages.notes(ui, Widget(), ctx)
+    ui.frame, ui.pageID, ui.current = Widget(), "notes", { controller = editor }
+    ui.controllers = { notes = ui.current }
+    local profile = { playerKey = "Alice Storm", classFile = "PRIEST", guid = "Player-Storm", unit = "party1" }
+    assert(ui:Open("notes", profile))
+    editor.note.box:SetText("Unsaved")
+    assert(ui:Open("notes"))
+    eq(editor.note.box:GetText(), "Unsaved", "active tab preserves the draft")
+    assert(ui:Open("notes", profile))
+    local function Rename(name)
+        local box = editor.name.box
+        box:SetText(name)
+        if box.OnTextChanged then box:OnTextChanged(true) end
+    end
+    Rename("alice storm")
+    eq(editor.classChoice.value, "PRIEST", "case-only edit keeps profile class")
+    Rename("Alice Moon")
+    eq(editor.classChoice.value, false, "changing identity resets prefilled class")
+    editor:Save()
+    eq(notes:Find("Alice Moon").classFile, nil)
+    eq(notes:Find("Alice Moon").guid, nil)
+    assert(ui:Open("notes", profile))
+    eq(editor.name.box:GetText(), "Alice Storm", "explicit navigation replaces the draft")
+    editor.classChoice.pick("MAGE")
+    Rename("Alice Sun")
+    editor:Save()
+    eq(notes:Find("Alice Sun").classFile, "MAGE", "explicit selection survives rename")
+    assert(ui:Open("notes", profile))
+    editor:Save()
+    eq(notes:Find("Alice Storm").classFile, "PRIEST")
+    assert(ui:Open("notes", profile))
+    editor.classChoice.pick(editor.classChoice.entries[1].value)
+    editor:Save()
+    eq(notes:Find("Alice Storm").classFile, nil, "unknown clears even with unit information")
+    eq(notes:Find("Alice Storm").guid, "Player-Storm")
+end
+
 local function Run(eq)
     TestStore(eq)
     TestAdapters(eq)
     TestLoad(eq)
+    TestReminderCycles(eq)
+    TestInviteOnlyLogin(eq)
+    TestBlockedLeaders(eq)
+    TestNoteEditor(eq)
 end
 
 if arg and arg[0] and arg[0]:match("test_notes_domain%.lua$") then

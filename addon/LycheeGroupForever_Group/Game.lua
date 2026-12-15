@@ -49,7 +49,14 @@ local dispatch = {
         if G:HasViews("search") and G.Search.state == "done" then G.Results:QueueBackgroundRefresh() end
     end,
     LFG_LIST_SEARCH_RESULT_UPDATED = function(id)
-        if G:HasViews("search") and G.Search.state == "done" then G.Results:QueueUpdate(id) end
+        if G:HasViews("search") and G.Search.state == "done" then
+            G.Results:QueueUpdate(id)
+        elseif G.Apply and G.Apply:HasActiveApplications() and G.Preferences.PositiveID(C.CleanValue(id)) then
+            local info = C.CleanValue(C_LFGList.GetSearchResultInfo(id))
+            if type(info) == "table" and C.CleanValue(info.isDelisted) == true then
+                G.Apply:OnListingDelisted(C.CleanValue(info.partyGUID))
+            end
+        end
     end,
     LFG_LIST_ACTIVE_ENTRY_UPDATE = function(created) G.Listing:OnEntryUpdate(created) end,
     LFG_LIST_ENTRY_CREATION_FAILED = function() G.Listing:OnCreationFailed() end,

@@ -132,13 +132,18 @@ local function Compile(definition, defaults)
     return result
 end
 
+local function Failure(scope, reason)
+    return scope .. ": " .. (type(reason) == "string" and reason or "Theme validation failed")
+end
+
 function Service:CompileScope(runtime, scope)
     if runtime.scopes[scope] then return runtime.scopes[scope] end
     local ok, compiled = pcall(CompileScope, runtime._definition, runtime._defaults, scope)
     if not ok then
         local fallback = Package(defaultID)
+        runtime.error = Failure(scope, compiled)
         compiled = CompileScope(fallback, A.StyleDefaults, scope)
-        runtime.error = runtime.error or tostring(compiled)
+        runtime.id, runtime.revision = fallback.id, fallback.revision
     end
     runtime.scopes[scope] = compiled
     return compiled
@@ -157,6 +162,7 @@ function Service:Load()
     local selected = store.selected or defaultID
     local definition = Package(selected)
     local ok, defaults = pcall(self.GetDefaults, self)
+    local reason
     if ok and definition then
         local runtime = {
             id = definition.id, revision = definition.revision,
@@ -167,11 +173,16 @@ function Service:Load()
             runtime.scopes.floating = floatScope
             return runtime
         end
+        reason = Failure("floating", floatScope)
+    elseif not ok then
+        reason = Failure("defaults", defaults)
+    else
+        reason = "Selected theme is unavailable"
     end
     local fallback, errorMessage = self:Compile(Package(defaultID), ok and defaults or A.StyleDefaults)
     if not fallback then fallback, errorMessage = self:Compile(Package(defaultID), A.StyleDefaults) end
     if not fallback then error(errorMessage, 0) end
-    fallback.error = tostring(defaults)
+    fallback.error = reason
     return fallback
 end
 
@@ -236,7 +247,7 @@ function API:GetStatus()
     local package = Package(selected)
     return {
         active = runtime.id, selected = selected, revision = runtime.revision,
-        pending = type(package) ~= "table" or selected ~= runtime.id or package.revision ~= runtime.revision,
+        pending = runtime.error ~= nil or type(package) ~= "table" or selected ~= runtime.id or package.revision ~= runtime.revision,
         error = runtime.error,
     }
 end

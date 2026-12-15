@@ -612,7 +612,8 @@ UI.Pages.create = function(host, container, ctx)
         local soloRole, canTank, canHealer, canDPS = self:GetSoloRole()
         self.soloRole = soloRole
         local avail = { tank = canTank, healer = canHealer, dps = canDPS }
-        local activeRole = grouped and self:GetSelfGroupRole() or soloRole
+        local activeRole = soloRole
+        if grouped then activeRole = self:GetSelfGroupRole() end
         local pending = self.group and self.group:IsListingPending() == true
         local sandbox = self.group and self.group.isGuideSandbox == true
         for _, def in ipairs(roles) do
@@ -662,7 +663,7 @@ UI.Pages.create = function(host, container, ctx)
         if self.group and self.group.isGuideSandbox then return end
         if not member.isSelf and not (self.rosterIsGrouped and self.canManageRoles) then return end
         local menu = {}
-        if member.isSelf and not self.rosterIsGrouped then
+        if member.isSelf then
             local _, canTank, canHealer, canDPS = self:GetSoloRole()
             local avail = { tank = canTank, healer = canHealer, dps = canDPS }
             for _, def in ipairs(roles) do
@@ -683,9 +684,14 @@ UI.Pages.create = function(host, container, ctx)
             menu[#menu + 1] = { value = def[2], label = UI:T(def[1]) }
         end
         ctx:OpenMenu(anchor, menu, function(roleToken)
-            if A.Platform.Compat.SetUnitRole then
-                A.Platform.Compat.SetUnitRole(member.unit, roleToken)
+            if not self.rosterIsGrouped or not self.canManageRoles then return end
+            if member.guid then
+                if A.Platform.Compat.CleanValue(UnitGUID(member.unit)) ~= member.guid then return end
+            else
+                local identity = A.Platform.Identity
+                if not member.nameKey or identity.CanonicalKey(identity.FromUnit(member.unit)) ~= member.nameKey then return end
             end
+            A.Platform.Compat.SetUnitRole(member.unit, roleToken)
             self:SyncRoles()
         end)
     end

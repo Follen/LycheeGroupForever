@@ -227,6 +227,29 @@ local function TestResultsPooling(eq)
     eq(g.Results:GetIDsForNote(oldLeaderKey)[201], nil, "old leader evicted on pending leader transfer")
     eq(g.Results:GetIDsForNote(newLeaderKey)[201], true, "new leader indexed on pending leader transfer")
 
+    local row = g.Results:GetRawResult(201)
+    eq(row.leaderKeyLower, newLeaderKey:lower(), "transferred leader lower-case key")
+    g.Results:SetFilters({ minMembers = 2, maxMembers = 2 })
+    g.Results:Flush()
+    for _, size in ipairs({ 1, 3, 2 }) do
+        infoByID[201].numMembers = size
+        g.Results:QueueUpdate(201)
+        g.Results:Flush()
+        eq(g.Results:GetRawResult(201), row)
+        eq(row.filterMismatch == true, size ~= 2, "live membership range")
+    end
+    infoByID[201].activityIDs = { 901 }
+    g.Results:QueueBackgroundRefresh()
+    g.Results:Flush()
+    eq(row.rosterMembers, nil, "capacity change discards compact roster")
+    eq(row.rosterCounts.TANK_REMAINING, 1)
+    infoByID[201].activityIDs = { 805 }
+    g.Results:QueueFull()
+    g.Results:Flush()
+    eq(#row.rosterMembers, 2, "compact roster rebuilt on return")
+    eq(row.rosterCounts, nil)
+    g.Results:SetFilters({ tank = true })
+    g.Results:Flush()
     local delistedRow = g.Results:GetRawResult(201)
     infoByID[201].isDelisted = true
     g.Results:QueueUpdate(201)
@@ -239,6 +262,36 @@ local function TestResultsPooling(eq)
     eq(g.Results:GetRawResult(201), nil, "explicit filter redraw purges delisted placeholder")
     eq(g.Results:GetIDsForNote(newLeaderKey)[201], nil, "purged delisted placeholder releases leader index")
     infoByID[201].isDelisted = false
+
+    do
+        local notifications = 0
+        g.Results:SetFilters({})
+        g.Results:QueueFull()
+        g.Results:Flush()
+        g.Apply = { OnListingDelisted = function(_, guid)
+            notifications = notifications + 1
+            eq(guid, infoByID[201].partyGUID)
+            local view = g.Results:GetView()
+            eq(view.total, 2, "publish the complete view before notifying applications")
+            eq(view.byID[202].id, 202)
+            if notifications == 1 then
+                eq(view.byID[201].isDelisted, true)
+            else
+                eq(view.byID[201], nil, "resume releases the placeholder before calling the observer")
+                eq(#view.rows, 1)
+            end
+        end }
+        searchIDs = { 201, 202 }
+        infoByID[201].isDelisted = true
+        g.Results:QueueBackgroundRefresh()
+        g.Results:Flush()
+        g.Results:Suspend()
+        g.Results:Resume()
+        g.Results:Flush()
+        eq(notifications, 2)
+        infoByID[201].isDelisted = false
+        g.Apply = nil
+    end
 
     for id = 141, 200 do Dungeon(id) end
     for id = 1, 220 do searchIDs[id] = id end
@@ -291,13 +344,13 @@ local function TestFilterSortZeroClosure(eq)
     for id = 1, 140 do
         records[id] = {
             id = id, rev = 1, categoryID = 2, isLychee = (id % 4 == 0),
-            leaderLevel = 40 + (id % 21), leaderName = "L" .. id,
+            leaderLevel = 40 + (id % 21), leaderName = "L" .. id, leaderKey = "L" .. id, leaderKeyLower = "l" .. id,
             leaderClass = "WARRIOR", age = (id * 17) % 600, numMembers = 1 + (id % 5),
             activityName = "ZF", activities = { act }, comment = "go",
         }
     end
     local out = {}
-    local modes = { "default", "level", "age", "members" }
+    local modes = { "default", "level", "age", "members", "leader" }
     local filters = P.Normalize({ category = "2" })
     local player = {}
     for _, mode in ipairs(modes) do
@@ -308,7 +361,7 @@ local function TestFilterSortZeroClosure(eq)
     end
     local sortKB = MeasureKB(function()
         for round = 1, 40 do
-            filters.sort = modes[(round % 4) + 1]
+            filters.sort = modes[(round % #modes) + 1]
             F.Select(records, filters, player, out)
         end
     end)

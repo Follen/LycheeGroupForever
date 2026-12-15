@@ -154,6 +154,8 @@ local function TestDomain(eq)
     Select("14,9,5,6", { sort = "oldest" })
     Select("5,6,9,14", { sort = "newest" })
     Select("14,9,5,6", { sort = "level" })
+    Select("9,14,5,6", { sort = "level", sortDescending = true })
+    Select("6,9,5", nil, nil, { ["zed surname"] = true })
     Select("5,6,14,9", { sort = "activity" })
     Select("9,6,5,14", { sort = "leader" })
 
@@ -676,16 +678,43 @@ local function TestAdapters(eq, fixture)
     eq(group:SearchFromClick(114, 701), true)
     Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
     eq(group:GetSearchState(), "done")
+    eq(group:IsResultsSyncing(), true, "syncing stays true during 200ms initial debounce")
     eq(#group:GetResultsView().rows, 0, "before 200ms debounce flush")
     group:Detach(searchView)
+    eq(group:IsResultsSyncing(), false, "detaching clears syncing flag")
     eq(frame.scripts.OnUpdate, nil, "detaching inside 200ms debounce cancels flush")
     Advance(1)
     eq(bulkReads, readsBeforeDebounce, "no read while detached after early leave")
     group:Attach(searchView, "search")
+    eq(group:IsResultsSyncing(), true, "reopening after early leave marks syncing until resume flush")
     Advance(0)
+    eq(group:IsResultsSyncing(), false, "syncing clears after resume flush")
     eq(bulkReads, readsBeforeDebounce + 1, "reopening after early leave flushes newly received results")
     eq(#group:GetResultsView().rows, 1, "newly received result is not lost")
     eq(group:GetResultsView().rows[1].id, 7)
+
+    local searchNotifies = 0
+    local unsubSearch = group:Subscribe(function(kind) if kind == "search" then searchNotifies = searchNotifies + 1 end end)
+    group:Detach(searchView)
+    group:Attach(searchView, "search")
+    eq(group:IsResultsSyncing(), true)
+    locked = true
+    local beforeResumeLock = searchNotifies
+    Advance(0)
+    eq(group:IsResultsSyncing(), false, "lockdown during resume clears syncing")
+    eq(#group:GetResultsView().rows, 0, "lockdown purges retained rows before resume")
+    eq(searchNotifies > beforeResumeLock, true, "locked resume notifies search status")
+    locked = false
+    eq(group:SearchFromClick(114, 701), true)
+    Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    eq(group:IsResultsSyncing(), true)
+    local beforeLockNotify = searchNotifies
+    locked = true
+    Advance(0.21)
+    eq(group:IsResultsSyncing(), false, "lockdown during initial flush clears syncing")
+    eq(searchNotifies > beforeLockNotify, true, "lockdown during empty initial flush notifies search status")
+    locked = false
+    unsubSearch()
     eq(group:SetCategory(2), true)
 
     local resetCalls = #calls
@@ -896,7 +925,7 @@ local function TestAdapters(eq, fixture)
     Advance(0.21)
     Visible("71,74,72", "bulk-only update keeps positions")
     eq(group:GetResult(74).filterMismatch, true, "bulk-only update reads roles at unchanged party size")
-    A.BlockedLeaders:Add(nativeRows[74].leaderName)
+    A.BlockedLeaders:Add(nativeRows[74].leaderName:upper())
     Advance(0)
     nativeMembers[74][1].assignedRole = "TANK"
     Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
@@ -960,6 +989,9 @@ local function TestAdapters(eq, fixture)
         eq(group:GetResult(72).comment, "unlocked")
         nativeRows[74].isDelisted = false
         nativeIDs = { 74, 72, 71, 73, 74 }
+        nativeRows[74].hasSelf = false
+        eq(group:WhisperResult(74, nativeRows[74].partyGUID, nativeRows[74].leaderName), false,
+            "reappearing native result cannot revive a dimmed whisper target")
         nativeRows[72].comment = "combined decoration"
         Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
         Emit("GUILD_ROSTER_UPDATE")
@@ -1112,7 +1144,51 @@ local function TestAdapters(eq, fixture)
     eq(renamed.name, "A/B/C")
     eq(renamed.rev > rev, true, "results revision after only listing name changes")
 
-    env.C_ChatInfo.SendAddonMessage = function() return 0 end
+    do
+        local sends, code = 0, 0
+        local recordedAtSend
+        env.C_ChatInfo.SendAddonMessage = function(_, payload)
+            if group.ApplyProtocol.Decode(payload).kind == "APPLY" then
+                recordedAtSend = group:GetApplicationForGUID(renamed.partyGUID)
+                sends = sends + 1
+            end
+            return code
+        end
+        local function Apply()
+            return group:ApplyToResult(72, renamed.partyGUID, renamed.leaderName, { dps = true }, "")
+        end
+        listingInfo.generalPlaystyle = 3
+        eq(Apply(), false, "cached beacon cannot authorize an unmarked listing")
+        eq(sends, 0)
+        listingInfo.generalPlaystyle = 4
+        code = 12
+        eq(Apply(), false)
+        eq(group:GetApplicationForGUID(renamed.partyGUID), nil, "failed transmission leaves no application")
+        code = 0
+        local cap = group.ApplyProtocol.MAX_APPLICATIONS
+        group.ApplyProtocol.MAX_APPLICATIONS = 0
+        eq(Apply(), false)
+        eq(sends, 1, "no transmission above the cap")
+        group.ApplyProtocol.MAX_APPLICATIONS = cap
+        eq(Apply(), true)
+        local previous = group:GetApplicationForGUID(renamed.partyGUID)
+        eq(recordedAtSend, previous, "application is recorded before transmission")
+        code = 12
+        eq(Apply(), false)
+        eq(group:GetApplicationForGUID(renamed.partyGUID), previous, "failed retry restores the active application")
+        group:Detach(searchView)
+        eq(frame.events.LFG_LIST_SEARCH_RESULT_UPDATED, true)
+        Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 72)
+        eq(previous.status, "applied")
+        listingInfo.isDelisted = true
+        Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 72)
+        eq(previous.status, "declined_delisted", "detached delist closes the application")
+        eq(frame.events.LFG_LIST_SEARCH_RESULT_UPDATED, nil)
+        listingInfo.isDelisted = false
+        group:Attach(searchView, "search")
+        Advance(1)
+        code = 0
+    end
     eq(group:ApplyToResult(72, renamed.partyGUID, renamed.leaderName, { dps = true }, ""), true)
     local application = group:GetApplicationForGUID(renamed.partyGUID)
     eq(application.activityName, "A +3")
@@ -1234,13 +1310,45 @@ local function TestAdapters(eq, fixture)
     local savedRosterGet = A.Platform.Roster.Get
     local mockRoster = {}
     A.Platform.Roster.Get = function() return mockRoster end
-    active = { activityIDs = { 805 }, name = "AutoRole", comment = "LF Tank" }
+    active = { activityIDs = { 805 }, name = "AutoRole", comment = "LF Tank", partyGUID = "Party-Auto" }
     grouped, authority = false, false
     group.Listing:Restore()
     group.Apply:SyncListing()
     local tankPayload = group.ApplyProtocol.EncodeApply("Party-Auto", "WARRIOR", 73, { tank = true }, 60, 62, "")
     local multiPayload = group.ApplyProtocol.EncodeApply("Party-Auto", "DRUID", 104, { tank = true, healer = true }, 60, 62, "")
     local healPayload = group.ApplyProtocol.EncodeApply("Party-Auto", "PRIEST", 257, { healer = true }, 60, 62, "")
+    do
+        local proto = group.ApplyProtocol
+        eq(group.Listing:GetListing().partyGUID, "Party-Auto")
+        active.partyGUID = secret
+        group.Listing:Restore()
+        eq(group.Listing:GetListing().partyGUID, "Party-Auto", "masked listing keeps its known GUID")
+        active.partyGUID = "Party-Auto"
+        group.Apply:OnAddonMessage(proto.PREFIX, proto.EncodeApply("Old", "MAGE"), "WHISPER", "Tank One")
+        eq(group.Apply:GetApplicantCount(), 0)
+        local key = A.Platform.Identity.CanonicalKey("Cancel One")
+        for _, action in ipairs({ "cancel", "decline", "replace", "evict" }) do
+            group.Apply:OnAddonMessage(proto.PREFIX, tankPayload, "WHISPER", "Cancel One")
+            eq(group:InviteApplicant(key), true)
+            group.Apply:OnAddonMessage(proto.PREFIX, proto.EncodeCancel("Old"), "WHISPER", "Cancel One")
+            eq(group.Apply:HasApplicant(key), true, "stale cancellation ignored")
+            if action == "cancel" then
+                group.Apply:OnAddonMessage(proto.PREFIX, proto.EncodeCancel("Party-Auto"), "WHISPER", "Cancel One")
+            elseif action == "decline" then
+                eq(group:DeclineApplicant(key), true)
+            elseif action == "replace" then
+                group.Apply:OnAddonMessage(proto.PREFIX, multiPayload, "WHISPER", "Cancel One")
+            else
+                local cap = proto.MAX_APPLICANTS
+                proto.MAX_APPLICANTS = 1
+                group.Apply:OnAddonMessage(proto.PREFIX, multiPayload, "WHISPER", "Other One")
+                proto.MAX_APPLICANTS = cap
+            end
+            mockRoster = { { nameKey = key, unit = "party1", role = "NONE" } }
+            group.Apply:OnRosterChanged()
+            eq(#autoRoleCalls, 0, action .. " clears the previous invitation role")
+        end
+    end
     group.Apply:OnAddonMessage(group.ApplyProtocol.PREFIX, tankPayload, "WHISPER", "Tank One")
     group.Apply:OnAddonMessage(group.ApplyProtocol.PREFIX, multiPayload, "WHISPER", "Multi Two")
     group.Apply:OnAddonMessage(group.ApplyProtocol.PREFIX, healPayload, "WHISPER", "Heal Three")
@@ -1260,6 +1368,8 @@ local function TestAdapters(eq, fixture)
     group.Apply:OnRosterChanged()
     eq(#autoRoleCalls, 1, "only single-role unassigned invited applicant auto-gets UnitSetRole")
     eq(autoRoleCalls[1], "party1:TANK", "invited tank auto-assigned TANK on join")
+    group.Apply:OnRosterChanged()
+    eq(#autoRoleCalls, 1, "pruned invitations cannot assign the same role twice")
     active = nil
     grouped, authority = false, false
     group.Listing:Restore()

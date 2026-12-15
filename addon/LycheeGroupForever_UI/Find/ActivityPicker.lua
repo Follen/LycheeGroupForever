@@ -38,10 +38,17 @@ function UI:PageCategory(category)
     return category == 120 and self:PageText("customActivities") or name, icon
 end
 
-local function CopySet(source)
-    local copy = {}
-    for key, value in pairs(source or {}) do copy[key] = value end
-    return copy
+local function CurrentSelection(catalog, activities, groups)
+    local acts, keys = {}, {}
+    for _, group in ipairs(catalog) do
+        if groups and groups[group.key] then keys[group.key] = true end
+        for _, activity in ipairs(group.variants) do
+            if activities and activities[activity.id] then acts[activity.id] = true end
+            local key = activity.areaKey
+            if key and groups and groups[key] then keys[key] = true end
+        end
+    end
+    return acts, keys
 end
 
 local function IsSelected(activity, activities, groups)
@@ -293,6 +300,11 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     end
 
     function picker:Refresh()
+        local catalog = UI:GetGroup():GetActivityGroups(self.category)
+        if catalog ~= self.catalog then
+            self.catalog = catalog
+            self.activities, self.groups = CurrentSelection(catalog, self.activities, self.groups)
+        end
         local ids, options = {}, {}
         local function Add(key, name, variants, groupKey)
             local sample = variants and variants[1]
@@ -346,14 +358,16 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
 
     function picker:Commit(everything)
         local ids = {}
-        local activities, groups = self.activities, self.groups
+        local activities, groups
         if not everything then
-            for _, group in ipairs(self.catalog) do
+            local catalog = UI:GetGroup():GetActivityGroups(self.category)
+            activities, groups = CurrentSelection(catalog, self.activities, self.groups)
+            for _, group in ipairs(catalog) do
                 for _, activity in ipairs(group.variants) do
                     if IsSelected(activity, activities, groups) then ids[#ids + 1] = activity.id end
                 end
             end
-            if #ids == 0 and creating then return end
+            if #ids == 0 and creating then self:Refresh(); return end
         end
         if #ids == 0 then ids, activities, groups = nil, {}, {} end
         self:Close()
@@ -415,14 +429,14 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     function picker:SetCategory(category, activities, groups)
         self.category = category
         local group = UI:GetGroup()
-        self.catalog = group:GetActivityGroups(category)
+        self.catalog = nil
         if creating then
             local catInfo = group.GetCategory and group:GetCategory(category)
             self.multi = category ~= 120 and not (catInfo and catInfo.autoChooseActivity == true)
         else
             self.multi = category == 2 or category == 114 or category == 116 or category == 118
         end
-        self.activities, self.groups = CopySet(activities), CopySet(groups)
+        self.activities, self.groups = activities, groups
         self.reversed = self.reversedByCategory[category] == true
         local name = UI:PageCategory(category)
         ctx:SetText(frame.title, name)

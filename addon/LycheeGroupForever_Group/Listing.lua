@@ -51,7 +51,7 @@ local function ReadEntry()
     if not info then
         local previous = snapshot or {}
         return {
-            active = true, activityID = previous.activityID, activityIDs = previous.activityIDs or {},
+            active = true, partyGUID = previous.partyGUID, activityID = previous.activityID, activityIDs = previous.activityIDs or {},
             activityName = previous.activityName, categoryID = previous.categoryID,
         }
     end
@@ -61,7 +61,10 @@ local function ReadEntry()
         if P.PositiveID(activityID) then ids[#ids + 1] = activityID end
     end
     local activity = G.Catalog:GetActivity(ids[1])
+    local partyGUID = C.CleanValue(info.partyGUID)
+    if type(partyGUID) ~= "string" or partyGUID == "" then partyGUID = snapshot and snapshot.partyGUID end
     return {
+        partyGUID = partyGUID,
         active = true, activityID = ids[1], activityIDs = ids, activityName = activity and activity.name,
         categoryID = activity and activity.categoryID, name = C.CleanValue(info.name), comment = C.CleanValue(info.comment),
         duration = C.CleanValue(info.duration), newPlayerFriendly = C.CleanValue(info.newPlayerFriendly) == true,

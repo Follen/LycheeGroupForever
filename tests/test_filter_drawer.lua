@@ -201,4 +201,90 @@ return function(eq, fixture)
     eq(resetFilters.sort, nil, "Reset preserves the sort column")
     eq(resetFilters.sortDescending, nil, "Reset preserves the sort direction")
     drawer:Close()
+
+    load("Core/Events", "Configuration", "FindPreferences")
+    local group, available = {}, { 11, 12, 13 }
+    env.C_LFGList = {
+        GetAvailableCategories = function() return { 114 } end,
+        GetLfgCategoryInfo = function() return { name = "Raids" } end,
+        GetAvailableActivities = function() return available end,
+        GetActivityGroupInfo = function() return "Keep" end,
+        GetActivityInfoTable = function(id)
+            local name = id == 11 and "Keep" or "Wing " .. id
+            return { categoryID = 114, groupFinderActivityGroupID = 8, fullName = name, shortName = name }
+        end,
+    }
+    for _, file in ipairs({ "Domain/Preferences", "Catalog" }) do
+        setfenv(assert(loadfile("addon/LycheeGroupForever_Group/" .. file .. ".lua")), env)("Group", group)
+    end
+    local notify, submitted, rows
+    group.Attach, group.SetCategory = Noop, Noop
+    function group:Subscribe(fn) notify = fn end
+    function group:GetCategory(id) return self.Catalog:GetCategory(id) end
+    function group:GetActivities(id) return self.Catalog:GetActivities(id) end
+    function group:GetActivityGroups(id) return self.Catalog:GetGroups(id) end
+    function group:GetFilters() return { selectedActivities = { [13] = true }, selectedGroups = { [8] = true } } end
+    A.UI.GetGroup = function() return group end
+    A.Appearance = { GetRailCollapsed = Noop, GetTableState = Noop }
+    A.ActivityLabels = { Category = function() return "Raids" end }
+    A.GetSetting = function(_, key) return A.Configuration:GetSetting(key) end
+    A.UIMedia, A.Media, host.Element = Noop, Noop, Noop
+    ctx.Theme = { media = "", muted = { 1, 1, 1 }, text = { 1, 1, 1 } }
+    ctx.Color, components.MeasureTextWidth = Noop, Zero
+    function components.List()
+        local list = Widget()
+        function list:SetItems(ids) rows = ids end
+        return list
+    end
+    components.IconButton = function()
+        local button = Widget()
+        button.icon = Widget()
+        return button
+    end
+    components.Navigation = components.IconButton
+    components.Check = function()
+        local button = Widget()
+        button.track = Widget()
+        return button
+    end
+    for _, file in ipairs({ "ActivityPicker", "Page" }) do
+        setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Find/" .. file .. ".lua")), env)()
+    end
+    local page = A.UI.Pages.find(host, Widget(), ctx)
+    page.SetRailCollapsed, page.RefreshCategories, page.RefreshFavorites = Noop, Noop, Noop
+    page.SyncPreferences, page.SyncApplications, page.UpdateResults = Noop, Noop, Noop
+    page.SetCategory = Noop
+    function page:Apply(filters) submitted = filters; return true end
+    function page:Search(ids) submitted.ids = ids end
+    page:Enter()
+    page:OpenPicker(nil, 114)
+    eq(table.concat(rows, ","), "-11,-12,-13", "group namesake remains selectable")
+    available = { 11, 12, 14 }
+    group.Catalog:Invalidate()
+    notify("activities")
+    eq(table.concat(rows, ","), "-11,-12,-14", "open picker refreshes available activities")
+    available = { 11, 14 }
+    group.Catalog:Invalidate()
+    buttons[A:T("search")].scripts.OnClick()
+    eq(table.concat(submitted.ids, ","), "11,14", "commit uses the latest catalog")
+    eq(submitted.selectedGroups[8], true)
+    eq(submitted.selectedActivities[13], nil)
+    local picker = A.UI:NewActivityPicker(host, ctx, function(_, ids, acts, groups)
+        submitted = { ids = ids, acts = acts, groups = groups }
+    end)
+    picker:Open(nil, 114, { [12] = true }, { [8] = true, [1000012] = true, [999] = true })
+    picker:Choose(-11)
+    picker:Commit()
+    eq(table.concat(submitted.ids, ","), "14", "namesake can be deselected independently")
+    eq(submitted.acts[14], true)
+    eq(submitted.acts[12], nil)
+    eq(next(submitted.groups), nil)
+    picker:Open(nil, 114, { [11] = true, [14] = true }, { [1000014] = true })
+    available = { 11 }
+    group.Catalog:Invalidate()
+    picker:Commit()
+    eq(table.concat(submitted.ids, ","), "11")
+    eq(submitted.acts[11], true)
+    eq(submitted.acts[14], nil, "commit drops recently removed activity")
+    eq(next(submitted.groups), nil, "commit drops recently removed area key")
 end

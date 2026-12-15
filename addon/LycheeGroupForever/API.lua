@@ -23,6 +23,10 @@ function API:IsAvailable()
     return A:GetSetting("floating") == true and A:GetSetting("floatingCompatibility") == true
 end
 
+function API:IsAttached()
+    return mount ~= nil
+end
+
 function API:GetSummary()
     local summary = F:GetSummary()
     return {
@@ -90,7 +94,7 @@ function API:Detach(owner)
 end
 
 function API:ShowPopup(owner, anchor)
-    if not owner then return false end
+    if not owner or not self:IsAvailable() then return false end
     if anchor then return F:ShowPanel(owner, anchor) end
     if not mount or mount.owner ~= owner then return false end
     return F:ShowPanel(owner)
@@ -114,6 +118,7 @@ end
 function F:PublishStatus()
     local status = API:GetSummary()
     if mount and not status.available then API:Detach(mount.owner) end
+    if F.popupOwner and not status.available then F:Dismiss() end
     if last then
         local changed
         for key, value in pairs(status) do

@@ -98,6 +98,8 @@ function Page:Edit(player, clearStatus)
         or Clean(data.nameKey) or Clean(data.key) or Clean(data.displayName) or Clean(data.name)) or player
     local name = key or Identity.FormatDisplay(identity) or ""
     self.key, self.player = key, data
+    local profileKey = data and Identity.CanonicalKey(identity)
+    self.profileKey, self.classPicked = profileKey and profileKey:lower(), nil
     self.guid = record and record.guid or data and Clean(data.guid)
     self.selectedClass = (record and record.classFile) or (data and Clean(data.classFile)) or false
     self.name.box:SetText(name)
@@ -140,17 +142,15 @@ function Page:Save()
         return
     end
     local player = self.player or {}
-    local samePlayer = name == Identity.CanonicalKey(player.identity or player.firstName and player
-        or player.nameKey or player.key or player.displayName or player.name)
+    local samePlayer = self.key ~= nil or name:lower() == self.profileKey
     local source = { nameKey = name }
     local changes = { note = self.note.box:GetText() }
-    if self.selectedClass and World.ClassIDs[self.selectedClass] then
-        changes.classFile = self.selectedClass
+    if self.classPicked or samePlayer and self.selectedClass then
+        changes.classFile = World.ClassIDs[self.selectedClass] and self.selectedClass or false
     end
-    if self.key or samePlayer then
+    if samePlayer then
         source.guid = Clean(self.guid)
         source.unit = Clean(player.unit)
-        changes.classFile = changes.classFile or Clean(player.classFile)
         changes.specID = Clean(player.specID)
     end
     local record, err = self.notes:Save(source, changes)
@@ -215,6 +215,7 @@ function Page:Leave()
         self.editor:SetAlpha(1)
     end
     self.records, self.player, self.guid, self.deletePending = nil, nil, nil, nil
+    self.profileKey, self.classPicked = nil, nil
     UI:HideTooltip()
 end
 
@@ -375,9 +376,19 @@ UI.Pages.notes = function(host, container, ctx)
     self.name:SetPoint("TOPLEFT", 24, -68)
     self.name:SetPlaceholder(S("First name and surname", "名字 姓氏"))
     self.name.box:SetScript("OnEnterPressed", function() self.note.box:SetFocus() end)
+    self.name.box:HookScript("OnTextChanged", function(box, user)
+        if not user or self.key or self.classPicked or not self.profileKey then return end
+        local key = Identity.CanonicalKey(box:GetText())
+        local class = key and key:lower() == self.profileKey and Clean(self.player.classFile) or false
+        if class ~= self.selectedClass then
+            self.selectedClass = class
+            self.classChoice:SetValue(class, ClassLabel(class))
+        end
+    end)
 
     self.classLabel = C.Text(editor, S("Class", "职业"), "font14", "muted")
     self.classChoice = C.Choice(editor, 294, ClassChoices, function(value)
+        self.classPicked = true
         self.selectedClass = value or false
         if self.key then
             local color = ClassColor(self.selectedClass, T.text)

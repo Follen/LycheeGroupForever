@@ -71,15 +71,24 @@ end
 return function(eq, fixture)
     local env, load = fixture()
     local A = load("Libs/LycheeUI/Core", "Locale", "Core/Events", "Core/Registry", "Core/Loader", "Platform/Compat",
-        "Platform/WorldData", "Configuration", "FindPreferences", "Core", "Presentation")
+        "Platform/Identity", "Platform/WorldData", "Configuration", "FindPreferences", "Core", "Presentation")
     env.CreateFrame = Widget
     env.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
     local rendered = {}
     local theme = { media = "", text = { 1, 1, 1, 1 }, muted = { 0.5, 0.5, 0.5, 1 }, dim = { 0.4, 0.4, 0.4, 1 } }
     local ctx = setmetatable({ C = Components(rendered), Theme = theme }, env.LycheeUI.Context)
     A.Appearance = { GetTableState = Noop }
+    local emptyLabel
+    local origText = ctx.C.Text
+    ctx.C.Text = function(parent, text, size, color)
+        local w = origText(parent, text, size, color)
+        if size == "font24" and color == "muted" then emptyLabel = w end
+        return w
+    end
     A.UI = {
-        T = function(_, key) return A:T(key) end, PageText = Noop, SetRoleIcon = Noop, SetActivityIcon = Noop,
+        T = function(_, key) return A:T(key) end,
+        PageText = function(_, key) return key end,
+        SetRoleIcon = Noop, SetActivityIcon = Noop,
         GetAvailableRoles = function() return true, true, true end,
         StatusColor = function() return theme.text end,
         Members = { CreateMarks = Widget, CreateRoster = Widget, BindGroupMarks = Noop },
@@ -106,8 +115,22 @@ return function(eq, fixture)
     local host = { Element = Noop, overlays = { HasModal = Noop } }
     local page = A.UI.Pages.find(host, Widget(), ctx)
     page.group, page.category = group, 2
+    local syncing = true
+    function group:IsResultsSyncing() return syncing end
+    page.visible, page.total = 0, 0
+    page:UpdateStatus()
+    eq(emptyLabel.text, A:T("searching"), "done with pending initial flush shows searching instead of noListings")
+    eq(emptyLabel:IsShown(), true)
+    eq(page.list:IsShown(), false)
+    syncing = false
+    page:UpdateStatus()
+    eq(emptyLabel.text, "noListings", "done with 0 rows after flush shows noListings")
+    syncing = true
     page:SyncApplications()
     page:UpdateResults(nil, true)
+    eq(page.list:IsShown(), true, "retained results stay visible during resume sync")
+    eq(emptyLabel:IsShown(), false)
+    syncing = false
     local row = rendered[17]
     eq(row.actPairs[1].label.text, "黑石塔上层", "Find selected activity")
     eq(row.actPairs[1].label:IsShown(), true)
@@ -455,4 +478,31 @@ return function(eq, fixture)
     eq(memberRow.roles[2]:IsShown(), true, "solo tooltip shows second advertised role")
     eq(memberRow.roles[2]._role, "DAMAGER")
     eq(memberRow.roles[3]:IsShown(), false, "solo tooltip hides unselected third role")
+
+    local original = { name = "Other Player", nameKey = "Other Player", class = "MAGE", level = 50 }
+    local roster = { original }
+    function soloHost:GetGroup() return group end
+    function group:GetResultDetails() return { members = roster } end
+    tipSolo.rev, tipSolo.numMembers = 2, 2
+    soloTip:Show(soloHost, tipAnchor, tipSolo, { source = "search" })
+    for _, r in ipairs(soloTip.rows) do
+        if r.memberData == original then r.scripts.OnClick(r); break end
+    end
+    eq(soloTip.pinned, true)
+    eq(soloTip.member, original)
+    local whisper
+    for _, button in ipairs(soloTip.controls) do
+        if button:IsShown() and button.label.text == A.UI:T("whisper") then whisper = button end
+    end
+    eq(whisper ~= nil, true, "pinned player has a whisper action")
+    roster = { { name = "Other Player", nameKey = "Other Player", class = "MAGE", level = 51 } }
+    tipSolo.rev = 3
+    soloTip:Show(soloHost, tipAnchor, tipSolo, { source = "search" })
+    eq(soloTip.member.level, 51, "pinned detail follows refreshed player")
+    roster, tipSolo.rev = { { name = "New Player", nameKey = "New Player" } }, 4
+    soloTip:Show(soloHost, tipAnchor, tipSolo, { source = "search" })
+    eq(soloTip.member, nil, "departed member returns to listing")
+    eq(soloTip.pinned, true)
+    eq(whisper:IsShown(), false)
+    eq(whisper.callback, nil, "departed member has no whisper action")
 end

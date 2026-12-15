@@ -136,6 +136,7 @@ function G:GetActivities(key) return self.Catalog:GetActivities(key) end
 function G:GetActivityGroups(key) return self.Catalog:GetGroups(key) end
 function G:GetSearchState() return self.Search:GetState() end
 function G:GetSearchError() return self.Search:GetSearchError() end
+function G:IsResultsSyncing() return self.Results:IsSyncing() end
 function G:SubmitPendingSearchFromClick() return self.Search:SubmitPendingFromClick() end
 function G:GetResultsView() return self.Results:GetView() end
 function G:GetResult(id) return self.Results:GetResult(id) end

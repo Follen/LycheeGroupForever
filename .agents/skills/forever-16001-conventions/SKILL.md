@@ -1,11 +1,11 @@
 ---
 name: forever-16001-conventions
-description: Verified WoW Forever 16001 (camelot) UI, API, texture asset, branding, and RurutiaSuite adapter conventions for LycheeGroupForever. Use when editing Forever UI pages, class/role icons, filters, About/Settings copy, or third-party addon adapters.
+description: Verified WoW Forever 16001 (camelot) UI, API, texture asset, branding, and external floating API conventions for LycheeGroupForever. Use when editing Forever UI pages, class/role icons, filters, About/Settings copy, or third-party addon integration.
 ---
 
-# Forever 16001 UI, API & Adapter Conventions
+# Forever 16001 UI, API & Integration Conventions
 
-Follow these verified constraints when modifying `LycheeGroupForever` UI, domain filters, icons, or adapters.
+Follow these verified constraints when modifying `LycheeGroupForever` UI, domain filters, icons, or external integration APIs.
 
 ## Verified Forever 16001 API & Texture Pitfalls
 
@@ -20,11 +20,9 @@ Follow these verified constraints when modifying `LycheeGroupForever` UI, domain
 3. **Settings About & Credits**: Keep `关于` and `鸣谢` as separate sections; do not list Retail-only sibling addons (`荔枝启动器`, `荔枝天赋`); render Credits avatars as 64px rounded portraits.
 4. **Modal subtitle wrapping**: Ensure multi-sentence modal subtitles allow wrapping (`wrap = true`, 2-line height budget) instead of single-line ellipsis truncation.
 
-## Third-Party Adapter (`RurutiaSuite`)
+## External Toolbar Integration (`API.Floating`)
 
-1. **One-way hook**: Keep integration strictly inside `Adapters/Rurutia.lua` hooking `RurutiaSuite.TopBarViewClass`; never patch `RurutiaSuite` files.
-2. **Leftward expansion anchor**: Anchor our TopBar button's right edge to the left edge of `questguide` (`北极星`) so dynamic activity/countdown text grows purely leftward without overlapping `手册` or `无限`.
-3. **Hover state binding**: Assign `self.view = view` on the hooked host object so hover highlight/tooltip handlers read the live view cleanly.
+1. **Pull-based public API only**: Never hook `RurutiaSuite` or other third-party toolbars from inside `LycheeGroupForever`. Expose `_G.LycheeGroupForever.API.Floating` (`IsAvailable`, `IsAttached`, `GetSummary`, `Subscribe`, `Attach`, `Refresh`, `SetPopupBounds`, `Detach`, `ShowPopup`, `HidePopup`, `Toggle`, `Open`) and `LibDataBroker-1.1` so third-party bars integrate on their own side.
 
 ## Validation
 

@@ -1,5 +1,6 @@
 param(
-    [string]$TlaJar = $env:TLA2TOOLS
+    [string]$TlaJar = $env:TLA2TOOLS,
+    [string[]]$Specs = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,6 +50,10 @@ $mutations = [ordered]@{
         'keep-results-watching-on-exit' = 'DetachedSearchIdle'
         'keep-results-on-category-switch' = 'RetainedResultsMatchDone'
         'drop-flush-on-suspend-without-resume' = 'DoneAttachedHasResultsOrFlush'
+        'flash-empty-before-flush' = 'NoFalseEmptyFlash'
+        'omit-lockdown-notify' = 'LockdownFlushSettled'
+        'keep-rows-on-lockdown' = 'LockdownFlushSettled'
+        'keep-pending-on-lockdown' = 'LockdownFlushSettled'
         'skip-voice-rollback' = 'VoiceRolledBackOnRejection'
         'omit-listing-timer-cancel' = 'ListingTimeoutCleared'
     }
@@ -57,6 +62,15 @@ $mutations = [ordered]@{
         'send-ack-on-apply' = 'LeaderZeroAckOnApply'
         'keep-applicants-on-delist' = 'LeaderQueueRequiresActiveManagedListing'
         'accept-partial-beacon' = 'BeaconExactMatch'
+        'trust-cached-beacon' = 'BeaconExactMatch'
+        'send-before-app-limit' = 'NoRejectedWhisper'
+        'skip-detached-delist' = 'DetachedDelistClosesApplication'
+        'cancel-wrong-party' = 'PartyIdentityExact'
+        'apply-wrong-party' = 'PartyIdentityExact'
+        'keep-previous-party' = 'PartyIdentityExact'
+        'keep-role-on-cancel' = 'InvitedRolesOwned'
+        'keep-role-on-decline' = 'InvitedRolesOwned'
+        'keep-role-on-eviction' = 'InvitedRolesOwned'
         'ignore-decline-sender' = 'DeclineOnlyMatchingLeader'
         'skip-applicant-cap' = 'ApplicantCapBound'
     }
@@ -70,6 +84,9 @@ $mutations = [ordered]@{
         'leak-counts-on-reuse' = 'CountsPoolNoLeak'
         'skip-prev-leader-capture' = 'LeaderIndexExact'
         'reuse-stale-roster' = 'NoStaleRosterReuse'
+        'reuse-across-capacity' = 'NoStaleRosterReuse'
+        'reuse-solo-roster' = 'NoSoloRosterReuse'
+        'notify-before-publish' = 'PublishedRowsOwned'
     }
     GuideSandboxFsm = [ordered]@{
         'leak-sandbox-write' = 'NoSandboxLeakToLive'
@@ -101,25 +118,87 @@ $mutations = [ordered]@{
         'duplicate-append-row' = 'NoOrphanOrDuplicateVisible'
         'append-blocked-row' = 'OnlyEligibleAppends'
         'append-delisted-row' = 'OnlyEligibleAppends'
+        'ignore-blocked-case' = 'OnlyEligibleAppends'
         'omit-eligible-row' = 'EligibleRowsVisible'
         'skip-mismatch-update' = 'MismatchExact'
+        'skip-members-mismatch' = 'MismatchExact'
         'drop-bg-read-on-combined-flush' = 'CombinedReadsNativeResults'
         'drop-bg-read-on-rebuild' = 'CombinedReadsNativeResults'
         'leak-party-facts-on-delist' = 'DelistedReleasesPartyFacts'
         'resurrect-delisted-row' = 'DelistedMonotonicUntilRefresh'
         'allow-click-delisted-row' = 'NoDelistedInteraction'
+        'whisper-relisted-placeholder' = 'NoDelistedInteraction'
         'skip-dim-reset-on-refresh' = 'VisibleMatchesDimmedState'
         'leave-orphan-delisted-on-redraw' = 'NoOrphanOrDuplicateVisible'
+        'ignore-level-direction' = 'LevelSortReverses'
     }
     CreateRoleSyncFsm = [ordered]@{
         'allow-empty-solo-role' = 'SoloExactlyOne'
         'allow-multi-solo-role' = 'SoloExactlyOne'
         'allow-unavailable-class-role' = 'RolesWithinClass'
         'omit-player-roles-assigned-event' = 'GroupFollowsAssignedRole'
+        'highlight-solo-when-unassigned' = 'GroupFollowsAssignedRole'
+        'allow-unavailable-self-menu' = 'SelfMenuWithinClass'
+        'write-shifted-slot' = 'RoleWriteMatchesMember'
         'ignore-native-solo-update' = 'SoloMatchesNativeWhenPresent'
         'omit-payload-roles' = 'PublishContractExact'
         'publish-solo-roles-when-grouped' = 'PublishContractExact'
         'allow-combat-set-role' = 'NoCombatGroupRoleWrite'
+    }
+    OverlayTooltipFsm = [ordered]@{
+        'keep-blocker-on-reopen' = 'HostLifecycle'
+        'reenter-active-tab' = 'ActiveTabStable'
+        'stack-modals' = 'ModalExclusive'
+        'tooltip-before-modal' = 'EscapePrecedence'
+        'save-cancelled-size' = 'ResizeSavePolicy'
+        'keep-old-member' = 'MemberCurrent'
+        'retain-pin-on-reuse' = 'PinBoundToParty'
+    }
+    NotesReminderFsm = [ordered]@{
+        'skip-record-flag' = 'RecordsFlagExact'
+        'reenter-notes' = 'DraftPreserved'
+        'ignore-unknown-class' = 'UnknownClearsClass'
+        'copy-profile-on-rename' = 'ClassFollowsIdentity'
+        'acquire-for-invites' = 'RosterSubscriptionExact'
+        'listen-for-party-only' = 'InviteSubscriptionExact'
+        'repeat-active-invite' = 'InviteOncePerCycle'
+        'retain-invite-on-disable' = 'InviteReset'
+        'omit-lowercase-alias' = 'BlockedCaseEquivalent'
+    }
+    FloatingApiFsm = [ordered]@{
+        'bypass-explicit-anchor' = 'ExternalPopupAvailable'
+        'steal-active-mount' = 'MountOwnerExclusive'
+        'detach-foreign-mount' = 'MountOwnerExclusive'
+        'hide-foreign-popup' = 'PopupOwnerExclusive'
+        'leak-fade-driver' = 'HiddenPanelClean'
+        'click-after-drag' = 'DragSuppressesClick'
+    }
+    ConfigPrefsFsm = [ordered]@{
+        'partial-invalid-batch' = 'BatchAtomic'
+        'persist-session-filter' = 'SessionIsolated'
+        'ignore-reload-sort' = 'SessionDefaultSort'
+        'duplicate-favorite' = 'FavoritesUnique'
+        'skip-favorite-eviction' = 'FavoritesBounded'
+        'accept-old-revision' = 'RevisionIncreases'
+        'report-failed-main' = 'MainFallbackReported'
+    }
+    WhisperCatalogFsm = [ordered]@{
+        'allow-stale-target' = 'TargetMatches'
+        'ignore-chat-lockdown' = 'ChatUnlocked'
+        'ignore-delisted-row' = 'ListingLive'
+        'invite-without-authority' = 'InviteAuthorized'
+        'skip-picker-refresh' = 'OpenCatalogCurrent'
+        'drop-namesake-child' = 'AllVariantsVisible'
+        'submit-stale-selection' = 'CommittedSelectionExact'
+        'keep-recycled-slot' = 'RosterSlotsExact'
+        'retain-last-subscription' = 'RelationsReleased'
+    }
+    RosterInspectFsm = [ordered]@{
+        'read-original-slot' = 'SpecMatchesGuid'
+        'drop-shifted-ready' = 'ReadableReadyApplied'
+        'consume-unrelated-ready' = 'LateReadyIgnored'
+        'keep-attempt-after-drop' = 'RetryRemainsPossible'
+        'retry-first-slot' = 'NoRetryStarvation'
     }
 }
 $knownFindings = [ordered]@{
@@ -156,7 +235,9 @@ $findings = 0
 $kills = 0
 Push-Location -LiteralPath $scratch
 try {
-    foreach ($spec in $mutations.Keys) {
+    $selectedSpecs = if ($Specs.Count -gt 0) { @($Specs) } else { @($mutations.Keys) }
+    foreach ($spec in $selectedSpecs) {
+        if (-not $mutations.Contains($spec)) { throw "Unknown formal spec: $spec" }
         Copy-Item -LiteralPath (Join-Path $formal "$spec.tla") -Destination $scratch
         $config = Get-Content -Raw -LiteralPath (Join-Path $formal "$spec.cfg")
         $rules = [regex]::Matches($config, '(?m)^INVARIANT (\w+)\r?$') |

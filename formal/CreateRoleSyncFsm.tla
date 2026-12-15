@@ -2,7 +2,8 @@
 EXTENDS FiniteSets
 
 CONSTANTS Mutation
-VARIABLES avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, uiShownRoles, lastPublishedSolo, inCombat, combatRoleWriteViolation
+VARIABLES avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, uiShownRoles, lastPublishedSolo, inCombat, combatRoleWriteViolation,
+          menuMember, slotMember, wrongMemberWrite
 
 Roles == {"T", "H", "D"}
 AvailSets == {{"D"}, {"T", "D"}, {"T", "H", "D"}}
@@ -37,6 +38,15 @@ Init ==
     /\ lastPublishedSolo = "NONE"
     /\ inCombat = FALSE
     /\ combatRoleWriteViolation = FALSE
+    /\ menuMember = "none"
+    /\ slotMember = "A"
+    /\ wrongMemberWrite = FALSE
+
+GroupDisplay(role) ==
+    IF role # "NONE" THEN {role}
+    ELSE IF Mutation = "highlight-solo-when-unassigned" THEN savedSolo ELSE {}
+
+SelfMenu == IF grouped /\ Mutation = "allow-unavailable-self-menu" THEN Roles ELSE avail
 
 ToggleRole ==
     \E r \in Roles :
@@ -100,7 +110,7 @@ ExternalGroupRoleChange ==
         /\ rosterRole' = IF Mutation = "omit-player-roles-assigned-event" THEN rosterRole ELSE nextRole
         /\ uiShownRoles' = IF Mutation = "omit-player-roles-assigned-event"
                            THEN uiShownRoles
-                           ELSE (IF nextRole = "NONE" THEN {} ELSE {nextRole})
+                           ELSE GroupDisplay(nextRole)
         /\ UNCHANGED <<avail, grouped, nativeSolo, savedSolo, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
 
 JoinGroup ==
@@ -109,7 +119,7 @@ JoinGroup ==
         /\ grouped' = TRUE
         /\ groupRole' = initialRole
         /\ rosterRole' = initialRole
-        /\ uiShownRoles' = IF initialRole = "NONE" THEN {} ELSE {initialRole}
+        /\ uiShownRoles' = GroupDisplay(initialRole)
         /\ UNCHANGED <<avail, nativeSolo, savedSolo, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
 
 LeaveGroup ==
@@ -143,14 +153,30 @@ ToggleCombat ==
     /\ inCombat' = ~inCombat
     /\ UNCHANGED <<avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, uiShownRoles, lastPublishedSolo, combatRoleWriteViolation>>
 
+MemberMenu ==
+    /\ grouped
+    /\ \/ /\ menuMember' = slotMember
+          /\ UNCHANGED <<slotMember, wrongMemberWrite>>
+       \/ /\ slotMember' = IF slotMember = "A" THEN "B" ELSE "A"
+          /\ UNCHANGED <<menuMember, wrongMemberWrite>>
+       \/ /\ menuMember # "none"
+          /\ LET write == ~inCombat /\ (menuMember = slotMember \/ Mutation = "write-shifted-slot")
+             IN wrongMemberWrite' = (write /\ menuMember # slotMember)
+          /\ menuMember' = "none"
+          /\ UNCHANGED slotMember
+    /\ UNCHANGED <<avail, grouped, nativeSolo, savedSolo, groupRole, rosterRole, uiShownRoles,
+                   lastPublishedSolo, inCombat, combatRoleWriteViolation>>
+
 Next ==
-    \/ ToggleRole
-    \/ ExternalNativeSoloChange
-    \/ ExternalGroupRoleChange
-    \/ JoinGroup
-    \/ LeaveGroup
-    \/ PublishListing
-    \/ ToggleCombat
+    \/ MemberMenu
+    \/ /\ ToggleRole \/ ExternalNativeSoloChange \/ ExternalGroupRoleChange \/ JoinGroup \/ PublishListing \/ ToggleCombat
+       /\ UNCHANGED <<slotMember, menuMember, wrongMemberWrite>>
+    \/ /\ LeaveGroup
+       /\ menuMember' = "none"
+       /\ UNCHANGED <<slotMember, wrongMemberWrite>>
+
+SelfMenuWithinClass == SelfMenu = avail
+RoleWriteMatchesMember == ~wrongMemberWrite
 
 SoloExactlyOne == ~grouped => Cardinality(uiShownRoles) = 1
 

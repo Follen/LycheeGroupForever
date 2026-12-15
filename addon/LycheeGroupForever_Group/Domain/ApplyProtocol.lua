@@ -113,6 +113,7 @@ function Proto.Decode(payload)
         n = n + 1
         decodeFields[n] = part
     end
+    if n < 3 then return nil end
     local kind, version = decodeFields[1], tonumber(decodeFields[2])
     if version ~= Proto.VERSION then return nil end
     local guid = Unescape(decodeFields[3] or "")
@@ -284,10 +285,11 @@ end
 
 function Proto.SetListingState(state, active, canManage, listingGUID)
     local wasActive = state.listingActive
+    local changedListing = active and listingGUID ~= state.listingGUID
     state.listingActive = active == true
     state.canManage = canManage == true
     state.listingGUID = active and listingGUID or nil
-    if not state.listingActive or not state.canManage then
+    if changedListing or not state.listingActive or not state.canManage then
         local had = #state.applicantOrder > 0
         state.applicants = {}
         state.applicantOrder = {}
@@ -347,11 +349,10 @@ function Proto.ReceiveApply(state, senderKey, senderName, message, now)
     return true
 end
 
-function Proto.ReceiveCancel(state, senderKey)
-    if not senderKey or not state.applicants[senderKey] then return false end
-    state.applicants[senderKey] = nil
-    RemoveOrderKey(state.applicantOrder, senderKey)
-    return true
+function Proto.ReceiveCancel(state, senderKey, partyGUID)
+    local applicant = state.applicants[senderKey]
+    if not applicant or applicant.partyGUID ~= partyGUID then return false end
+    return Proto.RemoveApplicant(state, senderKey) ~= nil
 end
 
 function Proto.MarkApplicantInvited(state, applicantKey)

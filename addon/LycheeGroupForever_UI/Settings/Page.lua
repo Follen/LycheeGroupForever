@@ -92,9 +92,9 @@ Registry:RegisterSlashCommand("guide", { run = OpenGuide })
 
 local function IntegrationStatus()
     local api, adapters = A.API.Floating, A.Adapters
-    local suite, broker = adapters and adapters.Rurutia, adapters and adapters.DataBroker
+    local broker = adapters and adapters.DataBroker
     if not api:IsAvailable() then return S("Disabled", "已关闭") end
-    if suite and suite.record then return S("Connected to Rurutia Suite", "已接入露露缇娅套件") end
+    if api.IsAttached and api:IsAttached() then return S("Connected to external bar", "已接入外部工具栏") end
     if broker and broker.object then return S("Data Broker available", "Data Broker 已就绪") end
     return S("Ready for a compatible bar", "等待兼容的工具栏")
 end

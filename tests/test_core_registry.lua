@@ -359,6 +359,66 @@ return function(eq, fixture)
     eq(callback, nil)
     eq(next(frames[2].events), nil)
 
+    do
+        env.LibStub = nil
+        env.IsInRaid = function() return false end
+        raidUnits = { player = "self", party1 = "other", party2 = "remote" }
+        env.GetNumSubgroupMembers = function() return raidUnits.party2 and 2 or 1 end
+        env.CanInspect = function(unit) return raidUnits[unit] == "remote" end
+        local readUnit, spec = nil, 88
+        env.C_SpecializationInfo.GetInspectSpecialization = function(unit)
+            readUnit = unit
+            return spec
+        end
+        now = now + 5
+        roster:Acquire(consumer1)
+        eq(requests[#requests], "party2")
+        raidUnits.party1, raidUnits.party2 = "remote", nil
+        frames[2]:Fire("GROUP_ROSTER_UPDATE")
+        frames[2]:Fire("INSPECT_READY", "other")
+        eq(readUnit, nil)
+        frames[2]:Fire("INSPECT_READY", "remote")
+        eq(readUnit, "party1", "inspect follows moved GUID")
+        eq(roster:Get()[2].specID, 88)
+        now, spec = now + 5, 0
+        frames[2]:Fire("PLAYER_SPECIALIZATION_CHANGED", "party1")
+        local sent = #requests
+        frames[2]:Fire("INSPECT_READY", "remote")
+        eq(roster:Get()[2].specID, nil)
+        now = now + 5
+        if not timers[#timers].cancelled then timers[#timers].callback() end
+        eq(#requests, sent + 1, "unreadable spec can be retried")
+        eq(requests[#requests], "party1")
+        now = now + 5
+        timers[#timers].callback()
+        eq(#requests, sent + 2, "timeout releases retry for a present member")
+        spec = 99
+        frames[2]:Fire("INSPECT_READY", "remote")
+        eq(roster:Get()[2].specID, 99)
+        now = now + 5
+        frames[2]:Fire("PLAYER_SPECIALIZATION_CHANGED", "party1")
+        raidUnits.party1, raidUnits.party2 = "other", "remote"
+        frames[2]:Fire("INSPECT_READY", "remote")
+        eq(readUnit, "party2", "inspect can precede roster notification")
+        eq(roster:Get()[2].specID, nil)
+        eq(roster:Get()[3].specID, 99)
+        roster:Release(consumer1)
+
+        now, spec = now + 5, 0
+        env.CanInspect = function() return true end
+        roster:Acquire(consumer1)
+        eq(requests[#requests], "party1")
+        frames[2]:Fire("INSPECT_READY", "other")
+        eq(timers[#timers].delay, 2)
+        now = now + 2
+        timers[#timers].callback()
+        eq(requests[#requests], "party2", "failed first read does not starve the next player")
+        frames[2]:Fire("INSPECT_READY", "remote")
+        eq(timers[#timers].delay, 3)
+        roster:Release(consumer1)
+        eq(timers[#timers].cancelled, true, "last release cancels delayed retries")
+    end
+
     local roleSetCalls, rolePollCount = {}, 0
     env.UnitSetRole = function(unit, role)
         roleSetCalls[#roleSetCalls + 1] = unit .. ":" .. role
@@ -446,4 +506,31 @@ return function(eq, fixture)
     eq(B:Clear(), 0)
     eq(B:Count(), 0)
     eq(next(B:GetSet()), nil)
+
+    load("Theme/Defaults", "Theme/Import", "Appearance")
+    local function Valid() return true end
+    private.LycheeUI = {
+        ValidateTheme = function(_, tokens)
+            if tokens.broken then return false, "invalid main token" end
+            return true, nil, tokens
+        end,
+        ValidateRecipes = Valid, ValidateUtilities = Valid, ValidateElements = Valid,
+    }
+    local theme = { schema = 1, name = "Custom", id = "custom", revision = 7,
+        appearance = { main = { tokens = { broken = true } }, floating = { tokens = { size = 12 } } } }
+    addon:GetDB().themes = { selected = theme.id, packages = { custom = theme } }
+    local api = addon.API.Theme
+    eq(api:GetStatus().active, theme.id)
+    eq(addon.Appearance:GetTheme("floating").size, 12)
+    eq(addon.Appearance:GetTheme("main").broken, nil)
+    local status = api:GetStatus()
+    eq(status.active, addon.ThemeDefaults.id, "main scope reports actual fallback")
+    eq(status.revision, addon.ThemeDefaults.revision)
+    eq(status.selected, theme.id)
+    eq(status.pending, true)
+    eq(type(status.error), "string")
+    eq(status.error:find("invalid main token", 1, true) ~= nil, true)
+    eq(addon.Appearance:GetTheme("floating").size, 12)
+    theme.appearance.floating.tokens.broken = true
+    eq(addon.ThemeService:Load().error:find("invalid main token", 1, true) ~= nil, true)
 end
