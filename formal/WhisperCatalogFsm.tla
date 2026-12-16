@@ -11,11 +11,11 @@ Allowed(issues, action) ==
     /\ (issues \cap BadTarget = {} \/ Mutation = "allow-stale-target")
     /\ ("locked" \notin issues \/ Mutation = "ignore-chat-lockdown")
     /\ ("liveDelist" \notin issues /\ ("cachedDelist" \notin issues \/ Mutation = "ignore-delisted-row"))
-    /\ (action = "send" \/ ("party" \notin issues /\ ("noAuthority" \notin issues \/ Mutation = "invite-without-authority")))
+    /\ (action # "invite" \/ ("party" \notin issues /\ ("noAuthority" \notin issues \/ Mutation = "invite-without-authority")))
 
 Whisper ==
-    \E action \in {"send", "invite"} :
-        s' = [s EXCEPT !.sent = IF Allowed(s.issues, action) THEN action ELSE ""]
+    \E action \in {"send", "invite", "report"} :
+        s' = [s EXCEPT !.sent = IF Allowed(s.issues, action) \/ (action = "report" /\ Mutation = "report-stale") THEN action ELSE ""]
 
 Activities == {1, 2}
 Split(ids) == 2 \in ids
@@ -84,4 +84,5 @@ CommittedSelectionExact ==
 RosterSlotsExact == mode = "members" => (s.slots = Slots(s.kind) /\ s.counts = (s.kind = "raid"))
 RelationsReleased ==
     mode = "relations" => (s.count = Cardinality(s.owners) /\ s.subscribed = (s.count > 0) /\ (s.count = 0 => ~s.cached))
+ReportLive == mode = "whisper" => (s.sent = "report" => s.issues \cap (BadTarget \cup Delisted) = {})
 ====

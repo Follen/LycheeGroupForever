@@ -424,6 +424,7 @@ local function Capture(id, existing, forceRoster)
     row.voiceMode = voiceMode
     row.generalPlaystyle = generalPlaystyle
     row.isLychee = isLychee
+    row.isSolo = members == 1 and not isLychee
     return row, nil
 end
 

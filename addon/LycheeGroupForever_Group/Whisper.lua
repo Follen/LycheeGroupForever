@@ -56,3 +56,10 @@ function W:Send(id, guid, leader, message)
     if not callOk then return false, G:T("whisperUnavailable") end
     return sent, reason
 end
+
+function W:ReportResult(id, guid, leader, kind)
+    local ok, err = self:ValidateTarget(id, guid, leader)
+    if not ok then return false, err end
+    if not C.ReportResult(id, leader, kind) then return false, G:T("invalidAction") end
+    return true
+end

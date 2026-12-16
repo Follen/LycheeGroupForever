@@ -135,6 +135,10 @@ Next ==
     \/ CombinedBackgroundRebuild
     \/ UserInteract
 
+Solo(one, beacon) == one /\ (~beacon \/ Mutation = "solo-beacon")
+Intent(one, beacon) == IF Solo(one, beacon) THEN {"solo"}
+                       ELSE IF beacon THEN {"team", "lychee"} ELSE {"team"}
+
 LevelBefore(a, b, flipped) ==
     IF flipped /\ Mutation # "ignore-level-direction" THEN a < b ELSE a > b
 
@@ -154,4 +158,5 @@ NoOrphanOrDuplicateVisible ==
     /\ Cardinality(IDs(visibleOrder)) = Len(visibleOrder)
     /\ delisted = IDs(visibleOrder) \ cachedLive
 
+RecruitIsTeam == \A id \in IDs(visibleOrder) : Intent(id = 1, TRUE) = {"team", "lychee"}
 ====

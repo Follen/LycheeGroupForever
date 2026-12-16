@@ -185,7 +185,7 @@ SyncRow ==
                           THEN TrackLeaderAdd(id, leader, removed.idx, removed.tok, removed.pool, nextRecs)
                           ELSE [idx |-> leaderIndex, tok |-> leaderSetTok, pool |-> factPool]
            IN /\ records' = nextRecs
-              /\ reusedSolo' = (canReuse /\ read = "solo")
+              /\ reusedSolo' = ((canReuse \/ Mutation = "skip-advertised-role-read") /\ read = "solo")
               /\ rowPool' = rowPool
               /\ countsPool' = IF canReuse THEN cPoolReuse ELSE cPoolAfterMode
               /\ memberPool' = IF canReuse THEN memberPool ELSE mPoolAfterMode

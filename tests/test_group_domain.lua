@@ -132,6 +132,14 @@ local function TestDomain(eq)
     Select("6,9", { sameClass = true }, { class = "MAGE" })
     Select("6,14,5", { sameSpec = true }, { specID = 105 })
     rows[1].numMembers, rows[2].numMembers, rows[3].numMembers = 1, 5, 4
+    rows[1].LEADER_ROLE_TANK = true
+    Select("14", { intent = "solo", soloRole = "TANK", minMembers = 3, healer = true })
+    Select("", { intent = "solo", soloRole = "HEALER" })
+    Select("6,9,5", { intent = "team" })
+    rows[1].isLychee = true
+    Select("6,9,14", { intent = "lychee" })
+    Select("", { intent = "solo" })
+    rows[1].isLychee, rows[1].numMembers = false, 2
     F.AddClassRole(rows[2].classes, "WARRIOR", "TANK")
     F.AddClassRole(rows[2].classes, "SHAMAN", "DAMAGER")
     F.AddClassRole(rows[3].classes, "WARRIOR", "DAMAGER")
@@ -145,7 +153,9 @@ local function TestDomain(eq)
     Select("", { includedClasses = { PRIEST = true, WARLOCK = true } })
     Select("9", { includedClasses = { WARRIOR = true, SHAMAN = true }, minMembers = 5, maxMembers = 5 })
     Select("9,5", { minMembers = 4, maxMembers = 5 })
+    rows[1].numMembers = 1
     Select("14", { maxMembers = 1 })
+    rows[1].numMembers = 2
     Select("9", { selectedActivities = { [827] = true } })
     Select("9,14", { selectedGroups = { [805] = true } })
     Select("14", { selectedGroups = { [805] = true }, onlySelectedDungeons = true })
@@ -577,6 +587,13 @@ local function TestAdapters(eq, fixture)
     eq(group:InviteResult(id, guid, leader), false)
     eq(#invites, 0)
     eq(group:SetFilters({ bloodlust = false }), true)
+    local report
+    env.LFGBrowseUtil_ReportListing = function(resultID, name) report = resultID .. name end
+    eq(group:ReportResult(id, guid .. "stale", leader, "listing"), false)
+    eq(report, nil)
+    eq(group:ReportResult(id, guid, leader, "listing"), true)
+    eq(report, id .. leader)
+    eq(group:SetFilters({ intent = "solo" }), true)
     raid.numMembers = 1
     Emit("LFG_LIST_SEARCH_RESULT_UPDATED", id)
     Advance(0)
@@ -595,6 +612,7 @@ local function TestAdapters(eq, fixture)
     raid.numMembers = 2
     eq(group:InviteResult(id, guid, leader), false)
     eq(#invites, 2)
+    eq(group:SetFilters({ intent = "team" }), true)
     raid.numMembers = origMembers
     Emit("LFG_LIST_SEARCH_RESULT_UPDATED", id)
     eq(group:SetFilters({ bloodlust = true }), true)
@@ -884,6 +902,7 @@ local function TestAdapters(eq, fixture)
     Party(71, 2, "TANK", { { classFilename = "MAGE", assignedRole = "DAMAGER" } })
     Party(72, 2, "DAMAGER", {})
     Party(73, 1, "NONE", {})
+    nativeRows[73].voiceMode, nativeRows[73].newPlayerFriendly, nativeRows[73].generalPlaystyle = 2, true, 4
     Party(74, 2, "NONE", { { classFilename = "WARRIOR", assignedRole = secret } })
     nativeIDs = { 71, 72, 73, 74 }
     eq(group:SetCategory(2), true)
@@ -1085,7 +1104,7 @@ local function TestAdapters(eq, fixture)
     CheckRoles({}, "ambiguous role clears mismatches")
     eq(group:SetFilters({ sameClassRoleTarget = "DAMAGER" }), true)
     Advance(0)
-    Visible("72,73,74")
+    Visible("73,72,74")
     eq(group:SetFilters({ sameClassRoleTarget = "TANK" }), true)
     Advance(0)
     Visible("71,74")
@@ -1109,12 +1128,12 @@ local function TestAdapters(eq, fixture)
     playerClass, pending, savedRoles = "MAGE", nil, nil
     Emit("LFG_LIST_ROLE_UPDATE")
     Advance(0)
-    Visible("71,72,73,74", "solo Mage without role preferences")
+    Visible("73,71,72,74", "solo Mage without role preferences")
     eq(group:GetResult(71).filterMismatch, true)
     pending = { tank = false, healer = false, dps = false }
     Emit("LFG_LIST_ROLE_UPDATE")
     Advance(0)
-    Visible("71,72,73,74", "solo Mage with no roles selected")
+    Visible("73,71,72,74", "solo Mage with no roles selected")
     eq(group:GetResult(71).filterMismatch, true)
 
     for index, name in ipairs({ "A", "B", "C", "D", "E", "F" }) do
@@ -1250,11 +1269,11 @@ local function TestAdapters(eq, fixture)
         eq(group:GetResult(71).filterMismatch, true)
         eq(group:SetFilters({ minLevel = 60 }), true)
         Advance(0)
-        Visible("72,74,73")
+        Visible("72,73,74")
         nativeLeaders[71].level = 60
         Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
         Advance(0.21)
-        Visible("72,74,73,71", "a level change restores a cached group at the bottom")
+        Visible("72,73,74,71", "a level change restores a cached group at the bottom")
         eq(group:GetResult(71).filterMismatch, nil)
         local specID = 63
         env.C_SpecializationInfo.GetSpecialization = function() return 1 end
@@ -1263,15 +1282,15 @@ local function TestAdapters(eq, fixture)
         Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 71)
         eq(group:SetFilters({ minLevel = false, sameSpec = true }), true)
         Advance(0)
-        Visible("72,74,73")
+        Visible("72,73,74")
         specID = 64
         Emit("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
         Advance(0)
-        Visible("72,74,73,71", "a spec change appends the previously excluded group")
+        Visible("72,73,74,71", "a spec change appends the previously excluded group")
         specID = 63
         Emit("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
         Advance(0)
-        Visible("72,74,73,71")
+        Visible("72,73,74,71")
         eq(group:GetResult(71).filterMismatch, true)
         eq(group:GetChangedResults()[71], true)
         locked = true
@@ -1285,7 +1304,7 @@ local function TestAdapters(eq, fixture)
     local raidRoles = { LEADER_ROLE_DAMAGER = true }
     env.C_LFGList.GetSearchResultMemberCounts = function() return raidRoles end
     eq(group:SetCategory(114), true)
-    eq(group:SetFilters({ bloodlust = false, sameClassRole = false }), true)
+    eq(group:SetFilters({ intent = "solo", bloodlust = false, sameClassRole = false }), true)
     eq(group:SearchFromClick(), true)
     Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
     Advance(0.21)

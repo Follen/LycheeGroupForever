@@ -77,6 +77,7 @@ $mutations = [ordered]@{
         'skip-applicant-cap' = 'ApplicantCapBound'
     }
     ResultsPoolFsm = [ordered]@{
+        'skip-advertised-role-read' = 'NoSoloRosterReuse'
         'double-free-aliased-counts' = 'NoDoubleFree'
         'double-free-party-classes' = 'NoDoubleFree'
         'keep-released-party-facts' = 'PartySetsOwned'
@@ -111,6 +112,7 @@ $mutations = [ordered]@{
         'accept-applicant-whisper' = 'ExcludedSendersNeverCaptured'
     }
     StableResultsFsm = [ordered]@{
+        'solo-beacon' = 'RecruitIsTeam'
         'remove-delisted-on-pending' = 'StableOrderOnLiveUpdates'
         'reorder-on-pending-update' = 'StableOrderOnLiveUpdates'
         'full-refresh-on-background-event' = 'StableOrderOnLiveUpdates'
@@ -188,6 +190,7 @@ $mutations = [ordered]@{
         'report-failed-main' = 'MainFallbackReported'
     }
     WhisperCatalogFsm = [ordered]@{
+        'report-stale' = 'ReportLive'
         'allow-stale-target' = 'TargetMatches'
         'ignore-chat-lockdown' = 'ChatUnlocked'
         'ignore-delisted-row' = 'ListingLive'

@@ -15,12 +15,15 @@ local booleans = {
     "bloodlust", "sameClass", "sameSpec", "sameClassRole", "sortDescending",
 }
 local choices = {
+    intent = { team = true, solo = true, lychee = true },
+    soloRole = { [false] = true, TANK = true, HEALER = true, DAMAGER = true },
     rolesMode = { any = true, all = true },
     sort = { default = true, oldest = true, newest = true, level = true, activity = true, leader = true, members = true },
     searchMode = { activity = true, leader = true },
     sameClassRoleTarget = { [false] = true, TANK = true, HEALER = true, DAMAGER = true },
 }
 local defaults = {
+    intent = "team", soloRole = false,
     minLevel = false, maxLevel = false, rolesMode = "any", sort = "default",
     searchMode = "activity", selectedActivities = {}, selectedGroups = {},
     minMembers = false, maxMembers = false, includedClasses = {}, sameClassRoleTarget = false,
@@ -202,6 +205,13 @@ function F:NormalizeFilters(source, category)
         local value = source[key]
         if options[value] then filters[key] = value else filters[key] = defaults[key] end
     end
+    if source.intent == nil then
+        if filters.lycheeOnly then filters.intent = "lychee"
+        elseif filters.maxMembers == 1 then
+            filters.intent, filters.minMembers, filters.maxMembers = "solo", false, false
+        end
+    end
+    filters.lycheeOnly = filters.intent == "lychee"
     return filters
 end
 
@@ -264,6 +274,7 @@ function F:SetFilters(category, changes, remember)
         if defaults[key] == nil then return false, A:T("unknownSetting", tostring(key)) end
         filters[key] = value
     end
+    if changes.intent == nil and changes.lycheeOnly ~= nil then filters.intent = changes.lycheeOnly and "lychee" or "team" end
     return C:Set({ [CategoryPath(category)] = self:NormalizeFilters(filters, category) }, Storage(remember))
 end
 

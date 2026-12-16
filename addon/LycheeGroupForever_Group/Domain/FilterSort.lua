@@ -126,20 +126,31 @@ local function HasGuild(row)
     return row.isGuildMate == true or (row.numGuildMates or 0) > 0
 end
 
+local advertisedRoles = { TANK = "LEADER_ROLE_TANK", HEALER = "LEADER_ROLE_HEALER", DAMAGER = "LEADER_ROLE_DAMAGER" }
+
 local function Matches(row, filters, player, keyword, included, blockedLeaders)
     if row.isDelisted or row.hasSelf or not MatchesActivities(row, filters) then return false end
     if blockedLeaders and row.leaderKey
         and (blockedLeaders[row.leaderKey] or blockedLeaders[row.leaderKeyLower or row.leaderKey:lower()]) then return false end
-    if filters.lycheeOnly and not row.isLychee then return false end
+    local solo = row.numMembers == 1 and not row.isLychee
+    if filters.intent == "solo" then
+        if not solo then return false end
+        if filters.soloRole then
+            local key = advertisedRoles[filters.soloRole]
+            local advertised = row[key]
+            if advertised == nil and row.rosterCounts then advertised = row.rosterCounts[key] end
+            if not advertised then return false end
+        end
+    elseif solo or filters.intent == "lychee" and not row.isLychee then return false end
     local level = row.leaderLevel
     if filters.minLevel and (not level or level < filters.minLevel) then return false end
     if filters.maxLevel and (not level or level > filters.maxLevel) then return false end
     local members = row.numMembers
-    if filters.minMembers and (not members or members < filters.minMembers) then return false end
-    if filters.maxMembers and (not members or members > filters.maxMembers) then return false end
+    if not solo and filters.minMembers and (not members or members < filters.minMembers) then return false end
+    if not solo and filters.maxMembers and (not members or members > filters.maxMembers) then return false end
     if filters.friendsOnly and not HasFriend(row) or filters.guildOnly and not HasGuild(row) then return false end
     return MatchesText(row, keyword, filters.searchMode)
-        and MatchesRoles(row, filters) and MatchesParty(row, filters, player, included)
+        and (solo or MatchesRoles(row, filters)) and MatchesParty(row, filters, player, included)
 end
 
 function F.Matches(row, filters, player, blockedLeaders)

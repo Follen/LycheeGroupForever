@@ -345,7 +345,7 @@ local function TestFilterSortZeroClosure(eq)
         records[id] = {
             id = id, rev = 1, categoryID = 2, isLychee = (id % 4 == 0),
             leaderLevel = 40 + (id % 21), leaderName = "L" .. id, leaderKey = "L" .. id, leaderKeyLower = "l" .. id,
-            leaderClass = "WARRIOR", age = (id * 17) % 600, numMembers = 1 + (id % 5),
+            leaderClass = "WARRIOR", age = (id * 17) % 600, numMembers = 2 + (id % 4),
             activityName = "ZF", activities = { act }, comment = "go",
         }
     end

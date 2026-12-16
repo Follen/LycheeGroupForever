@@ -240,3 +240,14 @@ function C.SaveBindings(scope)
     local ok, result = pcall(SaveBindings, scope)
     return ok and result ~= false
 end
+
+function C.ReportResult(id, leader, kind)
+    if kind ~= "advertisement" and kind ~= "listing" then return false end
+    local key = kind == "advertisement" and "LFGBrowseUtil_ReportAdvertisement" or "LFGBrowseUtil_ReportListing"
+    if type(_G[key]) ~= "function" then
+        if not C_AddOns or not C_AddOns.LoadAddOn then return false end
+        C_AddOns.LoadAddOn("Blizzard_GroupFinder_VanillaStyle")
+    end
+    if type(_G[key]) ~= "function" then return false end
+    return pcall(_G[key], id, leader)
+end

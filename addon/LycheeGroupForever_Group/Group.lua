@@ -94,6 +94,7 @@ function G:SetFilters(changes)
         if filters[key] == nil or key == "category" then return false, self:T("unknownSetting", tostring(key)) end
         filters[key] = value
     end
+    if changes.intent == nil and changes.lycheeOnly ~= nil then filters.intent = changes.lycheeOnly and "lychee" or "team" end
     local category = filters.category
     filters = P.Normalize(filters, category)
     local session = { keyword = filters.keyword }
@@ -148,6 +149,7 @@ function G:WhisperResult(id, guid, leader, message) return self.Whisper:Send(id,
 function G:CanInviteResult(result) return self.Whisper:CanInviteResult(result) end
 function G:InviteResult(id, guid, leader) return self.Whisper:Invite(id, guid, leader) end
 function G:ApplyToResult(id, guid, leader, roles, note) return self.Apply:ApplyToResult(id, guid, leader, roles, note) end
+function G:ReportResult(id, guid, leader, kind) return self.Whisper:ReportResult(id, guid, leader, kind) end
 function G:AcceptApplicationInvite(guid) return self.Apply:AcceptApplicationInvite(guid) end
 function G:CancelApplication(partyGUID) return self.Apply:CancelApplication(partyGUID) end
 function G:GetApplications(categoryID) return self.Apply:GetApplications(categoryID) end
