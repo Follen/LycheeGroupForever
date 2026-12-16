@@ -316,12 +316,12 @@ UI.Pages.create = function(host, container, ctx)
 
     local incomingTitle = Label(ctx, summary, UI:T("incoming"), "font16", "text")
     incomingTitle:SetPoint("TOPLEFT", 24, -84)
-    local roleFilter = C.Segmented(summary, 192, {
+    local roleFilter = C.Segmented(summary, 208, {
         { "all", UI:T("all") }, { "TANK", "" }, { "HEALER", "" }, { "DAMAGER", "" },
     }, function(value)
         page.roleFilter = value
         page:SyncWhispers()
-    end, { height = 36 })
+    end, { height = 36, textInset = 4 })
     local filterRoleTokens = { nil, "TANK", "HEALER", "DAMAGER" }
     for index, button in ipairs(roleFilter.buttons or {}) do
         local token = filterRoleTokens[index]

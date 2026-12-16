@@ -539,9 +539,9 @@ UI.Pages.find = function(host, container, ctx)
     local template = C.Button(intentBar, UI:T("inviteTemplate"), 98, function() host:OpenAutoWhisper("solo") end,
         { variant = "text", height = 32 })
     template:SetPoint("RIGHT", -8, 0)
-    local soloRole = C.Segmented(intentBar, 192, {
+    local soloRole = C.Segmented(intentBar, 208, {
         { false, UI:T("anyRole") }, { "TANK", "" }, { "HEALER", "" }, { "DAMAGER", "" },
-    }, function(value) page:Apply({ soloRole = value }) end, { height = 36 })
+    }, function(value) page:Apply({ soloRole = value }) end, { height = 36, textInset = 4 })
     if type(soloRole.fill) == "table" and soloRole.fill.SetColor and theme.surfaceLow then
         soloRole.fill:SetColor(theme.surfaceLow)
     end
@@ -1083,7 +1083,7 @@ UI.Pages.find = function(host, container, ctx)
     local function FitIntent(available)
         if not available then return end
         local solo = page.cachedFilters and page.cachedFilters.intent == "solo"
-        local reserve = solo and 310 or (page.applyWidth or 320)
+        local reserve = solo and 326 or (page.applyWidth or 320)
         local width = math.min(312, math.max(246, available - reserve))
         if page.intentWidth ~= width then
             page.intentWidth = width
