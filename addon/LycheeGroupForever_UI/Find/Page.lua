@@ -510,17 +510,54 @@ UI.Pages.find = function(host, container, ctx)
     intentBar:SetPoint("TOPLEFT", 24, -84)
     intentBar:SetPoint("TOPRIGHT", -24, -84)
     C.Panel(intentBar, "surfaceContainer", 12)
-    local intent = C.Segmented(intentBar, 270, {
+    local intent = C.Segmented(intentBar, 306, {
         { "team", UI:T("findTeam") }, { "solo", UI:T("findSolo") }, { "lychee", UI:T("findLychee") },
     }, function(value) page:Apply({ intent = value }) end, { height = 36 })
+    if type(intent.fill) == "table" and intent.fill.SetColor and theme.surfaceLow then
+        intent.fill:SetColor(theme.surfaceLow)
+    end
+    local uiMedia = A.UIMedia or A.Media
+    local intentIcons = {
+        uiMedia and uiMedia("intent-team.tga"),
+        uiMedia and uiMedia("intent-solo.tga"),
+        A.Media and A.Media("lychee-logo.tga"),
+    }
+    for index, button in ipairs(intent.buttons or {}) do
+        if button.label then
+            button.label:ClearAllPoints()
+            button.label:SetPoint("CENTER", 10, 0)
+            button.label:SetWidth(0)
+            if button.label.SetJustifyH then button.label:SetJustifyH("CENTER") end
+            local icon = C.Icon(button, 16)
+            if intentIcons[index] then icon:SetTexture(intentIcons[index]) end
+            icon:SetPoint("RIGHT", button.label, "LEFT", -5, 0)
+            button.icon = icon
+        end
+    end
     intent:SetPoint("LEFT", 4, 0)
     page.intentBar, page.intentTeam, page.intentSolo, page.intentLychee = intentBar, unpack(intent.buttons)
     local template = C.Button(intentBar, UI:T("inviteTemplate"), 98, function() host:OpenAutoWhisper("solo") end,
         { variant = "text", height = 32 })
     template:SetPoint("RIGHT", -8, 0)
-    local soloRole = C.Segmented(intentBar, 220, {
-        { false, UI:T("anyRole") }, { "TANK", "T" }, { "HEALER", UI:T("quickHeal") }, { "DAMAGER", "DPS" },
+    local soloRole = C.Segmented(intentBar, 192, {
+        { false, UI:T("anyRole") }, { "TANK", "" }, { "HEALER", "" }, { "DAMAGER", "" },
     }, function(value) page:Apply({ soloRole = value }) end, { height = 36 })
+    if type(soloRole.fill) == "table" and soloRole.fill.SetColor and theme.surfaceLow then
+        soloRole.fill:SetColor(theme.surfaceLow)
+    end
+    local soloRoleTokens = { nil, "TANK", "HEALER", "DAMAGER" }
+    for index, button in ipairs(soloRole.buttons or {}) do
+        local token = soloRoleTokens[index]
+        if token then
+            if button.label then button.label:Hide() end
+            local icon = C.Icon(button, 18)
+            UI:SetRoleIcon(icon, token)
+            icon:SetPoint("CENTER")
+            button.icon = icon
+        elseif button.label and button.label.SetJustifyH then
+            button.label:SetJustifyH("CENTER")
+        end
+    end
     soloRole:SetPoint("RIGHT", template, "LEFT", -4, 0)
     local autoAccept = C.Check(intentBar, UI:T("autoAcceptInvite"), function(value)
         if page.group and page.group.isGuideSandbox then
@@ -753,12 +790,33 @@ UI.Pages.find = function(host, container, ctx)
         end
     end
 
+    local function LayoutTitle(row, isLychee)
+        local titleCell = header.columns.title
+        local label = row.cells and row.cells.title
+        if not titleCell or not label then return end
+        local show = isLychee == true
+        if row._titleX == titleCell.x and row._titleW == titleCell.width and row._titleLychee == show then return end
+        row._titleX, row._titleW, row._titleLychee = titleCell.x, titleCell.width, show
+        local inset = show and 36 or 12
+        if row.lycheeBadge then
+            if show then
+                row.lycheeBadge:ClearAllPoints()
+                row.lycheeBadge:SetPoint("LEFT", row, "LEFT", titleCell.x + 10, 0)
+                row.lycheeBadge:Show()
+            else
+                row.lycheeBadge:Hide()
+            end
+        end
+        label:ClearAllPoints()
+        label:SetPoint("LEFT", row, "LEFT", titleCell.x + inset, 0)
+        label:SetWidth(math.max(1, titleCell.width - inset - 6))
+    end
+
     function page:LayoutRow(row)
         for _, entry in ipairs(columns) do
             local cell, label = header.columns[entry.key], row.cells[entry.key]
-            if label then
+            if label and entry.key ~= "title" then
                 local inset, reserved = 6, 6
-                if entry.key == "title" then inset = 12 end
                 label:ClearAllPoints()
                 label:SetPoint("LEFT", row, "LEFT", cell.x + inset, 0)
                 if entry.key ~= "leader" then
@@ -766,6 +824,8 @@ UI.Pages.find = function(host, container, ctx)
                 end
             end
         end
+        local current = row.key and self.rows[row.key]
+        LayoutTitle(row, current and current.isLychee == true)
         local titleCell = header.columns.title
         if row.titleHit and titleCell then
             row.titleHit:ClearAllPoints()
@@ -774,8 +834,8 @@ UI.Pages.find = function(host, container, ctx)
             row.titleHit:SetWidth(math.max(1, titleCell.width))
         end
         LayoutLeaderAndMarks(row)
-        if row.actPairs and row.key and self.rows[row.key] then
-            RenderActivityCell(row, self.rows[row.key])
+        if row.actPairs and current then
+            RenderActivityCell(row, current)
         end
         local memberCell = header.columns.members
         local mScale = (A:GetSetting("memberIconScale") or 100) / 100
@@ -888,6 +948,9 @@ UI.Pages.find = function(host, container, ctx)
                 if not ok and err then UI:ShowNotice(err) end
             else self:Whisper(result) end
         end)
+        row.lycheeBadge = C.Icon(row, 20)
+        row.lycheeBadge:SetTexture(A.Media("lychee-logo.tga"))
+        row.lycheeBadge:Hide()
         row.marks = UI.Members:CreateMarks(row)
         row.squad = UI.Members:CreateRoster(row, 23, 4)
         self:LayoutRow(row)
@@ -897,6 +960,8 @@ UI.Pages.find = function(host, container, ctx)
         end)
         row:HookScript("OnHide", function()
             row.actionHover, action.id = nil, nil
+            row._titleLychee = nil
+            if row.lycheeBadge then row.lycheeBadge:Hide() end
             UI.Members:ClearMarks(row.marks)
             if self.tooltipRow == row then self:HideTooltip() end
             if self.clickRow == row then self.clickRow = nil end
@@ -933,6 +998,7 @@ UI.Pages.find = function(host, container, ctx)
         if row.SetAlpha then row:SetAlpha(delisted and 0.45 or (mismatch and 0.65 or 1)) end
         row.squad:Update(result.rosterMembers, result.rosterCounts, result.maxNumPlayers, nil, result.leaderKey,
             result.numMembers, result.id, result)
+        LayoutTitle(row, result.isLychee == true)
         SetSafeTitle(ctx, row.cells.title, result)
         RenderActivityCell(row, result)
         ctx:SetText(row.cells.level, result.leaderLevel and tostring(result.leaderLevel) or "—")
@@ -1017,8 +1083,8 @@ UI.Pages.find = function(host, container, ctx)
     local function FitIntent(available)
         if not available then return end
         local solo = page.cachedFilters and page.cachedFilters.intent == "solo"
-        local reserve = solo and 338 or (page.applyWidth or 320)
-        local width = math.min(270, math.max(204, available - reserve))
+        local reserve = solo and 310 or (page.applyWidth or 320)
+        local width = math.min(312, math.max(246, available - reserve))
         if page.intentWidth ~= width then
             page.intentWidth = width
             intent:SetWidth(width)

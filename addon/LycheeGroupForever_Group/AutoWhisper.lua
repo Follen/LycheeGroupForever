@@ -14,8 +14,10 @@ local function Render(parts, context)
     local role = roleKeys[context.role] or (roles and roles.tank and "tank" or roles and roles.healer and "healer" or "dps")
     local label = A:T(role)
     local ilvl = A.Platform.WorldData.GetPlayerItemLevel()
-    local info = (C.CleanValue(UnitLevel("player")) or "") .. (C.CleanValue(UnitClass("player")) or "") .. label
-    if ilvl > 0 then info = info .. " · " .. ilvl end
+    local lvl = tonumber(C.CleanValue(UnitLevel("player"))) or 0
+    local className = C.CleanValue(UnitClass("player")) or ""
+    local info = ilvl > 0 and A:T("whisperSelfInfoIlvl", lvl, className, label, ilvl)
+        or A:T("whisperSelfInfo", lvl, className, label)
     return T.Render(parts, context.activityName or "", label, info, ilvl)
 end
 

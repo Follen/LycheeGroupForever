@@ -204,7 +204,7 @@ UI.Pages.create = function(host, container, ctx)
     local formTitle = Label(ctx, form, UI:T("create"), "font24", "text")
     formTitle:SetPoint("TOPLEFT", 24, -24)
 
-    local mode = C.Segmented(form, 232, {
+    local mode = C.Segmented(form, 240, {
         { "recruit", UI:T("listTeam") }, { "self", UI:T("listSelf") },
     }, function(value)
         if not page.editing and not page.group:IsListingPending() and (value ~= "self" or not page.rosterIsGrouped) then
@@ -212,6 +212,20 @@ UI.Pages.create = function(host, container, ctx)
         end
         page:SyncSubmitLabel()
     end, { height = 38 })
+    local uiMedia = A.UIMedia or A.Media
+    local modeIcons = { uiMedia and uiMedia("intent-team.tga"), uiMedia and uiMedia("intent-solo.tga") }
+    for index, button in ipairs(mode.buttons or {}) do
+        if button.label then
+            button.label:ClearAllPoints()
+            button.label:SetPoint("CENTER", 10, 0)
+            button.label:SetWidth(0)
+            if button.label.SetJustifyH then button.label:SetJustifyH("CENTER") end
+            local icon = C.Icon(button, 16)
+            if modeIcons[index] then icon:SetTexture(modeIcons[index]) end
+            icon:SetPoint("RIGHT", button.label, "LEFT", -5, 0)
+            button.icon = icon
+        end
+    end
     mode:SetPoint("TOPRIGHT", -24, -16)
     page.mode = mode
 
@@ -302,12 +316,25 @@ UI.Pages.create = function(host, container, ctx)
 
     local incomingTitle = Label(ctx, summary, UI:T("incoming"), "font16", "text")
     incomingTitle:SetPoint("TOPLEFT", 24, -84)
-    local roleFilter = C.Segmented(summary, 256, {
-        { "all", UI:T("all") }, { "TANK", "T" }, { "HEALER", UI:T("quickHeal") }, { "DAMAGER", "DPS" },
+    local roleFilter = C.Segmented(summary, 192, {
+        { "all", UI:T("all") }, { "TANK", "" }, { "HEALER", "" }, { "DAMAGER", "" },
     }, function(value)
         page.roleFilter = value
         page:SyncWhispers()
     end, { height = 36 })
+    local filterRoleTokens = { nil, "TANK", "HEALER", "DAMAGER" }
+    for index, button in ipairs(roleFilter.buttons or {}) do
+        local token = filterRoleTokens[index]
+        if token then
+            if button.label then button.label:Hide() end
+            local icon = C.Icon(button, 18)
+            UI:SetRoleIcon(icon, token)
+            icon:SetPoint("CENTER")
+            button.icon = icon
+        elseif button.label and button.label.SetJustifyH then
+            button.label:SetJustifyH("CENTER")
+        end
+    end
     roleFilter:SetPoint("TOPRIGHT", -24, -76)
     roleFilter:SetValue("all")
     local whispersView

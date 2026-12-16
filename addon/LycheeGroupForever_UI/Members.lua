@@ -130,8 +130,7 @@ function Members:BindGroupMarks(frame, record)
     local friend = showRel and ((record.numCharFriends or 0) > 0 or record.isCharFriend == true or (record.isFriend == true and not bnet))
     local guild = showRel and (record.isGuildMate == true or (record.numGuildMates or 0) > 0)
     local hasNote = showNote and (record.noteType ~= nil or (type(record.noteReason) == "string" and record.noteReason ~= ""))
-    local lychee = record.isLychee == true
-    return LayoutMarks(frame, bnet, friend, guild, hasNote, lychee)
+    return LayoutMarks(frame, bnet, friend, guild, hasNote, false)
 end
 
 function Members:BindMemberMarks(frame, member)
