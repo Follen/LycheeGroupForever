@@ -88,7 +88,15 @@ local dispatch = {
     CHAT_MSG_WHISPER = function(...) G.WhisperMonitor:OnWhisperIncoming(...) end,
     CHAT_MSG_WHISPER_INFORM = function(...) G.WhisperMonitor:OnWhisperOutgoing(...) end,
     PARTY_INVITE_CANCEL = function() G.Apply:ClearInvite() end,
-    GROUP_JOINED = function() G.Apply:ClearInvite(true) end,
+    GROUP_JOINED = function()
+        G.Apply:ClearInvite(true)
+        if G.Listing:IsActive() and not G.Listing:IsPending() then
+            G.Listing:Restore(nil, true)
+            G.Apply:SyncListing()
+            G.WhisperMonitor:SyncListing()
+            G:Notify("listing")
+        end
+    end,
     PARTY_INVITE_REQUEST = function(...) if G.Apply then G.Apply:OnPartyInviteRequest(...) end end,
     CHAT_MSG_SYSTEM = function(...) if G.Apply then G.Apply:OnSystemMessage(...) end end,
 }

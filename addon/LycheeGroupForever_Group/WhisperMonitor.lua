@@ -171,7 +171,14 @@ function Monitor:Track(row, target)
     local key = I.CanonicalKey(row.leaderName)
     local entry = Inbox.Track(contacts, key, row.leaderName, target, ActiveFor)
     entry.resultID, entry.partyGUID, entry.activityID = row.id, row.partyGUID, row.activityID
-    entry.role = row.LEADER_ROLE_TANK and "TANK" or row.LEADER_ROLE_HEALER and "HEALER" or row.LEADER_ROLE_DAMAGER and "DAMAGER" or nil
+    local counts = row.rosterCounts
+    local tank, healer, dps = row.LEADER_ROLE_TANK, row.LEADER_ROLE_HEALER, row.LEADER_ROLE_DAMAGER
+    if counts then
+        if tank == nil then tank = counts.LEADER_ROLE_TANK end
+        if healer == nil then healer = counts.LEADER_ROLE_HEALER end
+        if dps == nil then dps = counts.LEADER_ROLE_DAMAGER end
+    end
+    entry.role = tank and "TANK" or healer and "HEALER" or dps and "DAMAGER" or nil
     entry.activityName, entry.classFile, entry.isSolo = row.activityName, row.leaderClass, row.isSolo
     G.Game:RefreshSubscriptions()
     Notify(true)
@@ -204,12 +211,20 @@ function Monitor:RemoveBlocked()
     end
 end
 
-function Monitor:ReplyContact(key, text)
+function Monitor:ReplyContact(key, text, automatic)
     local entry = contacts.byKey[key]
     if not entry or type(text) ~= "string" then return false end
     entry.sending = text:match("^%s*(.-)%s*$")
     local ok, reason = C.SendWhisper(entry.whisperTarget, entry.sending)
-    if ok then self:ReadContact(key) else entry.sending = nil end
+    if not ok then entry.sending = nil; return ok, reason end
+    if not automatic then
+        local applicant = G.Apply:GetApplicantIndex()[key]
+        local sender = state.byKey[key]
+        if applicant then applicant.manual = true end
+        if sender then sender.manual = true end
+        G.AutoWhisper:Cancel(key)
+    end
+    self:ReadContact(key)
     return ok, reason
 end
 
@@ -237,13 +252,13 @@ local function Insert(view, key, thread, applicant, application)
     item.role = thread and thread.role
     item.level = applicant and applicant.level or thread and thread.level
     item.classFile = applicant and applicant.classFile or thread and thread.classFile
-    item.ilvl = applicant and applicant.ilvl
+    item.ilvl = applicant and (applicant.ilvl or 0) > 0 and applicant.ilvl or thread and thread.ilvl
     item.roles = applicant and applicant.roles
     item.messages = thread and thread.messages or emptyMessages
     item.messageCount = thread and thread.messageCount or 0
     item.lastDir = thread and thread.lastDir
     item.lastText = thread and thread.lastText or applicant and applicant.note or ""
-    item.note = item.lastText
+    item.note = applicant and applicant.note or item.lastText
     item.specID = applicant and applicant.specID
     if item.roles then
         item.role = item.roles.tank and "TANK" or item.roles.healer and "HEALER" or item.roles.dps and "DAMAGER" or item.role

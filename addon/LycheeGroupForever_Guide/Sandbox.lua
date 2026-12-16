@@ -462,7 +462,7 @@ function Sandbox:Publish(data)
         activityName = #names > 0 and table.concat(names, " · ") or act.name,
         comment = self:GetSandboxComment(),
     }
-    for _, app in ipairs(self.demoApplicants) do app.status = "pending" end
+    for _, app in ipairs(self.demoApplicants) do app.status, app.messages, app.lastText, app.lastAt = "pending", nil, nil, nil end
     self:Emit("listing")
     self:Emit("applicants")
     self:NotifyAction("publish")
@@ -485,7 +485,20 @@ function Sandbox:GetWhispers() return {} end
 function Sandbox:GetWhisperCount() return 0, 0, 0 end
 function Sandbox:MarkWhispersRead() return false end
 function Sandbox:InviteWhisper() return false end
-function Sandbox:ReplyWhisper() return false end
+function Sandbox:ReplyWhisper(key, text)
+    if not self.listing or self.listing.mode == "self" or not text:find("%S") then return false end
+    for _, app in ipairs(self.demoApplicants) do
+        if app.key == key then
+            app.messages = app.messages or {}
+            if #app.messages >= 10 then table.remove(app.messages, 1) end
+            app.messages[#app.messages + 1] = { dir = "out", text = text }
+            app.lastText, app.lastAt = text, GetTime()
+            self:Emit("whispers")
+            return true
+        end
+    end
+    return false
+end
 function Sandbox:DismissWhisper() return false end
 function Sandbox:ClearWhispers() return false end
 
@@ -721,8 +734,8 @@ function Sandbox:GetIncomingView(role, uninvited)
             if app.status == "pending" then view.uninvited = view.uninvited + 1 end
             if (not flags[role] or app.roles[flags[role]]) and (not uninvited or app.status == "pending") then
                 view.keys[#view.keys + 1] = app.key
-                view.byKey[app.key] = setmetatable({ applicant = app, messages = {}, messageCount = 0,
-                    lastAt = GetTime(), lastText = app.note }, { __index = app })
+                view.byKey[app.key] = setmetatable({ applicant = app, messages = app.messages or {}, messageCount = app.messages and #app.messages or 0,
+                    lastAt = app.lastAt or GetTime(), lastText = app.lastText or app.note, lastDir = app.lastText and "out" }, { __index = app })
             end
         end
     end

@@ -44,25 +44,34 @@ local function CancelFlush()
     end
 end
 
-local function SchedulePrune()
-    if pruneTimer then return end
-    if Proto.ActiveApplicationCount(state) == 0 then return end
-    pruneTimer = C_Timer.NewTimer(15, function()
-        pruneTimer = nil
-        if Proto.PruneExpired(state, GetTime()) then
-            G:Notify("applications")
-            if A.Floating and A.Floating.initialized then A.Floating:Update() end
-        end
-        G.Game:RefreshSubscriptions()
-        if Proto.ActiveApplicationCount(state) > 0 then SchedulePrune() end
-    end)
-end
-
 local function CancelPrune()
     if pruneTimer then
         pruneTimer:Cancel()
         pruneTimer = nil
     end
+end
+
+local function Prune(now)
+    local changed = Proto.PruneExpired(state, now)
+    if pendingInvite and not App:CanAcceptInvite(pendingInvite.partyGUID) then
+        local app = state.applications[pendingInvite.partyGUID]
+        if app and app.status == "invited" then app.status = "applied" end
+        pendingInvite, changed = nil, true
+    end
+    if changed then
+        if Proto.ActiveApplicationCount(state) == 0 then CancelPrune() end
+        G.Game:RefreshSubscriptions()
+        G:Notify("applications")
+    end
+end
+
+local function SchedulePrune()
+    if pruneTimer or Proto.ActiveApplicationCount(state) == 0 then return end
+    pruneTimer = C_Timer.NewTimer(15, function()
+        pruneTimer = nil
+        Prune(GetTime())
+        SchedulePrune()
+    end)
 end
 
 local function FlushOutbound()
@@ -100,7 +109,7 @@ function App:Initialize()
 end
 
 function App:SyncListing()
-    local listing = G.Listing:GetListing()
+    local listing = G.Listing:GetView()
     local active = listing ~= nil and listing.active == true and listing.mode == "recruit"
     if listing and listingEpoch ~= listing.listingEpoch then
         Proto.SetListingState(state, false, false)
@@ -115,7 +124,7 @@ function App:SyncListing()
 end
 
 function App:NeedsEvents()
-    if pendingInvite and not self:CanAcceptInvite(pendingInvite.partyGUID) then pendingInvite = nil end
+    if pendingInvite and not self:HasActiveApplications() then pendingInvite = nil end
     if Proto.ActiveApplicationCount(state) == 0 then
         for key in pairs(state.recentTargets) do state.recentTargets[key] = nil end
     end
@@ -167,7 +176,7 @@ function App:ApplyToResult(id, guid, leader, roles, note)
 
     local now = GetTime()
     local leaderKey = I.CanonicalKey(leader)
-    Proto.PruneExpired(state, now)
+    Prune(now)
     local previous, recent = state.applications[guid], state.recentTargets[leaderKey]
     local recorded, reason = Proto.RecordApply(state, {
         partyGUID = guid,
@@ -283,8 +292,10 @@ function App:CanAcceptInvite(guid)
 end
 
 function App:AcceptApplicationInvite(guid)
-    if not self:CanAcceptInvite(guid) or not C.AcceptGroupInvite() then return false end
+    if not self:CanAcceptInvite(guid) then return false end
+    local current = pendingInvite
     pendingInvite = nil
+    if not C.AcceptGroupInvite() then pendingInvite = current; return false end
     G:Notify("applications")
     return true
 end
@@ -305,6 +316,7 @@ end
 function App:OnPartyInviteRequest(inviterName, _, _, _, _, _, _, inviterGUID)
     self:ClearInvite()
     local key = I.CanonicalKey(C.CleanValue(inviterName))
+    Prune(GetTime())
     local matched = Proto.HandleInviteReceived(state, key)
     if not matched then return end
     pendingInvite = { leaderKey = key, inviterGUID = C.CleanValue(inviterGUID), partyGUID = matched.partyGUID, receivedAt = GetTime() }
@@ -376,7 +388,7 @@ function App:GetApplicationForGUID(partyGUID)
 end
 
 function App:GetApplications(categoryID)
-    Proto.PruneExpired(state, GetTime())
+    Prune(GetTime())
     local list = {}
     for _, app in pairs(state.applications) do
         if not categoryID or app.categoryID == categoryID then
@@ -444,5 +456,6 @@ function App:ResetForTests()
     CancelFlush()
     CancelPrune()
     outbound = {}
+    pendingInvite, listingEpoch = nil, nil
     state = Proto.NewState()
 end

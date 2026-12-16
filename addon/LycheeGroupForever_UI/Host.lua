@@ -65,10 +65,19 @@ function UI:SetGuideProviders(groupProvider, notesProvider)
     if self.guideGroup == groupProvider and self.guideNotes == notesProvider then return end
     if self.whisperEditor then self.overlays:Close("autoWhisper", "provider") end
     local reopen = self.dockWidth
-    if reopen then self:CloseContacts() end
+    if groupProvider and not self.guideGroup then
+        self.restoreContacts = reopen
+        reopen = nil
+    elseif self.guideGroup and not groupProvider then
+        reopen, self.restoreContacts = self.restoreContacts, nil
+    end
+    if self.dockWidth then self:CloseContacts() end
     self.guideGroup = groupProvider
     self.guideNotes = notesProvider
-    if self.contactsButton then self:BindContacts(); if reopen then self:OpenContacts() end end
+    if self.contactsButton and not self.hiding then
+        self:BindContacts()
+        if reopen then self:OpenContacts() end
+    end
     local current = self.current
     if current and current.controller and current.controller.active then
         current.controller:Leave()

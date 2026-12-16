@@ -117,6 +117,7 @@ local function VerifyIdle(waited)
     local group = ui:GetGroup()
     local timers = (A.Floating.hideTask and 1 or 0) + (ui.noticeTimer and 1 or 0)
         + (group.Search.inFlight and group.Search.inFlight.timer and 1 or 0) + (group:IsListingPending() and 1 or 0)
+    assert(not ui.dockWidth and not group:HasViews("contacts") and not group.AutoWhisper:HasDeadline(), "contacts still active")
     local lease = ui.Native:GetLeaseState()
     probe:Log("post-close", waited, updates, timers, queues, lease)
     assert(not ui.frame:IsShown() and not ui.current and waited > 0.45, "window did not finish closing")
@@ -228,12 +229,23 @@ Step(0.5, function()
         navTextOnly = true, underlineShown = true, classicArt = mapArtClassic, camelotArt = mapArtCamelot,
         burstApplicants = #benchState.applicantOrder,
     }
-    assert(find.favButton and find.favNav and find.lycheeToggle, "Find favorite or lycheeOnly controls missing")
-    local origLycheeOnly = group:GetFilters().lycheeOnly == true
-    Click(find.lycheeToggle)
-    assert(group:GetFilters().lycheeOnly == (not origLycheeOnly), "仅看荔枝队 pill did not toggle filter")
-    Click(find.lycheeToggle)
-    assert(group:GetFilters().lycheeOnly == origLycheeOnly, "仅看荔枝队 pill did not restore filter")
+    assert(find.favButton and find.favNav and find.intentBar:GetHeight() == 44, "Find intent controls missing")
+    local original = group:GetFilters().intent
+    Click(find.intentSolo)
+    assert(group:GetFilters().intent == "solo", "solo intent did not apply")
+    Click(find.intentLychee)
+    assert(group:GetFilters().intent == "lychee" and group:GetFilters().lycheeOnly, "direct applications not selected")
+    Click(find.intentTeam)
+    assert(group:GetFilters().intent == "team", "team intent did not apply")
+    assert(find:Apply({ intent = original }))
+    Click(ui.contactsButton)
+    assert(ui.dock:IsVisible() and group:HasViews("contacts"), "contact dock not attached")
+    ui:OpenAutoWhisper("solo")
+    assert(ui.whisperEditor:IsVisible(), "auto whisper editor not visible")
+    ui:HandleEscape()
+    assert(not ui.whisperEditor:IsVisible() and ui.dock:IsVisible(), "modal must close before dock")
+    ui:HandleEscape()
+    assert(not group:HasViews("contacts") and not ui.dock:IsVisible(), "dock still attached")
     local curF = group:GetFilters()
     local wasFav, _, favKey = A.FindPreferences:IsFavorite(find.category, curF.selectedActivities, curF.selectedGroups)
     if not wasFav then
@@ -311,7 +323,16 @@ Step(0.06, function()
         assert(not stock:IsVisible() and not stock.ActivityView.Comment.EditBox:HasText(),
             "close Blizzard Group Finder and clear its unsaved comment before running")
     end
+    Click(ui.contactsButton)
     local create = OpenPage("create")
+    assert(ui.dock:IsVisible(), "contact dock disappeared on navigation")
+    ui:CloseContacts()
+    local originalMode = create.draft.mode
+    Click(create.mode.buttons[2])
+    assert(create:Payload().mode == "self" and not create:Payload().lycheeBeacon, "self listing emits a beacon")
+    Click(create.mode.buttons[1])
+    assert(create:Payload().mode == "recruit" and create:Payload().lycheeBeacon, "solo recruiter missing beacon")
+    if originalMode == "self" then Click(create.mode.buttons[2]) end
     assert(compat.IsVanillaStyle(), "client is missing VanillaStyle group finding")
     local native = ui.Native
     local comment = LFGListingFrame and LFGListingFrame.ActivityView.Comment
@@ -476,9 +497,17 @@ Step(0.06, function()
     local savedWidth, savedHeight = A.Appearance:GetWindowSize()
     assert(A:GetSetting("fontScale") == originalFont and savedWidth == originalWidth and savedHeight == originalHeight,
         "original font scale or saved window size changed")
-    assert(ui.guideButton, "Header Guide button is missing")
-    Click(ui.guideButton)
-    local guide = assert(ui.activeGuide, "Guide did not activate from header button")
+    Click(settings.buttons.general)
+    local guideButton, editorButton
+    for _, row in ipairs(settings.panel.rows) do
+        if row.definition.id == "guide" then guideButton = row.control end
+        if row.definition.id == "autoWhisper" then editorButton = row.control end
+    end
+    Click(editorButton)
+    assert(ui.whisperEditor:IsVisible(), "settings did not open auto whisper editor")
+    ui:HandleEscape()
+    Click(guideButton)
+    local guide = assert(ui.activeGuide, "Guide did not activate from Settings")
     assert(guide.active == true and guide.view and guide.view.mode == "welcome", "Guide welcome did not open")
     guide:Start()
     assert(guide.sandbox and ui:GetGroup() == guide.sandbox and ui:GetGroup().isGuideSandbox == true,
@@ -491,17 +520,17 @@ Step(0.06, function()
     guide:Move(4)
     assert(guide.index == 6 and ui.pageID == "create", "Guide did not reach step 6 Create summary")
     local createCtrl = ui.current and ui.current.controller
-    assert(createCtrl and createCtrl.tabButtons and createCtrl.tabButtons.whispers,
-        "Create summary is missing whispers tab button")
-    Click(createCtrl.tabButtons.whispers)
-    assert(createCtrl.tab == "whispers", "Create whispers tab did not activate")
-    Click(createCtrl.tabButtons.applicants)
-    assert(createCtrl.tab == "applicants", "Create applicants tab did not restore")
+    assert(createCtrl and createCtrl.incoming and createCtrl.incoming.frame:IsVisible(), "merged inbox not visible")
+    local applicant = assert(createCtrl:GetGuideTarget("applicantRow"), "demo applicant missing")
+    Click(applicant.reply)
+    assert(createCtrl.incoming.replyKey == applicant.key, "inline reply failed to select applicant")
+    Click(applicant.reply)
+    assert(not createCtrl.incoming.replyKey, "inline reply did not collapse")
     guide:Stop()
     assert(not guide.active and not guide.sandbox and ui.activeGuide == nil and not ui:GetGroup().isGuideSandbox,
         "Guide:Stop did not cleanly restore real Host providers")
     evidence.guideSandbox = {
-        opened = true, sandboxIsolated = true, stepped = true, whispersTabToggled = true, restored = true,
+        opened = true, sandboxIsolated = true, stepped = true, mergedInbox = true, restored = true,
     }
     Sample("guide_sandbox_verified")
     Click(ui.closeButton)

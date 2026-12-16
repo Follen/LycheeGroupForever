@@ -236,7 +236,7 @@ local function TestAdapters(eq, fixture)
     local function Advance(dt)
         now = now + dt
         for _, timer in ipairs(timers) do
-            if not timer.cancelled and timer.at <= now then
+            if not timer.cancelled and not timer.fired and timer.at <= now then
                 timer.fired = true
                 timer.callback()
             end
@@ -593,13 +593,28 @@ local function TestAdapters(eq, fixture)
     eq(report, nil)
     eq(group:ReportResult(id, guid, leader, "listing"), true)
     eq(report, id .. leader)
+    env.C_AddOns = { LoadAddOn = function(name)
+        eq(name, "Blizzard_GroupFinder_VanillaStyle")
+        env.LFGBrowseUtil_ReportAdvertisement = function(resultID, name) report = name .. resultID end
+    end }
+    eq(group:ReportResult(id, guid, leader, "advertisement"), true)
+    eq(report, leader .. id)
+    raid.isDelisted = true
+    eq(group:ReportResult(id, guid, leader, "advertisement"), false)
+    raid.isDelisted = false
     eq(group:SetFilters({ intent = "solo" }), true)
     raid.numMembers = 1
     Emit("LFG_LIST_SEARCH_RESULT_UPDATED", id)
     Advance(0)
     grouped, authority, assistant = false, false, false
     eq(group:CanInviteResult(group:GetResult(id)), true)
+    local settings = group:GetAutoWhisperSettings()
+    settings.soloOn, settings.soloTpl = true, "邀请 {活动}"
+    eq(group:SetAutoWhisperSettings(settings), true)
     eq(group:InviteResult(id, guid, leader), true)
+    eq(#chatSent, 2, "enabled invitation template sent once")
+    eq(chatSent[2].msg, "邀请 " .. group:GetResult(id).activityName)
+    eq(chatSent[2].target, "Jaina-Proudmoore")
     eq(invites[1], "Jaina-Proudmoore")
     grouped, authority, assistant = true, false, false
     eq(group:CanInviteResult(group:GetResult(id)), false)
@@ -609,6 +624,9 @@ local function TestAdapters(eq, fixture)
     eq(group:CanInviteResult(group:GetResult(id)), true)
     eq(group:InviteResult(id, guid, leader), true)
     eq(#invites, 2)
+    eq(#chatSent, 2, "repeat invite obeys per-player cooldown")
+    settings.soloOn = false
+    eq(group:SetAutoWhisperSettings(settings), true)
     raid.numMembers = 2
     eq(group:InviteResult(id, guid, leader), false)
     eq(#invites, 2)
@@ -851,9 +869,36 @@ local function TestAdapters(eq, fixture)
     eq(group:GetListing(), nil)
     eq(A.Registry:GetFloatingProviders()[1].getSummary(), nil)
 
+    do
+        local captured, previousEpoch
+        create = function(payload)
+            captured, active = payload, payload
+            Emit("LFG_LIST_ACTIVE_ENTRY_UPDATE", true)
+            return true
+        end
+        grouped, authority = true, true
+        eq(group:Publish({ activityID = 805, mode = "self" }), false)
+        grouped = false
+        for _, mode in ipairs({ "self", "recruit" }) do
+            eq(group:Publish({ activityID = 805, mode = mode, lycheeBeacon = mode == "self",
+                newPlayerFriendly = true, voiceMode = 2, generalPlaystyle = 4 }), true)
+            local current = group:GetListing()
+            eq(current.mode, mode)
+            eq(current.lycheeBeacon, mode == "recruit")
+            eq(group.ApplyProtocol.IsLycheeBeacon(captured.voiceMode, captured.newPlayerFriendly,
+                captured.generalPlaystyle), mode == "recruit", "mode overrides supplied beacon fields")
+            eq(group.Apply:HasActiveListing(), mode == "recruit")
+            eq(current.listingEpoch ~= previousEpoch, true)
+            previousEpoch = current.listingEpoch
+            eq(group:RemoveListing(), true)
+            group:ConsumeListingResult()
+        end
+    end
+    listing.mode = "self"
     local success, presetID = group:SaveCreationPreset(listing)
     eq(success, true)
     eq(presetID, 1)
+    eq(group:GetCreationPresets()[1].mode, "self")
     eq(group:GetCreationPresets()[1].label, "Scarlet run")
     eq(group:GetCreationPresets()[1].roles.dps, true)
     eq(env.LycheeGroupForeverGroupDB.creationPresets[1].voiceMode, 2)
@@ -1219,7 +1264,25 @@ local function TestAdapters(eq, fixture)
     eq(group.Apply:CanAcceptInvite(renamed.partyGUID), true)
     group.Apply:OnPartyInviteRequest("Another Leader")
     eq(group:AcceptApplicationInvite(renamed.partyGUID), false)
+    local accepted = 0
+    env.AcceptGroup = function() accepted = accepted + 1 end
+    Emit("PARTY_INVITE_REQUEST", renamed.leaderName)
+    Emit("PARTY_INVITE_CANCEL")
+    eq(group:AcceptApplicationInvite(renamed.partyGUID), false)
+    Emit("PARTY_INVITE_REQUEST", renamed.leaderName)
+    Advance(61)
+    eq(group:AcceptApplicationInvite(renamed.partyGUID), false)
+    eq(application.status, "applied")
+    Emit("PARTY_INVITE_REQUEST", renamed.leaderName)
+    eq(group:AcceptApplicationInvite(renamed.partyGUID), true)
+    eq(group:AcceptApplicationInvite(renamed.partyGUID), false)
+    eq(accepted, 1)
     eq(group:CancelApplication(renamed.partyGUID), true)
+    eq(group:ApplyToResult(72, renamed.partyGUID, renamed.leaderName, { dps = true }, ""), true)
+    Advance(group.ApplyProtocol.APPLICATION_TTL)
+    eq(group:GetActiveApplicationCount(), 0)
+    eq(frame.events.PARTY_INVITE_REQUEST, nil, "last expiry stops invite subscriptions")
+    eq(frame.events.CHAT_MSG_SYSTEM, nil, "last expiry stops offline monitoring")
 
     playerClass, playerRole = "WARRIOR", "DAMAGER"
     do

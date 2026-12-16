@@ -85,9 +85,14 @@ local function NeedInfo(key)
 end
 
 local function Full(listing)
-    local activity = G.Catalog:GetActivity(listing.activityID)
-    local cap = activity and activity.maxNumPlayers
-    return cap and cap > 0 and C.CleanValue(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), 0) >= cap
+    local count = C.CleanValue(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), 0)
+    local ids = listing.activityIDs
+    for i = 1, ids and #ids or 1 do
+        local activity = G.Catalog:GetActivity(ids and ids[i] or listing.activityID)
+        local cap = activity and activity.maxNumPlayers
+        if cap and cap > 0 and count >= cap then return true end
+    end
+    return false
 end
 
 local Schedule
@@ -139,6 +144,9 @@ function Auto:Incoming(key)
     if not (templates.recAsk or templates.recFull or templates.selfReply) then return end
     local listing = G.Listing:GetView()
     if not listing or not G.Listing:CanManage() or not Allowed(key) then return self:Cancel(key) end
+    local thread = G.WhisperMonitor:Sender(key)
+    local applicant = G.Apply:GetApplicantIndex()[key]
+    if thread and thread.manual or applicant and applicant.manual then return self:Cancel(key) end
     if listing.mode == "self" then return Send("selfReply", key, listing) end
     if listing.mode ~= "recruit" then return end
     if Full(listing) then
@@ -152,4 +160,8 @@ function Auto:Incoming(key)
     mark.due, mark.epoch = now + 2, listing.listingEpoch
     pending[key] = mark
     Schedule()
+end
+
+function Auto:HasDeadline()
+    return timer ~= nil
 end

@@ -1,6 +1,7 @@
 local function Noop() end
 
 local widget = {
+    RegisterForClicks = Noop, IsEnabled = function() return true end,
     ClearAllPoints = Noop, SetPoint = Noop, SetWidth = Noop, SetHeight = Noop, SetSize = Noop,
     SetWordWrap = Noop, SetMaxLines = Noop, SetJustifyH = Noop, SetTexture = Noop, SetVertexColor = Noop,
     HookScript = Noop, SetTextColors = Noop, SetValue = Noop, GetLeft = Noop,
@@ -111,6 +112,7 @@ return function(eq, fixture)
     function group:GetSearchState() return "done" end
     function group:GetActiveApplicationCount() return 1 end
     function group:GetApplications() return { app } end
+    function group:GetContact() end
     function group:GetApplicationForGUID(guid) if guid == app.partyGUID then return app end end
 
     local host = { Element = Noop, overlays = { HasModal = Noop } }
@@ -231,6 +233,28 @@ return function(eq, fixture)
 
     local whispered = 0
     function host:ContactResult() whispered = whispered + 1; return true end
+    row._hitVisible = true
+    local status = app.status
+    app.status = "cancelled"
+    row.action.scripts.OnEnter()
+    eq(row.cells.age.text, A.UI:T("whisper"))
+    row.action.scripts.OnMouseDown()
+    result.partyGUID = "replacement"
+    row.action.scripts.OnClick(row.action, "LeftButton")
+    eq(whispered, 0, "stale hover action rejected")
+    result.partyGUID = "P17"
+    row.action.scripts.OnMouseDown()
+    row.action.scripts.OnClick(row.action, "LeftButton")
+    eq(whispered, 1, "time column action contacts the selected player")
+    whispered, app.status = 0, status
+    row.action.scripts.OnLeave()
+    local reports = 0
+    function group:ReportResult() reports = reports + 1; return true end
+    page:Select(17, "RightButton", row)
+    result.leaderName = "Another Player"
+    menuAction("advertisement")
+    eq(reports, 0, "recycled rows cannot submit a report")
+    result.leaderName = "Jaina Proudmoore"
     result.filterMismatch = true
     page:UpdateResults(nil, true)
     eq(row.alpha, 0.65, "live mismatch is dimmed")

@@ -2,7 +2,7 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Mutation
-VARIABLES apps, leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
+VARIABLES invite, apps, leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
           netApply, netCancel, netDecline, netNativeInvite, netOffline, netDelist,
           appliedOnPartialBeacon, rejectedSend, missedDelist, wrongParty, invited
 
@@ -15,6 +15,7 @@ MaxApplicants == 2
 ActiveAppSet == {l \in Leaders : apps[l] \in {"applied", "invited"}}
 
 Init ==
+    /\ invite \in { [test |-> mode, live |-> "none", pending |-> "none", active |-> {}, wrong |-> FALSE] : mode \in BOOLEAN }
     /\ apps = [l \in Leaders |-> "none"]
     /\ leaderListing = FALSE
     /\ leaderCanManage = FALSE
@@ -146,8 +147,7 @@ ApplicantReceiveDecline ==
 ApplicantReceiveNativeInvite ==
     \E l \in netNativeInvite:
         /\ netNativeInvite' = netNativeInvite \ {l}
-        /\ apps' = IF Mutation = "invite-without-app" THEN [apps EXCEPT ![l] = "stale"]
-                  ELSE IF apps[l] = "applied" THEN [apps EXCEPT ![l] = "invited"] ELSE apps
+        /\ apps' = IF apps[l] = "applied" THEN [apps EXCEPT ![l] = "invited"] ELSE apps
         /\ UNCHANGED <<leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
                        netApply, netCancel, netDecline, netOffline, netDelist, appliedOnPartialBeacon>>
 
@@ -205,11 +205,31 @@ LeaderStep ==
        /\ invited' = invited \cap applicants'
        /\ UNCHANGED wrongParty
 
-Next ==
+ProtocolStep ==
     \/ ApplicantStep /\ UNCHANGED <<invited, wrongParty>>
     \/ LeaderStep /\ UNCHANGED <<rejectedSend, missedDelist>>
 
-Spec == Init /\ [][Next]_<<apps, leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
+InvitationStep ==
+    \/ \E l \in Leaders :
+        \/ invite' = [invite EXCEPT !.active = @ \cup {l}]
+        \/ invite' = [invite EXCEPT !.active = @ \ {l},
+                      !.pending = IF @ = l THEN "none" ELSE @]
+        \/ invite' = [invite EXCEPT !.live = l,
+                      !.pending = IF l \in invite.active \/ Mutation = "invite-without-app" THEN l
+                                  ELSE IF Mutation = "retain-replaced-invite" THEN @ ELSE "none"]
+        \/ /\ invite.pending = l /\ l \in invite.active
+           /\ invite' = [invite EXCEPT !.wrong = (l # invite.live), !.pending = "none"]
+    \/ invite' = [invite EXCEPT !.live = "none", !.pending = "none"]
+    \/ invite' = [invite EXCEPT !.active = {}, !.live = "none", !.pending = "none"]
+
+Next ==
+    \/ /\ ~invite.test /\ ProtocolStep /\ UNCHANGED invite
+    \/ /\ invite.test /\ InvitationStep
+       /\ UNCHANGED <<apps, leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
+                      netApply, netCancel, netDecline, netNativeInvite, netOffline, netDelist,
+                      appliedOnPartialBeacon, invited, wrongParty, rejectedSend, missedDelist>>
+
+Spec == Init /\ [][Next]_<<invite, apps, leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
                             netApply, netCancel, netDecline, netNativeInvite, netOffline, netDelist,
                             appliedOnPartialBeacon, invited, wrongParty, rejectedSend, missedDelist>>
 
@@ -225,5 +245,6 @@ DetachedDelistClosesApplication == ~missedDelist
 PartyIdentityExact == ~wrongParty
 InvitedRolesOwned == invited \subseteq applicants
 
-NoStaleInvite == \A l \in Leaders : apps[l] # "stale"
+NoStaleInvite == invite.pending = "none" \/ invite.pending \in invite.active
+AcceptOnlyLatest == ~invite.wrong
 ====

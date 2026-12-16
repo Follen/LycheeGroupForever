@@ -74,12 +74,14 @@ function UI:NewWhispersView(parent, page, ctx)
     local function History(row, key)
         local entry = byKey[key]
         if not entry then return end
-        if #entry.messages <= 1 and not entry.noteReason and #entry.lastText <= 36 then return end
+        local note = entry.applicant and entry.applicant.note
+        if not note and #entry.messages <= 1 and not entry.noteReason and #entry.lastText <= 36 then return end
         local r, g, b = UI:ClassColor(entry.classFile)
         local classHex = HexColor(r, g, b)
         local title = classHex .. entry.name .. "|r"
         if entry.level then title = title .. (" |cffA6A6A6· Lv.%d|r"):format(entry.level) end
         local lines = {}
+        if note and note ~= "" then lines[1] = note end
         local selfLabel = UI:T("whisperYou")
         for index = math.max(1, #entry.messages - 5), #entry.messages do
             local message = entry.messages[index]
@@ -208,8 +210,7 @@ function UI:NewWhispersView(parent, page, ctx)
         row.level = C.Text(row.levelChip, "", "font12", "muted")
         row.level:SetPoint("CENTER")
         row.levelChip:Hide()
-        row.role = C.Icon(row, 16)
-        row.role:Hide()
+        row.roles = { C.Icon(row, 16), C.Icon(row, 16), C.Icon(row, 16) }
         row.ratingChip = CreateFrame("Frame", nil, row)
         row.ratingChip:EnableMouse(false)
         row.ratingChip:SetHeight(20)
@@ -257,6 +258,8 @@ function UI:NewWhispersView(parent, page, ctx)
         row.preview:SetMaxLines(2)
     end)
 
+    local roleNames = { "TANK", "HEALER", "DAMAGER" }
+    local roleKeys = { "tank", "healer", "dps" }
     local function Render(row, key)
         local entry = byKey[key]
         if not entry then return end
@@ -276,14 +279,17 @@ function UI:NewWhispersView(parent, page, ctx)
             ctx:SetText(row.level, "")
             row.levelChip:Hide()
         end
-        if entry.role then
-            UI:SetRoleIcon(row.role, entry.role)
-            row.role:ClearAllPoints()
-            row.role:SetPoint("LEFT", anchor, "RIGHT", 6, 0)
-            row.role:Show()
-            anchor = row.role
-        else
-            row.role:Hide()
+        for i, icon in ipairs(row.roles) do
+            local role = roleNames[i]
+            if entry.roles and entry.roles[roleKeys[i]] or entry.role == role then
+                UI:SetRoleIcon(icon, role)
+                icon:ClearAllPoints()
+                icon:SetPoint("LEFT", anchor, "RIGHT", 6, 0)
+                icon:Show()
+                anchor = icon
+            else
+                icon:Hide()
+            end
         end
         local hasNote = view.showNotes
             and (entry.noteType ~= nil or (type(entry.noteReason) == "string" and entry.noteReason ~= ""))

@@ -244,11 +244,11 @@ function Proto.HandleInviteReceived(state, inviterKey)
     if not inviterKey then return nil end
     local matched
     for _, app in pairs(state.applications) do
-        if app.status == "applied" and app.leaderKey == inviterKey then
-            app.status = "invited"
+        if app.status == "applied" and app.leaderKey == inviterKey and (not matched or app.appliedAt > matched.appliedAt) then
             matched = app
         end
     end
+    if matched then matched.status = "invited" end
     return matched
 end
 

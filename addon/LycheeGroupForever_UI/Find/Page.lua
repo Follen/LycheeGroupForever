@@ -103,7 +103,7 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
     scrim:Hide()
 
     local frame = CreateFrame("Frame", nil, scrim)
-    frame:SetSize(440, 280)
+    frame:SetSize(488, 280)
     frame:SetPoint("CENTER", parent, "CENTER")
     frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
     frame:EnableMouse(true)
@@ -135,12 +135,12 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
     end
     for index, entry in ipairs(roleSpecs) do
         local key, role = entry[1], entry[2]
-        local button = C.Button(frame, UI:T(key), 122, function()
+        local button = C.Button(frame, UI:T(key), 138, function()
             if not dialog.avail[key] then return end
             dialog.roles[key] = not dialog.roles[key]
             SyncRoleButtons()
         end, { variant = "compact", height = 38, radius = 10, surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
-        button:SetPoint("TOPLEFT", 24 + (index - 1) * 134, -92)
+        button:SetPoint("TOPLEFT", 24 + (index - 1) * 150, -92)
         button.label:ClearAllPoints()
         button.label:SetPoint("CENTER", 11, 0)
         local icon = C.Icon(button, 18)
@@ -150,7 +150,7 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
         roleButtons[key] = button
     end
 
-    local noteEdit = C.Edit(frame, 392, 42, false, false)
+    local noteEdit = C.Edit(frame, 440, 42, false, false)
     noteEdit:SetPoint("TOPLEFT", 24, -146)
     noteEdit:SetPoint("TOPRIGHT", -24, -146)
     noteEdit:SetPlaceholder(UI:PageText("applyHint"))
@@ -534,7 +534,6 @@ UI.Pages.find = function(host, container, ctx)
     autoAccept.track:ClearAllPoints()
     autoAccept.track:SetPoint("RIGHT", autoAccept, "RIGHT", 0, 0)
     autoAccept.label:SetPoint("RIGHT", autoAccept.track, "LEFT", -8, 0)
-    autoAccept:SetWidth(math.ceil(C.MeasureTextWidth(autoAccept.label)) + (ctx.Theme.switchWidth or 44) + 10)
     autoAccept:SetPoint("RIGHT", -14, 0)
 
     local autoApply = C.Check(intentBar, "", function(value)
@@ -682,7 +681,7 @@ UI.Pages.find = function(host, container, ctx)
         local cell = header.columns.activities
         local baseX = (cell and cell.x or 0) + 6
         local colWidth = math.max(60, (cell and cell.width or 240) - 18)
-        local filters = page.cachedFilters or (page.group and page.group:GetFilters())
+        local filters = page.cachedFilters
         local ordered, _, total = CollectRowActivities(result, filters)
         local p1, p2, more = row.actPairs[1], row.actPairs[2], row.activityMore
         p2.icon:Hide()
@@ -786,6 +785,38 @@ UI.Pages.find = function(host, container, ctx)
         row.squad:SetAvailableWidth(math.max(40, memberCell.width - 10))
     end
 
+    local function ActionFor(result, app)
+        if result.isDelisted or result.hasSelf or not result.leaderName or not result.partyGUID then return end
+        if app and (app.status == "applied" or app.status == "invited") then return "dockApps" end
+        if result.isLychee then return "apply" end
+        local contact = result.leaderKey and page.group:GetContact(result.leaderKey)
+        if contact and contact.lastDir then return "whisperReply" end
+        if result.isSolo and not page.group.isGuideSandbox and page.group:CanInviteResult(result) then return "invite" end
+        return "whisper"
+    end
+
+    local function RenderAge(row, result)
+        local app = page.group:GetApplicationForGUID(result.partyGUID)
+        local contact = result.leaderKey and page.group:GetContact(result.leaderKey)
+        local action = row.actionHover and ActionFor(result, app)
+        if action then
+            ctx:SetText(row.cells.age, UI:T(action))
+            ctx:Color(row.cells.age, theme.brand or theme.text)
+        elseif app and app.status ~= "cancelled" then
+            ctx:SetText(row.cells.age, UI:T(app.status))
+            ctx:Color(row.cells.age, UI:StatusColor(app.status))
+        elseif result.isDelisted then
+            ctx:SetText(row.cells.age, UI:T("delisted"))
+            ctx:Color(row.cells.age, theme.dim)
+        elseif contact and contact.status == "unread" then
+            ctx:SetText(row.cells.age, UI:T("unreadContacts"))
+            ctx:Color(row.cells.age, theme.brand)
+        else
+            ctx:SetText(row.cells.age, P.FormatAge(result.age))
+            ctx:Color(row.cells.age, theme.muted)
+        end
+    end
+
     function page:InitRow(row)
         row.title:Hide()
         row.meta:Hide()
@@ -821,6 +852,42 @@ UI.Pages.find = function(host, container, ctx)
             if self.tooltipRow == row then UI:HideTooltip(false) end
         end)
         row.titleHit = titleHit
+        local action = CreateFrame("Button", nil, row)
+        row.action = action
+        action:SetPoint("LEFT", row.cells.age)
+        action:SetPoint("RIGHT", row.cells.age)
+        action:SetHeight(36)
+        action:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        action:SetScript("OnEnter", function()
+            if not row._hitVisible or not row:IsEnabled() then return end
+            row.actionHover = true
+            if self.rows[row.key] then RenderAge(row, self.rows[row.key]) end
+        end)
+        action:SetScript("OnLeave", function()
+            row.actionHover = nil
+            if self.rows[row.key] then RenderAge(row, self.rows[row.key]) end
+        end)
+        action:SetScript("OnMouseDown", function()
+            local result = row._hitVisible and self.rows[row.key]
+            action.id = result and result.id
+            if not result then return end
+            action.guid, action.leader = result.partyGUID, result.leaderName
+            action.kind = ActionFor(result, self.group:GetApplicationForGUID(result.partyGUID))
+        end)
+        action:SetScript("OnClick", function(_, button)
+            local result = row._hitVisible and self.rows[row.key]
+            if not result or not row:IsEnabled() or result.id ~= action.id or result.partyGUID ~= action.guid
+                or result.leaderName ~= action.leader then return end
+            if button == "RightButton" then return self:Select(row.key, button, row) end
+            local kind = ActionFor(result, self.group:GetApplicationForGUID(result.partyGUID))
+            if not kind or kind ~= action.kind then return end
+            if kind == "dockApps" then host:OpenContacts(nil, "applications")
+            elseif kind == "apply" then self:OpenApply(result)
+            elseif kind == "invite" then
+                local ok, err = self.group:InviteResult(result.id, result.partyGUID, result.leaderName)
+                if not ok and err then UI:ShowNotice(err) end
+            else self:Whisper(result) end
+        end)
         row.marks = UI.Members:CreateMarks(row)
         row.squad = UI.Members:CreateRoster(row, 23, 4)
         self:LayoutRow(row)
@@ -829,6 +896,7 @@ UI.Pages.find = function(host, container, ctx)
             if self.clickRow == row then self.clickRow = nil end
         end)
         row:HookScript("OnHide", function()
+            row.actionHover, action.id = nil, nil
             UI.Members:ClearMarks(row.marks)
             if self.tooltipRow == row then self:HideTooltip() end
             if self.clickRow == row then self.clickRow = nil end
@@ -870,17 +938,7 @@ UI.Pages.find = function(host, container, ctx)
         ctx:SetText(row.cells.level, result.leaderLevel and tostring(result.leaderLevel) or "—")
         ctx:SetText(row.cells.leader, result.leaderName or UI:T("unknown"))
 
-        local app = page.group:GetApplicationForGUID(result.partyGUID)
-        if app and app.status ~= "cancelled" then
-            ctx:SetText(row.cells.age, UI:T(app.status))
-            ctx:Color(row.cells.age, UI:StatusColor(app.status))
-        elseif delisted then
-            ctx:SetText(row.cells.age, UI:T("delisted"))
-            ctx:Color(row.cells.age, theme.dim)
-        else
-            ctx:SetText(row.cells.age, P.FormatAge(result.age))
-            ctx:Color(row.cells.age, theme.muted)
-        end
+        RenderAge(row, result)
 
         local leaderColor = ClassColorTable(result.leaderClass, theme.text)
         ctx:Color(row.cells.leader, leaderColor)
@@ -956,30 +1014,43 @@ UI.Pages.find = function(host, container, ctx)
         end
     end
 
+    local function FitIntent(available)
+        if not available then return end
+        local solo = page.cachedFilters and page.cachedFilters.intent == "solo"
+        local reserve = solo and 338 or (page.applyWidth or 320)
+        local width = math.min(270, math.max(204, available - reserve))
+        if page.intentWidth ~= width then
+            page.intentWidth = width
+            intent:SetWidth(width)
+        end
+    end
+
     function page:SyncApplications()
         local isSandbox = self.group and self.group.isGuideSandbox == true
         autoAccept:SetValue(isSandbox and (self.group.sandboxAutoAccept == true) or (A:GetSetting("autoAcceptInvite") == true))
         autoApply:SetValue(isSandbox and (self.group.sandboxAutoApply == true) or (A:GetSetting("autoApply") == true))
         local savedRoles = ReadSavedApplyRoles(self.group)
-        local shownRoles = {}
+        local shown = 0
         for _, entry in ipairs(roleSpecs) do
             local key = entry[1]
             local icon = applyRoleButton.roleIcons[key]
             if savedRoles[key] then
-                shownRoles[#shownRoles + 1] = icon
+                icon:ClearAllPoints()
+                icon:SetPoint("LEFT", applyRoleButton, "LEFT", 6 + shown * 17, 0)
+                shown = shown + 1
                 icon:Show()
             else
                 icon:Hide()
             end
         end
-        local iconSpan = #shownRoles > 0 and (#shownRoles * 17 + 4) or 0
-        for index, icon in ipairs(shownRoles) do
-            icon:ClearAllPoints()
-            icon:SetPoint("LEFT", applyRoleButton, "LEFT", 6 + (index - 1) * 17, 0)
-        end
+        local iconSpan = shown > 0 and (shown * 17 + 4) or 0
         local labelW = math.ceil(C.MeasureTextWidth(applyRoleButton.label))
         applyRoleButton:SetWidth(iconSpan + labelW + 12)
-
+        local switchWidth = ctx.Theme.switchWidth or 44
+        local acceptWidth = math.ceil(C.MeasureTextWidth(autoAccept.label)) + switchWidth + 10
+        autoAccept:SetWidth(acceptWidth)
+        self.applyWidth = acceptWidth + switchWidth + iconSpan + labelW + 54
+        FitIntent(self.intentAvailable)
     end
 
     function page:OpenPicker(anchor, category)
@@ -1203,6 +1274,7 @@ UI.Pages.find = function(host, container, ctx)
         local solo = current.intent == "solo"
         intent:SetValue(current.intent or "team")
         soloRole:SetValue(current.soloRole or false)
+        FitIntent(self.intentAvailable)
         soloRole:SetShown(solo)
         template:SetShown(solo)
         applyRoleButton:SetShown(not solo)
@@ -1224,6 +1296,7 @@ UI.Pages.find = function(host, container, ctx)
         if category ~= self.category then
             self.category = category
             self.group:SetCategory(category)
+            self.cachedFilters = self.group:GetFilters()
             self:RefreshCategories()
             self:SyncApplications()
         end
@@ -1263,6 +1336,7 @@ UI.Pages.find = function(host, container, ctx)
 
     function page:UpdateResults(changedKeys, full)
         local view = self.group:GetResultsView()
+        if not self.cachedFilters then self.cachedFilters = self.group:GetFilters() end
         local ids = self.ids
         local countRows = #view.rows
         for index = 1, countRows do ids[index] = view.rows[index].id end
@@ -1272,7 +1346,7 @@ UI.Pages.find = function(host, container, ctx)
         self:UpdateStatus()
         if full then list:SetItems(ids, Render) else list:SetItems(ids, Render, changedKeys) end
         ctx:SetText(count, UI:PageText("resultCount", self.visible, self.total or 0))
-        if drawer and drawer:IsOpen() then drawer:Sync(self.category, self.group:GetFilters(), self.visible) end
+        if drawer and drawer:IsOpen() then drawer:Sync(self.category, self.cachedFilters, self.visible) end
         if self.tooltipRow then
             local row = self.tooltipRow
             if not (UI.Tooltip and UI.Tooltip:IsOwned(row)) then
@@ -1395,6 +1469,11 @@ UI.Pages.find = function(host, container, ctx)
                 self:UpdateResults(changedKeys)
             elseif event == "search" then
                 self:UpdateStatus()
+            elseif event == "whispers" then
+                for _, row in ipairs(list.rows) do
+                    local result = self.rows and self.rows[row.key]
+                    if result and row._hitVisible then RenderAge(row, result) end
+                end
             elseif event == "applications" then
                 self:SyncApplications()
                 self:UpdateResults(nil, true)
@@ -1446,6 +1525,8 @@ UI.Pages.find = function(host, container, ctx)
         local tableWidth = math.max(1, mainWidth - 48 - 14)
         if self.tableWidth == tableWidth then return end
         self.tableWidth = tableWidth
+        self.intentAvailable = mainWidth - 48
+        FitIntent(self.intentAvailable)
         header:Layout(tableWidth)
         list:SetWidth(tableWidth + 14)
         self:PositionFavButton()
@@ -1484,7 +1565,7 @@ UI.Pages.find = function(host, container, ctx)
         if changes["settings.find.favorites"] then
             self:RefreshFavorites()
         end
-        if changes["settings.autoAcceptInvite"] then
+        if changes["settings.autoAcceptInvite"] or changes["settings.autoApply"] or changes["settings.font"] or changes["settings.fontScale"] then
             self:SyncApplications()
         end
         if changes["settings.notesEnabled"] or changes["settings.noteMarks"] or changes["settings.relations"]

@@ -86,13 +86,13 @@ local function HasActiveEntry()
     return C.CleanValue(C_LFGList.HasActiveEntryInfo())
 end
 
-local function ReadEntry()
+local function ReadEntry(replaced)
     local active = HasActiveEntry()
     if active == false then return end
     if active ~= true and not snapshot then return end
     local info = active == true and PublicTable(C_LFGList.GetActiveEntryInfo())
     if not info then
-        local previous = snapshot or {}
+        local previous = not replaced and snapshot or {}
         return {
             active = true, partyGUID = previous.partyGUID, activityID = previous.activityID, activityIDs = previous.activityIDs or {},
             activityName = previous.activityName, categoryID = previous.categoryID,
@@ -105,7 +105,7 @@ local function ReadEntry()
     end
     local activity = G.Catalog:GetActivity(ids[1])
     local partyGUID = C.CleanValue(info.partyGUID)
-    if type(partyGUID) ~= "string" or partyGUID == "" then partyGUID = snapshot and snapshot.partyGUID end
+    if type(partyGUID) ~= "string" or partyGUID == "" then partyGUID = not replaced and snapshot and snapshot.partyGUID or nil end
     return {
         partyGUID = partyGUID,
         active = true, activityID = ids[1], activityIDs = ids, activityName = activity and activity.name,
@@ -118,7 +118,7 @@ end
 
 function L:Restore(mode, replaced)
     local previous = snapshot
-    snapshot = ReadEntry()
+    snapshot = ReadEntry(replaced)
     if not snapshot then return end
     local fresh = replaced or not previous or (previous.partyGUID and snapshot.partyGUID and previous.partyGUID ~= snapshot.partyGUID)
     if fresh then epoch = epoch + 1 end

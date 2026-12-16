@@ -410,6 +410,17 @@ local function TestGroupZeroCopyGetters(eq)
     A.Configuration:Bind()
     local g = {}
     LoadGroup(env, g, "Locale", "Domain/Preferences", "Domain/FilterSort", "Domain/ApplyProtocol", "Domain/WhisperInbox", "Domain/WhisperTemplates", "AutoWhisper", "Catalog", "Relations", "Results", "Search", "Voice", "Listing", "Whisper", "Apply", "WhisperMonitor", "CreationPresets", "Game", "Group")
+    local applicants, order = g.Apply:GetApplicantIndex()
+    for i = 1, 40 do
+        local key = "Player" .. i .. " Name"
+        g.WhisperMonitor:Track({ leaderName = key, partyGUID = "Party" .. i }, key)
+        order[i] = key
+        applicants[key] = { key = key, name = key, level = 60, ilvl = 70, roles = { tank = true }, status = "pending" }
+    end
+    local contacts, incoming = g:GetContactsView("all"), g:GetIncomingView()
+    eq(#contacts.keys, 40)
+    eq(#incoming.keys, 40)
+    local firstThread, firstApplicant = contacts.pool[1], incoming.pool[1]
     local function RefreshContacts()
         for i = 1, 200 do
             g:GetContactsView("all")
@@ -419,6 +430,8 @@ local function TestGroupZeroCopyGetters(eq)
     end
     RefreshContacts()
     local kb = MeasureKB(RefreshContacts, RefreshContacts)
+    eq(contacts.pool[1], firstThread)
+    eq(incoming.pool[1], firstApplicant)
     eq(kb < 1, true, "cached views and disabled triggers, KB " .. kb)
     eq(g:GetCategories() == g:GetCategories(), true, "GetCategories returns cached table")
     eq(g:GetActivityGroups(2) == g:GetActivityGroups(2), true, "GetActivityGroups returns cached table")

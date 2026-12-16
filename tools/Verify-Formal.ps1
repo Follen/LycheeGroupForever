@@ -69,6 +69,7 @@ $mutations = [ordered]@{
     }
     P2PApplyFsm = [ordered]@{
         'invite-without-app' = 'NoStaleInvite'
+        'retain-replaced-invite' = 'AcceptOnlyLatest'
         'skip-app-limit' = 'AppSlotBound'
         'send-ack-on-apply' = 'LeaderZeroAckOnApply'
         'keep-applicants-on-delist' = 'LeaderQueueRequiresActiveManagedListing'

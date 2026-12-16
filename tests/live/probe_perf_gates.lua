@@ -30,6 +30,7 @@ end
 local function AssertClosed()
     assert(not ui.frame:IsShown() and not ui.current and ui.Native:GetLeaseState() == "idle", "window must be closed and lease idle")
     local group = ui:GetGroup()
+    assert(not ui.dockWidth and not group:HasViews("contacts") and not group.AutoWhisper:HasDeadline(), "contact work after close")
     assert(not ui.noticeTimer and not A.Floating.hideTask and not group.Search.inFlight and not group:IsListingPending(),
         "addon owns an outstanding timer or request")
     for _, owner in ipairs({ ui, A.Floating, A.Minimap }) do
@@ -256,7 +257,7 @@ local function Dense200Churn()
             activityName = act.name, mapID = 329, maxNumPlayers = 5,
             leaderName = "玩家" .. i .. " 姓氏", leaderKey = "玩家" .. i .. " 姓氏",
             leaderClass = i % 2 == 0 and "MAGE" or "WARRIOR", leaderLevel = 60,
-            partyGUID = "Party-Bench-" .. i, numMembers = (i % 5) + 1,
+            partyGUID = "Party-Bench-" .. i, numMembers = (i % 4) + 2,
             comment = "60级全通来TN " .. i, age = i * 3, isDelisted = false, hasSelf = false,
             isLychee = i % 3 ~= 0, voiceMode = 2, newPlayerFriendly = true, generalPlaystyle = 4,
         }
@@ -307,13 +308,21 @@ local function LiveListRefreshStress()
     local origGetLeader = C_LFGList.GetSearchResultLeaderInfo
     local origGetPlayer = C_LFGList.GetSearchResultPlayerInfo
     local origGetCounts = C_LFGList.GetSearchResultMemberCounts
+    local ownedContacts, category = {}, A.FindPreferences:InitialCategory()
+    local searchState, restored = group.Search.state, false
+    assert(group:GetContactCounts() == 0, "contact stress requires an empty inbox")
     local function RestoreLFG()
+        if restored then return end
+        for _, key in ipairs(ownedContacts) do group:DismissContact(key) end
+        wipe(ownedContacts)
         C_LFGList.GetSearchResults = origGetResults
         C_LFGList.GetSearchResultInfo = origGetInfo
         C_LFGList.GetSearchResultLeaderInfo = origGetLeader
         C_LFGList.GetSearchResultPlayerInfo = origGetPlayer
         C_LFGList.GetSearchResultMemberCounts = origGetCounts
         if ui and ui.frame and ui.frame:IsShown() then ui:FinishHide() end
+        if A.FindPreferences:InitialCategory() ~= category then group:SetCategory(category) end
+        group.Search.state, restored = searchState, true
     end
     assert(probe:OnCleanup(RestoreLFG))
 
@@ -327,7 +336,7 @@ local function LiveListRefreshStress()
     local actSets = { { act1 }, { act1, act2 }, { act1, act2, act3 } }
     for i = 1, 190 do
         ids[i] = 90000 + i
-        local numM = i % 15 == 0 and 8 or ((i % 5) + 1)
+        local numM = i % 15 == 0 and 8 or ((i % 4) + 2)
         local cls = classes[(i % #classes) + 1]
         infos[ids[i]] = {
             searchResultID = ids[i], activityIDs = actSets[(i % 3) + 1],
@@ -355,15 +364,30 @@ local function LiveListRefreshStress()
     local findPage = assert(ui.current and ui.current.controller, "Find controller unavailable")
     local findList = assert(findPage.list, "Find list unavailable")
     findPage:SetCategory(2)
-    findPage:Apply({ selectedActivities = {}, selectedGroups = {} })
+    R:SetFilters({ intent = "team", category = "2" })
     group.Search.state = "done"
 
     Sample("all_dungeons_before")
     local beforeBytes = evidence.memory[#evidence.memory].bytes
     R:Reset(2)
+    R:QueueFull()
+    R:Flush()
+    local body = string.rep("组", 83) .. "ab"
+    for i = 1, 40 do
+        local info = infos[ids[i]]
+        local thread = assert(group:TrackContact(ids[i], info.partyGUID, info.leaderName))
+        ownedContacts[i] = thread.key
+        for j = 1, 10 do
+            group.WhisperMonitor:OnWhisperOutgoing(("%02d%02d"):format(i, j) .. body, thread.whisperTarget)
+        end
+        assert(#thread.messages == 10, "contact history not filled")
+    end
+    ui:OpenContacts(ownedContacts[1])
+    assert(ui.dock:IsVisible() and #group:GetContactsView().keys == 40, "contact dock stress setup failed")
+    Sample("all_dungeons_with_contacts")
     local start = GetTimePreciseSec()
     local peakBytes, round1Bytes = beforeBytes, nil
-    local totalScrollSteps = 0
+    local totalScrollSteps, round2Bytes, steadyPeak = 0, nil, 0
 
     for round = 1, 5 do
         for k = 1, 15 do
@@ -387,6 +411,8 @@ local function LiveListRefreshStress()
         local cur = evidence.memory[#evidence.memory].bytes
         peakBytes = math.max(peakBytes, cur)
         if round == 1 then round1Bytes = cur end
+        if round == 2 then round2Bytes = cur end
+        if round >= 2 then steadyPeak = math.max(steadyPeak, cur) end
     end
 
     local elapsedMs = (GetTimePreciseSec() - start) * 1000
@@ -395,9 +421,9 @@ local function LiveListRefreshStress()
     RestoreLFG()
     Sample("all_dungeons_after_close")
     peakBytes = math.max(peakBytes, evidence.memory[#evidence.memory].bytes)
-    local steadyDelta = round1Bytes and (peakBytes - round1Bytes) or (peakBytes - beforeBytes)
+    local steadyDelta = steadyPeak - round2Bytes
     evidence.liveListRefresh = {
-        rows = 190, rounds = 5, scrollSteps = totalScrollSteps, elapsedMs = elapsedMs,
+        rows = 190, rounds = 5, contacts = 40, messages = 400, round2Bytes = round2Bytes, scrollSteps = totalScrollSteps, elapsedMs = elapsedMs,
         beforeBytes = beforeBytes, round1Bytes = round1Bytes, peakBytes = peakBytes,
         deltaBytes = peakBytes - beforeBytes, steadyDeltaBytes = steadyDelta,
     }

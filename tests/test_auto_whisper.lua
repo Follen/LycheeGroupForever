@@ -68,6 +68,10 @@ return function(eq, fixture)
     auto:Incoming("Y")
     eq(#sent, 2)
     locked = false
+    threads.Y.manual = true
+    auto:Incoming("Y")
+    eq(#sent, 2, "manual reply suppresses automatic replies")
+    threads.Y.manual = nil
     auto:Incoming("Y")
     eq(sent[3], "YselfReply A")
     local contact = { key = "Z", messageCount = 0, activityName = "B" }

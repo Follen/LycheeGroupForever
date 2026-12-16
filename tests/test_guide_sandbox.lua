@@ -121,6 +121,9 @@ local function Test(eq, Fixture)
     eq(sandbox:GetListing() ~= nil, true)
     eq(#sandbox:GetApplicants(), 2, "publishing spawns 2 demo applicants")
     eq(actions[#actions], "publish")
+    env.GetTime = function() return 1 end
+    eq(sandbox:ReplyWhisper("guide-app-1", "demo only"), true)
+    eq(sandbox:GetIncomingView().byKey["guide-app-1"].lastText, "demo only")
 
     eq(sandbox:InviteApplicant("guide-app-1"), true)
     eq(sandbox:GetApplicants()[1].status, "invited")
