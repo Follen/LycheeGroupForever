@@ -405,50 +405,30 @@ return function(eq, fixture)
     local soloTank = {
         id = 101, numMembers = 1, maxNumPlayers = 5, leaderClass = "PALADIN", leaderKey = "p1",
         LEADER_ROLE_TANK = true, LEADER_ROLE_HEALER = false, LEADER_ROLE_DAMAGER = false,
-        rosterMembers = { { class = "PALADIN", assignedRole = "NONE", nameKey = "p1", isLeader = true } },
+        rosterMembers = { { class = "PALADIN", assignedRole = "TANK", nameKey = "p1", isLeader = true } },
     }
     squad:Update(soloTank.rosterMembers, nil, 5, nil, "p1", 1, 101, soloTank)
-    eq(squad.isParty, true, "5-man solo uses slot layout")
+    eq(squad.isParty, true, "5-man solo uses uniform 5-slot party layout")
     eq(squad.slots[1].icon:IsShown(), true, "solo class icon shown")
     eq(squad.slots[1].icon._memberClass, "PALADIN")
-    eq(squad.slots[1].role:IsShown(), false, "solo class icon has no corner role badge")
-    eq(squad.slots[1].leader:IsShown(), false, "solo player hides leader crown")
+    eq(squad.slots[1].role:IsShown(), true, "solo class icon shows corner role badge")
+    eq(squad.slots[1].role._role, "TANK")
     eq(squad.slots[2].icon:IsShown(), false)
-    eq(squad.slots[2].role:IsShown(), true, "solo advertised tank shown in slot 2")
-    eq(squad.slots[2].role._role, "TANK")
-    eq(squad.slots[2].role.desaturated, false, "solo role icon is full color")
-    eq(squad.slots[2].role.alpha, 1, "solo role icon is full alpha")
-    eq(squad.slots[3].role:IsShown(), false, "unused solo slot 3 hidden")
-    eq(squad.slots[4].role:IsShown(), false, "unused solo slot 4 hidden")
-    eq(squad.slots[5].role:IsShown(), false, "unused solo slot 5 hidden")
-
-    local soloDual = {
-        id = 102, numMembers = 1, maxNumPlayers = 5, leaderClass = "PRIEST", leaderKey = "p2",
-        LEADER_ROLE_TANK = false, LEADER_ROLE_HEALER = true, LEADER_ROLE_DAMAGER = true,
-        rosterMembers = { { class = "PRIEST", assignedRole = "NONE", nameKey = "p2", isLeader = true } },
-    }
-    squad:Update(soloDual.rosterMembers, nil, 5, nil, "p2", 1, 102, soloDual)
-    eq(squad.slots[2].role:IsShown(), true)
-    eq(squad.slots[2].role._role, "HEALER", "solo dual-role shows healer")
-    eq(squad.slots[3].role:IsShown(), true)
-    eq(squad.slots[3].role._role, "DAMAGER", "solo dual-role shows damager")
-    eq(squad.slots[4].role:IsShown(), false)
+    eq(squad.slots[2].role:IsShown(), true, "remaining party healer slot shown dimmed")
+    eq(squad.slots[2].role._role, "HEALER")
+    eq(squad.slots[2].role.desaturated, true, "empty party role placeholder is desaturated")
+    eq(squad.slots[2].role.alpha, 0.34, "empty party role placeholder uses dim alpha")
+    eq(squad.slots[5].role:IsShown(), true, "all 5 party seats populated")
 
     local soloRaid = {
         id = 103, numMembers = 1, maxNumPlayers = 10, leaderClass = "PALADIN", leaderKey = "p3",
         LEADER_ROLE_TANK = false, LEADER_ROLE_HEALER = true, LEADER_ROLE_DAMAGER = false,
-        rosterCounts = { TANK = 0, HEALER = 0, DAMAGER = 1, LEADER_ROLE_HEALER = true },
+        rosterCounts = { TANK = 0, HEALER = 1, DAMAGER = 0, LEADER_ROLE_HEALER = true },
     }
     squad:Update(nil, soloRaid.rosterCounts, 10, nil, "p3", 1, 103, soloRaid)
-    eq(squad.isParty, true, "10-man solo renders solo icon + role instead of raid counts")
-    eq(squad.counts[1].icon:IsShown(), false, "raid counts hidden for solo")
-    eq(squad.raidToggle:IsShown(), false, "raid toggle hidden for solo")
-    eq(squad.slots[1].icon:IsShown(), true)
-    eq(squad.slots[1].icon._memberClass, "PALADIN")
-    eq(squad.slots[2].role:IsShown(), true)
-    eq(squad.slots[2].role._role, "HEALER", "10-man solo healer shows healer instead of 0/0/1 dps")
-    eq(squad.slots[2].role.desaturated, false)
-    eq(squad.slots[3].role:IsShown(), false)
+    eq(squad.isParty, false, "10-man listing uses raid count layout")
+    eq(squad.counts[1].icon:IsShown(), true, "raid counts shown for 10-man listing")
+    eq(squad.raidToggle:IsShown(), true, "raid toggle shown for 10-man listing")
 
     local partyMembers = {
         { class = "WARRIOR", assignedRole = "TANK", nameKey = "t1", isLeader = true },

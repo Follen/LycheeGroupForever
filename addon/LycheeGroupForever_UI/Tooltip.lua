@@ -529,6 +529,8 @@ function Tooltip:Badges(badges)
         if not chip then
             chip = UI.Components.CreateBadge(self.canvas, badge.id, badge.label)
             self.badges[index] = chip
+        elseif chip.SetBadge then
+            chip:SetBadge(badge.id, badge.label)
         else
             chip:SetLabel(badge.label)
             self.ctx:Color(chip.label, self.ctx.Theme[UI.Components.BadgeColor(badge.id)])
@@ -735,7 +737,7 @@ function Tooltip:Listing(roster, compact, cols)
         self:Row(UI:T("activity") .. "：" .. fullActivity, { muted = true })
     end
     if data.isLychee then
-        self:Badges({ { id = "positive", label = UI:T("lycheePremade") } })
+        self:Badges({ { id = "lychee", label = UI:T("lycheePremade") } })
     end
     if description and description ~= title then self:Row(description) end
 

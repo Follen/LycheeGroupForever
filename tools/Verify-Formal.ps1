@@ -124,7 +124,7 @@ $mutations = [ordered]@{
     }
     StableResultsFsm = [ordered]@{
         'solo-beacon' = 'RecruitIsTeam'
-        'remove-delisted-on-pending' = 'StableOrderOnLiveUpdates'
+        'keep-delisted-placeholder' = 'NoDelistedVisible'
         'reorder-on-pending-update' = 'StableOrderOnLiveUpdates'
         'full-refresh-on-background-event' = 'StableOrderOnLiveUpdates'
         'rebuild-on-social-event' = 'StableOrderOnLiveUpdates'
@@ -140,11 +140,6 @@ $mutations = [ordered]@{
         'drop-bg-read-on-combined-flush' = 'CombinedReadsNativeResults'
         'drop-bg-read-on-rebuild' = 'CombinedReadsNativeResults'
         'leak-party-facts-on-delist' = 'DelistedReleasesPartyFacts'
-        'resurrect-delisted-row' = 'DelistedMonotonicUntilRefresh'
-        'allow-click-delisted-row' = 'NoDelistedInteraction'
-        'whisper-relisted-placeholder' = 'NoDelistedInteraction'
-        'skip-dim-reset-on-refresh' = 'VisibleMatchesDimmedState'
-        'leave-orphan-delisted-on-redraw' = 'NoOrphanOrDuplicateVisible'
         'ignore-level-direction' = 'LevelSortReverses'
     }
     CreateRoleSyncFsm = [ordered]@{

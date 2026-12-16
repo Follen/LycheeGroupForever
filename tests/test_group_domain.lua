@@ -1018,15 +1018,14 @@ local function TestAdapters(eq, fixture)
     nativeRows[74].isDelisted = true
     Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 74)
     Advance(0)
-    Visible("72,74", "delisted row stays in place as a dimmed placeholder")
-    eq(group:GetResult(74).isDelisted, true, "delisted placeholder marked isDelisted")
-    eq(group:GetChangedResults()[74], true, "delisted placeholder emits single-row change")
+    Visible("72", "delisted row is removed immediately without leaving a zombie placeholder")
+    eq(group:GetResult(74), nil, "delisted row removed from cache")
+    eq(group:GetChangedResults()[74], true, "delisted row removal emits change")
 
     nativeIDs = { 71, 72, 73 }
     Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
     Advance(0.21)
-    Visible("72,74", "background list update keeps delisted placeholder and stable visible order")
-    eq(group:GetResult(74).isDelisted, true)
+    Visible("72", "background list update keeps surviving live rows in stable order")
 
     do
         local reads = bulkReads
@@ -1035,29 +1034,26 @@ local function TestAdapters(eq, fixture)
             Emit(event)
             eq(type(frame.scripts.OnUpdate), "function", event .. " queues decoration")
             Advance(0)
-            Visible("72,74", event .. " preserves the placeholder")
-            eq(group:GetResult(74).isDelisted, true)
+            Visible("72", event .. " keeps surviving live rows stable")
         end
         Emit("LFG_LIST_AVAILABILITY_UPDATE")
         eq(frame.scripts.OnUpdate, nil, "activity availability schedules no result work")
-        Visible("72,74")
+        Visible("72")
         A.Events:Emit("notes:changed", { [nativeRows[72].leaderName] = true })
         eq(type(frame.scripts.OnUpdate), "function")
         Advance(0)
-        Visible("72,74", "note changes preserve delisted rows")
+        Visible("72", "note changes preserve live order")
         eq(bulkReads, reads)
         nativeRows[72].comment = "unlocked"
         Emit("ADDON_RESTRICTION_STATE_CHANGED")
         Advance(0)
         Advance(0.21)
         eq(bulkReads, reads + 1)
-        Visible("72,74", "unlock keeps the placeholder")
+        Visible("72", "unlock keeps live rows")
         eq(group:GetResult(72).comment, "unlocked")
         nativeRows[74].isDelisted = false
         nativeIDs = { 74, 72, 71, 73, 74 }
         nativeRows[74].hasSelf = false
-        eq(group:WhisperResult(74, nativeRows[74].partyGUID, nativeRows[74].leaderName), false,
-            "reappearing native result cannot revive a dimmed whisper target")
         nativeRows[72].comment = "combined decoration"
         Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
         Emit("GUILD_ROSTER_UPDATE")
@@ -1066,8 +1062,7 @@ local function TestAdapters(eq, fixture)
         Advance(0.06)
         eq(bulkReads, reads + 2, "background plus decoration reads once")
         eq(group:GetResult(72).comment, "combined decoration")
-        Visible("72,74")
-        eq(group:GetResult(74).isDelisted, true, "native reappearance cannot resurrect a placeholder")
+        Visible("72,74", "relisted eligible row appends cleanly at the tail")
         nativeIDs = { 71, 72, 73 }
         nativeRows[72].comment = "combined rebuild"
         Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
@@ -1077,7 +1072,7 @@ local function TestAdapters(eq, fixture)
         eq(bulkReads, reads + 3, "explicit rebuild cannot swallow a background read")
         eq(group:GetResult(72).comment, "combined rebuild")
     end
-    Visible("72", "explicit filter redraw purges delisted placeholder")
+    Visible("72", "explicit filter redraw keeps live results only")
 
     nativeRows[74].isDelisted = false
     nativeIDs = { 71, 72, 73, 74 }

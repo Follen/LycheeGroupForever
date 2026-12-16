@@ -7,7 +7,6 @@ UI.Members = Members
 
 local roles = { "TANK", "HEALER", "DAMAGER" }
 local rank = { TANK = 1, HEALER = 2, DAMAGER = 3 }
-local soloRoleKeys = { TANK = "LEADER_ROLE_TANK", HEALER = "LEADER_ROLE_HEALER", DAMAGER = "LEADER_ROLE_DAMAGER" }
 local capacity = { 1, 1, 3 }
 local anonymous = { TANK = { role = "TANK" }, HEALER = { role = "HEALER" }, DAMAGER = { role = "DAMAGER" } }
 local none = {}
@@ -189,15 +188,6 @@ local function UpdateDecoration(slot, member, occupied, leaderKey, theme, wantBo
     slot.leader:SetShown(leader == true)
 end
 
-local function SoloHasRole(record, roleCounts, member, role)
-    local key = soloRoleKeys[role]
-    local advertised = record and record[key]
-    if advertised == true then return true end
-    if advertised == false then return false end
-    if roleCounts and roleCounts[key] == true then return true end
-    return Cmp.GetRole(member) == role
-end
-
 local function HideSlot(slot)
     slot.icon:Hide()
     slot.role:Hide()
@@ -205,23 +195,20 @@ local function HideSlot(slot)
     if slot.border then slot.border:Hide() end
 end
 
-local function SetSlot(slot, member, role, size, badgeSize, leaderKey, theme, wantBorder, wantCrown, isCircle, context, brightEmpty)
+local function SetSlot(slot, member, role, size, badgeSize, leaderKey, theme, wantBorder, wantCrown, isCircle, context)
     local occupied = member ~= nil
-    local bright = occupied or brightEmpty == true
-    if slot.occupied ~= occupied or slot.bright ~= bright then
+    if slot.occupied ~= occupied then
         slot.occupied = occupied
-        slot.bright = bright
         slot.role:ClearAllPoints()
         if occupied then
             slot.role:SetSize(badgeSize, badgeSize)
             slot.role:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", 1, -1)
         else
-            local roleSize = bright and math.max(16, size - 3) or size
-            slot.role:SetSize(roleSize, roleSize)
+            slot.role:SetSize(size, size)
             slot.role:SetPoint("CENTER", slot.icon, "CENTER", 0, 0)
         end
-        slot.role:SetDesaturated(not bright)
-        slot.role:SetAlpha(bright and 1 or .34)
+        slot.role:SetDesaturated(not occupied)
+        slot.role:SetAlpha(occupied and 1 or .34)
     end
     if occupied then UI:SetMemberIcon(slot.icon, member) end
     slot.icon:SetShown(occupied)
@@ -321,12 +308,11 @@ function Members:CreateRoster(parent, size, gap)
         ApplyScale()
     end
 
-    function frame:Update(members, roleCounts, maximum, _, leaderKey, numMembers, toggleKey, record)
+    function frame:Update(members, roleCounts, maximum, _, leaderKey, numMembers, toggleKey)
         members = members or none
         maximum = clean(maximum) or 5
         local countMembers = tonumber(clean(numMembers))
-        local isSolo = record ~= nil and countMembers == 1 and not record.isLychee
-        local party = isSolo or (maximum <= 5 and #members <= 5)
+        local party = maximum <= 5 and #members <= 5
         self.isParty = party
         ApplyScale()
         if toggleKey ~= self._toggleKey then
@@ -357,29 +343,6 @@ function Members:CreateRoster(parent, size, gap)
         local wantBorder = A:GetSetting("memberClassBorder") == true
         local wantCrown = A:GetSetting("memberLeaderMark") == true
         local isCircle = A:GetSetting("memberIconShape") == "circle"
-        if isSolo then
-            local soloMember = members[1]
-            if not soloMember then
-                soloMember = self._soloMember or {}
-                self._soloMember = soloMember
-                soloMember.class = record.leaderClass
-                soloMember.specID = record.leaderSpecID
-                soloMember.specName = record.leaderSpecName
-                soloMember.nameKey = record.leaderKey
-                soloMember.assignedRole = record.leaderRole
-                soloMember.isLeader = false
-            end
-            SetSlot(slots[1], soloMember, nil, size, badgeSize, nil, theme, wantBorder, false, isCircle, context, false)
-            local used = 1
-            for _, role in ipairs(roles) do
-                if used < 5 and SoloHasRole(record, roleCounts, soloMember, role) then
-                    used = used + 1
-                    SetSlot(slots[used], nil, role, size, badgeSize, nil, theme, wantBorder, false, isCircle, context, true)
-                end
-            end
-            for index = used + 1, 5 do HideSlot(slots[index]) end
-            return
-        end
         local used, present = 0, self.present or {}
         self.present = present
         for bucket = 1, 4 do

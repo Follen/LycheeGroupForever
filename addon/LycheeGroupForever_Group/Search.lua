@@ -114,6 +114,21 @@ function S:SubmitPendingFromClick()
     return self:StartFromClick(request.category, request.activities)
 end
 
+local function MatchesActiveCategory(category)
+    if not category then return false end
+    local _, ids = C_LFGList.GetSearchResults()
+    local idList = C.CleanValue(ids)
+    if type(idList) ~= "table" or #idList == 0 then return false end
+    for index = 1, math.min(5, #idList) do
+        local info = C.CleanValue(C_LFGList.GetSearchResultInfo(idList[index]))
+        local actIDs = type(info) == "table" and C.CleanValue(info.activityIDs)
+        local firstID = type(actIDs) == "table" and C.CleanValue(actIDs[1])
+        local act = firstID and G.Catalog:GetActivity(firstID)
+        if act and act.categoryID == category then return true end
+    end
+    return false
+end
+
 function S:Complete()
     if self.drainUntil then
         self.drainUntil = nil
@@ -122,8 +137,8 @@ function S:Complete()
         return
     end
     if not self:ClearInFlight() then
-        if G:HasViews("search") and self.state == "done" then
-            G.Results:QueueBackgroundRefresh()
+        if G:HasViews("search") and self.state == "done" and MatchesActiveCategory(self.category) then
+            G.Results:QueueFull()
         end
         return
     end

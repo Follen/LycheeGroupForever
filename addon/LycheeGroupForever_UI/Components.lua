@@ -301,31 +301,69 @@ function UI:SetMemberIcon(icon, member)
     end
 end
 
-function Components.CreateChip(parent, text, color)
+local lycheeChipBg = { 0.84, 0.24, 0.29, 0.22 }
+local lycheeChipText = { 0.98, 0.48, 0.52, 1 }
+
+function Components.CreateChip(parent, text, color, badgeId)
     local context = UI:GetContext()
-    local C = context.C
+    local C, theme = context.C, context.Theme
     local chip = CreateFrame("Frame", nil, parent)
-    C.Panel(chip, "secondaryContainer", 8)
+    chip.bg = C.Panel(chip, "secondaryContainer", 8)
+    chip.icon = C.Icon(chip, 16)
+    chip.icon:SetPoint("LEFT", 7, 0)
+    chip.icon:Hide()
     chip.label = C.Text(chip, "", "font12", color or "text")
     chip.label:SetPoint("CENTER")
+    function chip:LayoutFonts()
+        local textW = math.ceil(self.label:GetStringWidth())
+        if self.hasIcon then
+            self:SetSize(textW + 36, context:GetLineHeight("line18") + 6)
+        else
+            self:SetSize(textW + 16, context:GetLineHeight("line18") + 4)
+        end
+    end
+    function chip:SetBadge(id, value)
+        local isLychee = id == "lychee"
+        self.hasIcon = isLychee
+        if isLychee then
+            if self.bg and self.bg.SetColor then self.bg:SetColor(lycheeChipBg) end
+            if A.Media then self.icon:SetTexture(A.Media("lychee-logo.tga")) end
+            self.icon:Show()
+            self.label:ClearAllPoints()
+            self.label:SetPoint("LEFT", self.icon, "RIGHT", 4, 0)
+            context:Color(self.label, lycheeChipText)
+        else
+            if self.bg and self.bg.SetColor and theme.secondaryContainer then
+                self.bg:SetColor(theme.secondaryContainer)
+            end
+            self.icon:Hide()
+            self.label:ClearAllPoints()
+            self.label:SetPoint("CENTER")
+            context:Color(self.label, theme[Components.BadgeColor(id)] or theme.text)
+        end
+        context:SetText(self.label, value)
+        self:LayoutFonts()
+    end
     function chip:SetLabel(value)
         context:SetText(self.label, value)
         self:LayoutFonts()
     end
-    function chip:LayoutFonts()
-        self:SetSize(math.ceil(self.label:GetStringWidth()) + 16, context:GetLineHeight("line18") + 4)
-    end
     context.fontLayouts[chip] = true
-    chip:SetLabel(text)
+    if badgeId ~= nil then
+        chip:SetBadge(badgeId, text)
+    else
+        chip:SetLabel(text)
+    end
     return chip
 end
 
 function Components.BadgeColor(id)
+    if id == "lychee" then return "brand" end
     if id == "positive" or id == "recommended" then return "good" end
     if id == "caution" or id == "blocked" then return "warning" end
     return "muted"
 end
 
 function Components.CreateBadge(parent, id, label)
-    return Components.CreateChip(parent, label, Components.BadgeColor(id))
+    return Components.CreateChip(parent, label, Components.BadgeColor(id), id)
 end

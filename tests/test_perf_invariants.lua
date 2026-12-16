@@ -255,14 +255,13 @@ local function TestResultsPooling(eq)
     infoByID[201].isDelisted = true
     g.Results:QueueUpdate(201)
     g.Results:Flush()
-    eq(g.Results:GetRawResult(201) == delistedRow, true, "delisted visible row stays pooled in place")
-    eq(delistedRow.isDelisted, true, "delisted visible row flagged isDelisted")
-    eq(g.Results:GetIDsForNote(newLeaderKey)[201], true, "delisted placeholder retains leader index until purge")
-    g.Results:SetFilters({ tank = true })
-    g.Results:Flush()
-    eq(g.Results:GetRawResult(201), nil, "explicit filter redraw purges delisted placeholder")
-    eq(g.Results:GetIDsForNote(newLeaderKey)[201], nil, "purged delisted placeholder releases leader index")
+    eq(g.Results:GetRawResult(201), nil, "delisted visible row removed immediately")
+    eq(g.Results:GetView().byID[201], nil, "delisted visible row removed from view")
+    eq(g.Results:GetIDsForNote(newLeaderKey)[201], nil, "delisted row releases leader index immediately")
     infoByID[201].isDelisted = false
+    g.Results:QueueBackgroundRefresh()
+    g.Results:Flush()
+    eq(g.Results:GetRawResult(201) == delistedRow, true, "relisted row reuses pooled table")
 
     do
         local notifications = 0
@@ -273,14 +272,10 @@ local function TestResultsPooling(eq)
             notifications = notifications + 1
             eq(guid, infoByID[201].partyGUID)
             local view = g.Results:GetView()
-            eq(view.total, 2, "publish the complete view before notifying applications")
+            eq(view.total, 2, "publish the compacted view before notifying applications")
             eq(view.byID[202].id, 202)
-            if notifications == 1 then
-                eq(view.byID[201].isDelisted, true)
-            else
-                eq(view.byID[201], nil, "resume releases the placeholder before calling the observer")
-                eq(#view.rows, 1)
-            end
+            eq(view.byID[201], nil, "delisted listing removed before calling observer")
+            eq(#view.rows, 1)
         end }
         searchIDs = { 201, 202 }
         infoByID[201].isDelisted = true

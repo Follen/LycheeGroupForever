@@ -510,7 +510,7 @@ UI.Pages.find = function(host, container, ctx)
     intentBar:SetPoint("TOPLEFT", 24, -84)
     intentBar:SetPoint("TOPRIGHT", -24, -84)
     C.Panel(intentBar, "surfaceContainer", 12)
-    local intent = C.Segmented(intentBar, 306, {
+    local intent = C.Segmented(intentBar, 336, {
         { "team", UI:T("findTeam") }, { "solo", UI:T("findSolo") }, { "lychee", UI:T("findLychee") },
     }, function(value) page:Apply({ intent = value }) end, { height = 36 })
     if type(intent.fill) == "table" and intent.fill.SetColor and theme.surfaceLow then
@@ -905,11 +905,11 @@ UI.Pages.find = function(host, container, ctx)
         local show = isLychee == true
         if row._titleX == titleCell.x and row._titleW == titleCell.width and row._titleLychee == show then return end
         row._titleX, row._titleW, row._titleLychee = titleCell.x, titleCell.width, show
-        local inset = show and 36 or 12
+        local inset = show and 38 or 12
         if row.lycheeBadge then
             if show then
                 row.lycheeBadge:ClearAllPoints()
-                row.lycheeBadge:SetPoint("LEFT", row, "LEFT", titleCell.x + 10, 0)
+                row.lycheeBadge:SetPoint("LEFT", row, "LEFT", titleCell.x + 8, 0)
                 row.lycheeBadge:Show()
             else
                 row.lycheeBadge:Hide()
@@ -1056,7 +1056,7 @@ UI.Pages.find = function(host, container, ctx)
                 if not ok and err then UI:ShowNotice(err) end
             else self:Whisper(result) end
         end)
-        row.lycheeBadge = C.Icon(row, 20)
+        row.lycheeBadge = C.Icon(row, 26)
         row.lycheeBadge:SetTexture(A.Media("lychee-logo.tga"))
         row.lycheeBadge:Hide()
         row.marks = UI.Members:CreateMarks(row)
@@ -1198,7 +1198,7 @@ UI.Pages.find = function(host, container, ctx)
         if not available then return end
         local intentVal = page.cachedFilters and page.cachedFilters.intent or "team"
         local reserve = intentVal == "lychee" and (page.applyWidth or 320) or (intentVal == "solo" and 326 or 274)
-        local width = math.min(312, math.max(246, available - reserve))
+        local width = math.min(336, math.max(276, available - reserve))
         if page.intentWidth ~= width then
             page.intentWidth = width
             intent:SetWidth(width)

@@ -30,7 +30,7 @@ local revisionCounter = 0
 local rowPool, memberPool, countsPool, setPool = {}, {}, {}, {}
 local MAX_ROW_POOL, MAX_MEMBER_POOL, MAX_SET_POOL = 256, 1024, 768
 local scratchSeen, scratchNames, scratchPlayer, scratchLiveIDs = {}, {}, {}, {}
-local appendRows, delistedGUIDs = {}, {}
+local appendRows, delistedGUIDs, removedVisible = {}, {}, {}
 local viewCache = { rows = visible, byID = visibleByID, changedKeys = changed, total = 0 }
 
 local function Pop(pool)
@@ -611,6 +611,7 @@ local function Rebuild()
     Wipe(nextPos)
     Wipe(nextRev)
     Wipe(nextChanged)
+    Wipe(removedVisible)
     for index = 1, #visible do
         local row = visible[index]
         local id = row.id
@@ -660,6 +661,7 @@ function R:Reset(nextCategory)
     Wipe(visibleByID)
     Wipe(prevPos)
     Wipe(prevRev)
+    Wipe(removedVisible)
     changed, nextChanged = nextChanged, changed
     viewCache.rows, viewCache.byID, viewCache.changedKeys, viewCache.total = visible, visibleByID, changed, total
     if next(changed) then G:Notify("results", changed) end
@@ -736,21 +738,9 @@ end
 
 local function Delist(id, row, guid)
     if row then
-        if row.isDelisted then return end
         guid = guid or row.partyGUID
-        if visibleByID[id] then
-            ReleasePartyFacts(id)
-            row.classes, row.specs = nil, nil
-            if type(row.comment) == "string" and row.comment:find("|K", 1, true)
-                and C_LFGList.GetSearchResultInfo(id) == nil then
-                row.comment = nil
-            end
-            row.isDelisted, row.filterMismatch = true, nil
-            revisionCounter = revisionCounter + 1
-            row.rev = revisionCounter
-        else
-            RemoveRecord(id, row)
-        end
+        if visibleByID[id] then removedVisible[id] = true end
+        RemoveRecord(id, row)
     end
     if guid and G.Apply then delistedGUIDs[#delistedGUIDs + 1] = guid end
 end
@@ -797,8 +787,7 @@ local function SyncResults(mode, pending)
     end
     for id, row in pairs(records) do
         if not scratchLiveIDs[id] then
-            if mode == "background" and visibleByID[id] then Delist(id, row)
-            else RemoveRecord(id, row) end
+            Delist(id, row)
         end
     end
 end
@@ -817,17 +806,37 @@ local function PublishStableUpdates(onlyIDs)
     local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
     local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
     Wipe(nextChanged)
+    if next(removedVisible) then
+        Wipe(visibleAlt)
+        Wipe(visibleByIDAlt)
+        Wipe(nextPos)
+        Wipe(nextRev)
+        local count = 0
+        for index = 1, #visible do
+            local row = visible[index]
+            local id = row.id
+            if id and records[id] == row then
+                count = count + 1
+                visibleAlt[count], visibleByIDAlt[id], nextPos[id], nextRev[id] = row, row, count, prevRev[id]
+                if prevPos[id] ~= count then nextChanged[id] = true end
+            end
+        end
+        for id in pairs(removedVisible) do nextChanged[id] = true end
+        Wipe(removedVisible)
+        visible, visibleAlt = visibleAlt, visible
+        visibleByID, visibleByIDAlt = visibleByIDAlt, visibleByID
+        prevPos, nextPos = nextPos, prevPos
+        prevRev, nextRev = nextRev, prevRev
+    end
     for id in pairs(onlyIDs or records) do
         local row = records[id]
         if row then
-            if not row.isDelisted then
-                DecorateRow(row, needRoles, needParty, needClassRoles, notes)
-                local matches = F.Matches(row, filters, scratchPlayer, blockedSet)
-                if visibleByID[id] then
-                    SetMismatch(row, not matches or nil)
-                elseif matches then
-                    appendRows[#appendRows + 1] = row
-                end
+            DecorateRow(row, needRoles, needParty, needClassRoles, notes)
+            local matches = F.Matches(row, filters, scratchPlayer, blockedSet)
+            if visibleByID[id] then
+                SetMismatch(row, not matches or nil)
+            elseif matches then
+                appendRows[#appendRows + 1] = row
             end
             if visibleByID[id] and prevRev[id] ~= row.rev then
                 prevRev[id], nextChanged[id] = row.rev, true
@@ -842,7 +851,7 @@ local function PublishStableUpdates(onlyIDs)
         nextChanged[id], appendRows[index] = true, nil
     end
     changed, nextChanged = nextChanged, changed
-    viewCache.changedKeys, viewCache.total = changed, total
+    viewCache.rows, viewCache.byID, viewCache.changedKeys, viewCache.total = visible, visibleByID, changed, total
     if next(changed) then G:Notify("results", changed) end
 end
 
