@@ -9,10 +9,26 @@ local templates, marks, pending = {}, {}, {}
 local count, timer, deadline = 0
 local roleKeys = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
 
+local function FormatRoleLabel(explicitRole, roles)
+    if explicitRole and roleKeys[explicitRole] then return A:T(roleKeys[explicitRole]) end
+    if roles then
+        local out
+        if roles.tank then out = A:T("tank") end
+        if roles.healer then
+            local h = A:T("healer")
+            out = out and (out .. "/" .. h) or h
+        end
+        if roles.dps then
+            local d = A:T("dps")
+            out = out and (out .. "/" .. d) or d
+        end
+        if out then return out end
+    end
+    return A:T("dps")
+end
+
 local function Render(parts, context)
-    local roles = G:GetRoles()
-    local role = roleKeys[context.role] or (roles and roles.tank and "tank" or roles and roles.healer and "healer" or "dps")
-    local label = A:T(role)
+    local label = FormatRoleLabel(context.role, G:GetRoles())
     local ilvl = A.Platform.WorldData.GetPlayerItemLevel()
     local lvl = tonumber(C.CleanValue(UnitLevel("player"))) or 0
     local className = C.CleanValue(UnitClass("player")) or ""

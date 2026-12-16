@@ -541,50 +541,36 @@ UI.Pages.find = function(host, container, ctx)
         host:OpenAutoWhisper(isSolo and "solo" or "find")
     end, { variant = "text", height = 32 })
     template:SetPoint("RIGHT", -8, 0)
-    local quickRole = CreateFrame("Frame", nil, intentBar)
-    quickRole:SetSize(208, 36)
-    C.Panel(quickRole, "surfaceLow", 8)
-    quickRole.buttons = {}
-    local quickRoleEntries = {
-        { false, nil, UI:T("anyRole") },
-        { "TANK", "tank", nil },
-        { "HEALER", "healer", nil },
-        { "DAMAGER", "dps", nil },
-    }
-    local function ShowQuickRoleTip(anchor)
-        if not host.ShowHintTooltip then return end
-        local isSolo = page.cachedFilters and page.cachedFilters.intent == "solo"
-        host:ShowHintTooltip(anchor, UI:T(isSolo and "soloRoleTipTitle" or "teamRoleTipTitle"),
-            UI:T(isSolo and "soloRoleTipDesc" or "teamRoleTipDesc"))
-    end
-    local function HideQuickRoleTip()
+    local function HideBarTip()
         if host.HideTooltip then host:HideTooltip(true) end
     end
-    for index, entry in ipairs(quickRoleEntries) do
-        local token, filterKey, label = entry[1], entry[2], entry[3]
-        local button = C.Button(quickRole, label or "", 47, function()
+    local soloRole = CreateFrame("Frame", nil, intentBar)
+    soloRole:SetSize(208, 36)
+    C.Panel(soloRole, "surfaceLow", 8)
+    soloRole.buttons = {}
+    local soloRoleEntries = {
+        { false, UI:T("anyRole") },
+        { "TANK", nil },
+        { "HEALER", nil },
+        { "DAMAGER", nil },
+    }
+    for index, entry in ipairs(soloRoleEntries) do
+        local token, label = entry[1], entry[2]
+        local button = C.Button(soloRole, label or "", 47, function()
             local current = page.group:GetFilters()
-            if current.intent == "solo" then
-                local nextSet = {}
-                if token then
-                    local existing = current.soloRole
-                    if type(existing) == "table" then
-                        for k, v in pairs(existing) do if v then nextSet[k] = true end end
-                    elseif type(existing) == "string" then
-                        nextSet[existing] = true
-                    end
-                    nextSet[token] = not nextSet[token] or nil
+            local nextSet = {}
+            if token then
+                local existing = current.soloRole
+                if type(existing) == "table" then
+                    for k, v in pairs(existing) do if v then nextSet[k] = true end end
+                elseif type(existing) == "string" then
+                    nextSet[existing] = true
                 end
-                page:Apply({ soloRole = nextSet })
-            else
-                if not filterKey then
-                    page:Apply({ tank = false, healer = false, dps = false })
-                else
-                    page:Apply({ [filterKey] = not (current[filterKey] == true) })
-                end
+                nextSet[token] = not nextSet[token] or nil
             end
+            page:Apply({ soloRole = nextSet })
         end, { variant = "compact", height = 28, radius = 6, selectionFill = true })
-        button.value, button.filterKey = token, filterKey
+        button.value = token
         button:SetPoint("LEFT", 4 + (index - 1) * 51, 0)
         if token then
             if button.label then button.label:Hide() end
@@ -596,35 +582,81 @@ UI.Pages.find = function(host, container, ctx)
             button.label:SetWidth(42)
             if button.label.SetJustifyH then button.label:SetJustifyH("CENTER") end
         end
-        button:HookScript("OnEnter", function() ShowQuickRoleTip(quickRole) end)
-        button:HookScript("OnLeave", HideQuickRoleTip)
-        quickRole.buttons[index] = button
+        button:HookScript("OnEnter", function()
+            if host.ShowHintTooltip then
+                host:ShowHintTooltip(soloRole, UI:T("soloRoleTipTitle"), UI:T("soloRoleTipDesc"))
+            end
+        end)
+        button:HookScript("OnLeave", HideBarTip)
+        soloRole.buttons[index] = button
     end
-    function quickRole:Sync(current)
-        local isSolo = current and current.intent == "solo"
-        if isSolo then
-            local src = current.soloRole
-            local active = type(src) == "table" and src or (type(src) == "string" and { [src] = true } or nil)
-            local anySelected = active and next(active) ~= nil
-            for _, button in ipairs(self.buttons) do
+    function soloRole:Sync(current)
+        local src = current and current.soloRole
+        local active = type(src) == "table" and src or (type(src) == "string" and { [src] = true } or nil)
+        local anySelected = active and next(active) ~= nil
+        for _, button in ipairs(self.buttons) do
+            if button.SetActive then
                 if button.value then
                     button:SetActive(anySelected and active[button.value] == true)
                 else
                     button:SetActive(not anySelected)
                 end
             end
-        else
-            local anySelected = current and (current.tank == true or current.healer == true or current.dps == true) or false
-            for _, button in ipairs(self.buttons) do
-                if button.filterKey then
-                    button:SetActive(current and current[button.filterKey] == true or false)
-                else
-                    button:SetActive(not anySelected)
-                end
+        end
+    end
+    soloRole:SetPoint("RIGHT", template, "LEFT", -4, 0)
+
+    local myRoles = CreateFrame("Frame", nil, intentBar)
+    myRoles:SetSize(156, 36)
+    C.Panel(myRoles, "surfaceLow", 8)
+    myRoles.buttons = {}
+    for index, entry in ipairs(roleSpecs) do
+        local key, token = entry[1], entry[2]
+        local button = C.Button(myRoles, "", 46, function()
+            local saved, canTank, canHealer, canDPS = ReadSavedApplyRoles(page.group)
+            local avail = { tank = canTank, healer = canHealer, dps = canDPS }
+            if not avail[key] then return end
+            local chosen = {
+                tank = avail.tank and saved.tank == true or false,
+                healer = avail.healer and saved.healer == true or false,
+                dps = avail.dps and saved.dps == true or false,
+            }
+            chosen[key] = not chosen[key]
+            if not (chosen.tank or chosen.healer or chosen.dps) then return end
+            SaveApplyPreferences(page.group, chosen)
+            page:SyncApplications()
+        end, { variant = "compact", height = 28, radius = 6, selectionFill = true })
+        button.roleKey, button.roleToken = key, token
+        button:SetPoint("LEFT", 4 + (index - 1) * 51, 0)
+        if button.label then button.label:Hide() end
+        local icon = C.Icon(button, 18)
+        UI:SetRoleIcon(icon, token)
+        icon:SetPoint("CENTER")
+        button.icon = icon
+        button:HookScript("OnEnter", function()
+            if host.ShowHintTooltip then
+                host:ShowHintTooltip(myRoles, UI:T("teamRoleTipTitle"), UI:T("teamRoleTipDesc"))
+            end
+        end)
+        button:HookScript("OnLeave", HideBarTip)
+        myRoles.buttons[index] = button
+    end
+    function myRoles:Sync(saved, canTank, canHealer, canDPS)
+        local avail = { tank = canTank == true, healer = canHealer == true, dps = canDPS == true }
+        for _, button in ipairs(self.buttons) do
+            local key = button.roleKey
+            local ok = avail[key] == true
+            local active = ok and saved and saved[key] == true
+            if button.SetEnabled then button:SetEnabled(ok) end
+            if button.SetActive then button:SetActive(active) end
+            if button.icon then
+                if button.icon.SetDesaturated then button.icon:SetDesaturated(not ok) end
+                if button.icon.SetAlpha then button.icon:SetAlpha(not ok and 0.28 or (active and 1 or 0.65)) end
             end
         end
     end
-    quickRole:SetPoint("RIGHT", template, "LEFT", -4, 0)
+    myRoles:SetPoint("RIGHT", template, "LEFT", -4, 0)
+
     local autoAccept = C.Check(intentBar, UI:T("autoAcceptInvite"), function(value)
         if page.group and page.group.isGuideSandbox then
             page.group.sandboxAutoAccept = value == true
@@ -646,7 +678,7 @@ UI.Pages.find = function(host, container, ctx)
         end
         A:SetSetting("autoApply", value == true)
         if value == true and not A:GetSetting("applyRoleTank") and not A:GetSetting("applyRoleHealer")
-            and not A:GetSetting("applyRoleDPS") and (A:GetSetting("applyNote") or "") == "" then
+            and not A:GetSetting("applyRoleDps") and (A:GetSetting("applyNote") or "") == "" then
             page:OpenApplySettings()
         end
     end)
@@ -666,7 +698,7 @@ UI.Pages.find = function(host, container, ctx)
             host:ShowHintTooltip(btn, UI:T("autoApplyTipTitle"), UI:T("autoApplyTipDesc"))
         end
     end)
-    applyRoleButton:HookScript("OnLeave", HideQuickRoleTip)
+    applyRoleButton:HookScript("OnLeave", HideBarTip)
     applyRoleButton.roleIcons = {}
     for index, entry in ipairs(roleSpecs) do
         local icon = C.Icon(applyRoleButton, 15)
@@ -1164,8 +1196,8 @@ UI.Pages.find = function(host, container, ctx)
 
     local function FitIntent(available)
         if not available then return end
-        local lychee = page.cachedFilters and page.cachedFilters.intent == "lychee"
-        local reserve = lychee and (page.applyWidth or 320) or 326
+        local intentVal = page.cachedFilters and page.cachedFilters.intent or "team"
+        local reserve = intentVal == "lychee" and (page.applyWidth or 320) or (intentVal == "solo" and 326 or 274)
         local width = math.min(312, math.max(246, available - reserve))
         if page.intentWidth ~= width then
             page.intentWidth = width
@@ -1177,7 +1209,8 @@ UI.Pages.find = function(host, container, ctx)
         local isSandbox = self.group and self.group.isGuideSandbox == true
         autoAccept:SetValue(isSandbox and (self.group.sandboxAutoAccept == true) or (A:GetSetting("autoAcceptInvite") == true))
         autoApply:SetValue(isSandbox and (self.group.sandboxAutoApply == true) or (A:GetSetting("autoApply") == true))
-        local savedRoles = ReadSavedApplyRoles(self.group)
+        local savedRoles, canTank, canHealer, canDPS = ReadSavedApplyRoles(self.group)
+        myRoles:Sync(savedRoles, canTank, canHealer, canDPS)
         local shown = 0
         for _, entry in ipairs(roleSpecs) do
             local key = entry[1]
@@ -1435,10 +1468,13 @@ UI.Pages.find = function(host, container, ctx)
         local solo = intentVal == "solo"
         local lychee = intentVal == "lychee"
         intent:SetValue(intentVal)
-        quickRole:Sync(current)
+        soloRole:Sync(current)
+        local savedRoles, canTank, canHealer, canDPS = ReadSavedApplyRoles(self.group)
+        myRoles:Sync(savedRoles, canTank, canHealer, canDPS)
         ctx:SetText(template.label, UI:T(solo and "inviteTemplate" or "whisperTemplate"))
         FitIntent(self.intentAvailable)
-        quickRole:SetShown(not lychee)
+        soloRole:SetShown(solo)
+        myRoles:SetShown(not solo and not lychee)
         template:SetShown(not lychee)
         applyRoleButton:SetShown(lychee)
         autoAccept:SetShown(lychee)
