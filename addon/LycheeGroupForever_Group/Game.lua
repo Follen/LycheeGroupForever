@@ -160,8 +160,9 @@ function Game:RefreshSubscriptions()
     local watchListing = creating or G.Listing:IsPending()
     local watchApply = G.Apply and G.Apply:NeedsEvents() or false
     local watchApps = G.Apply and G.Apply:HasActiveApplications() or false
-    local watchWhispers = G.WhisperMonitor and G.WhisperMonitor:IsActive() or false
-    local needRoster = creating or watchWhispers
+    local watchCreate = G.WhisperMonitor and G.WhisperMonitor:IsActive() or false
+    local watchWhispers = watchCreate or G:HasViews("contacts") or G:GetContactCounts() > 0
+    local needRoster = creating or watchCreate
     local watchAuthority = not needRoster and G.Listing:IsActive()
 
     SetEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED", watchSearch)

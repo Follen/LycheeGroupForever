@@ -199,6 +199,7 @@ function App:ApplyToResult(id, guid, leader, roles, note)
         if code == 11 then return false, A:T("chatLocked") end
         return false, G:T("applyFailed")
     end
+    G.WhisperMonitor:Track(row, target)
     SchedulePrune()
     G.Game:RefreshSubscriptions()
     G:Notify("applications")
@@ -355,6 +356,14 @@ function App:OnRosterChanged()
         G:Notify("applicants")
         if A.Floating and A.Floating.initialized then A.Floating:Update() end
     end
+end
+
+function App:GetApplicantIndex()
+    return state.applicants, state.applicantOrder
+end
+
+function App:GetApplicationIndex()
+    return state.applications
 end
 
 function App:GetApplicationForGUID(partyGUID)

@@ -102,14 +102,14 @@ $mutations = [ordered]@{
         'skip-host-onhide-stop' = 'ClosedHostTerminatesSandbox'
     }
     WhisperMonitorFsm = [ordered]@{
-        'keep-whisper-events-when-inactive' = 'WhisperEventsRequireActiveManagedListing'
+        'keep-whisper-events-when-inactive' = 'WhisperSubscriptionsExact'
         'omit-authority-watch' = 'AuthorityWatchedWhenUnmanagedActive'
-        'keep-inbox-on-delist' = 'InactiveListingClearsInbox'
+        'keep-inbox-on-delist' = 'InactiveClearsCreateOnly'
         'skip-unread-decrement-on-evict' = 'UnreadCountExact'
         'skip-sender-cap' = 'OrderAndCapsValid'
         'reunread-invited-on-incoming' = 'JoinedAndInvitedMonotonic'
         'create-thread-on-outgoing' = 'ExcludedSendersNeverCaptured'
-        'accept-applicant-whisper' = 'ExcludedSendersNeverCaptured'
+        'drop-applicant-whisper' = 'ExcludedSendersNeverCaptured'
     }
     StableResultsFsm = [ordered]@{
         'solo-beacon' = 'RecruitIsTeam'

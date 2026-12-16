@@ -2,13 +2,20 @@ local _, G = ...
 local A = _G.LycheeGroupForever
 local C, I, roster = A.Platform.Compat, A.Platform.Identity, A.Platform.Roster
 local Inbox = G.WhisperInbox
-local state = Inbox.NewState()
+local state, contacts = Inbox.NewState(), Inbox.NewState()
+Inbox.SetListingState(contacts, true, true)
+local incoming, rosterKeys = {}, {}
+local revision = 0
 local Monitor = {}
 G.WhisperMonitor = Monitor
 
 local function Notify(changed)
-    if changed then G:Notify("whispers") end
+    if changed then revision = revision + 1; G:Notify("whispers") end
     return changed
+end
+
+function Monitor:Invalidate()
+    revision = revision + 1
 end
 
 function Monitor:IsActive()
@@ -16,8 +23,11 @@ function Monitor:IsActive()
 end
 
 function Monitor:SyncListing()
-    local active = G.Listing:IsActive()
-    if Inbox.SetListingState(state, active, active and G.Listing:CanManage()) then
+    local listing = G.Listing:GetView()
+    local active = listing ~= nil
+    local replaced = listing and state.epoch ~= listing.listingEpoch
+    if replaced then Inbox.Clear(state); state.epoch = listing.listingEpoch end
+    if Inbox.SetListingState(state, active, active and G.Listing:CanManage()) or replaced then
         G.Game:RefreshSubscriptions()
         Notify(true)
     end
@@ -28,42 +38,46 @@ function Monitor:Initialize()
 end
 
 function Monitor:OnWhisperIncoming(text, sender, _, _, _, specialFlags, _, _, _, _, _, guid)
-    if not self:IsActive() or C.InChatLockdown() then return end
+    if C.InChatLockdown() then return end
     specialFlags = C.CleanValue(specialFlags, "")
     if specialFlags == "GM" or specialFlags == "DEV" then return end
     text, sender, guid = C.CleanValue(text), C.CleanValue(sender), C.CleanValue(guid)
     if type(text) ~= "string" or text == "" then return end
     local key = I.CanonicalKey(sender)
-    if not key or I.IsPlayerMe(sender) or G.Apply:HasApplicant(key) then return end
+    if not key or I.IsPlayerMe(sender) or (A.BlockedLeaders and A.BlockedLeaders:IsBlocked(key)) then return end
+    local box = contacts.byKey[key] and not G.Apply:HasApplicant(key) and contacts or state
+    if box == state and not self:IsActive() then return end
     for _, member in ipairs(roster:Get()) do
         if member.nameKey == key then return end
     end
     local target = I.BuildWhisperTarget(sender)
     if not target then return end
-    local class = C.GetPlayerClassByGUID(guid)
-    if not class and not (state.byKey[key] and state.byKey[key].classFile) then
-        for id in pairs(G.Results:GetIDsForNote(key)) do
-            local row = G.Results:GetRawResult(id)
-            if row and row.leaderClass then class = row.leaderClass; break end
-        end
-    end
-    Notify(Inbox.ReceiveIncoming(state, {
-        key = key, name = key, whisperTarget = target, text = text, guid = guid, classFile = class,
-    }, GetTime()))
+    incoming.key, incoming.name, incoming.whisperTarget = key, key, target
+    incoming.text, incoming.guid = text, guid
+    incoming.classFile = C.GetPlayerClassByGUID(guid) or G.Results:ClassForLeader(key)
+    Notify(Inbox.ReceiveIncoming(box, incoming, GetTime()))
+    incoming.text = nil
 end
 
 function Monitor:OnWhisperOutgoing(text, target)
-    if not self:IsActive() or C.InChatLockdown() then return end
+    if C.InChatLockdown() then return end
     text, target = C.CleanValue(text), C.CleanValue(target)
-    if type(text) == "string" and text ~= "" then
-        Notify(Inbox.RecordOutgoing(state, I.CanonicalKey(target), text, GetTime()))
-    end
+    if type(text) ~= "string" or text == "" then return end
+    local key = I.CanonicalKey(target)
+    local contact, sender = contacts.byKey[key], state.byKey[key]
+    local box = contact and contacts or state
+    if sender and (sender.sending == text or G.Apply:HasApplicant(key) and not (contact and contact.sending == text)) then box = state end
+    local entry = box.byKey[key]
+    if not entry then return end
+    entry.sending = nil
+    Notify(Inbox.RecordOutgoing(box, key, text, GetTime()))
 end
 
 function Monitor:OnRosterChanged()
     self:SyncListing()
     if not self:IsActive() or #state.order == 0 then return end
-    local keys = {}
+    local keys = rosterKeys
+    for key in pairs(keys) do keys[key] = nil end
     for _, member in ipairs(roster:Get()) do
         if member.nameKey then keys[member.nameKey] = true end
     end
@@ -82,9 +96,15 @@ end
 function Monitor:ReplySender(key, text)
     if not self:IsActive() or not G.Listing:CanManage() then return false, G:T("listingPermission") end
     local entry = state.byKey[key]
+    local applicant = G.Apply:GetApplicantIndex()[key]
+    if not entry and applicant then
+        entry = Inbox.Track(state, key, applicant.name, I.BuildWhisperTarget(applicant.name))
+    end
     text = C.CleanValue(text)
     if not entry or type(text) ~= "string" then return false, A:T("whisperUnavailable") end
-    local ok, err = C.SendWhisper(entry.whisperTarget, text:match("^%s*(.-)%s*$"))
+    entry.sending = text:match("^%s*(.-)%s*$")
+    local ok, err = C.SendWhisper(entry.whisperTarget, entry.sending)
+    if not ok then entry.sending = nil end
     if ok then Notify(Inbox.MarkRead(state, key)) end
     return ok, err
 end
@@ -116,4 +136,129 @@ function Monitor:GetEntries(filterMode)
         end
     end
     return entries
+end
+
+local function ActiveFor(key)
+    local selected
+    for _, app in pairs(G.Apply:GetApplicationIndex()) do
+        if app.leaderKey == key and (app.status == "applied" or app.status == "invited")
+            and (not selected or app.appliedAt > selected.appliedAt) then selected = app end
+    end
+    return selected
+end
+
+function Monitor:Track(row, target)
+    local key = I.CanonicalKey(row.leaderName)
+    local entry = Inbox.Track(contacts, key, row.leaderName, target, ActiveFor)
+    entry.resultID, entry.partyGUID, entry.activityID = row.id, row.partyGUID, row.activityID
+    entry.activityName, entry.classFile, entry.isSolo = row.activityName, row.leaderClass, row.isSolo
+    G.Game:RefreshSubscriptions()
+    Notify(true)
+    return entry
+end
+
+function Monitor:ContactCounts()
+    return #contacts.order, contacts.unreadCount, G.Apply:GetActiveApplicationCount()
+end
+
+function Monitor:Contact(key)
+    return contacts.byKey[key]
+end
+
+function Monitor:ReadContact(key)
+    return Notify(Inbox.MarkRead(contacts, key))
+end
+
+function Monitor:DismissContact(key, blocked)
+    if not blocked and ActiveFor(key) then return false end
+    if not Inbox.RemoveSender(contacts, key) then return false end
+    G.Game:RefreshSubscriptions()
+    return Notify(true)
+end
+
+function Monitor:RemoveBlocked()
+    for i = #contacts.order, 1, -1 do
+        local key = contacts.order[i]
+        if A.BlockedLeaders:IsBlocked(key) then self:DismissContact(key, true) end
+    end
+end
+
+function Monitor:ReplyContact(key, text)
+    local entry = contacts.byKey[key]
+    if not entry or type(text) ~= "string" then return false end
+    entry.sending = text:match("^%s*(.-)%s*$")
+    local ok, reason = C.SendWhisper(entry.whisperTarget, entry.sending)
+    if ok then self:ReadContact(key) else entry.sending = nil end
+    return ok, reason
+end
+
+local function NewView()
+    return { keys = {}, byKey = {}, changedKeys = {}, pool = {}, revision = 0 }
+end
+
+local findView, createView = NewView(), NewView()
+local function Reset(view)
+    for i = #view.keys, 1, -1 do
+        local key = view.keys[i]
+        view.byKey[key], view.changedKeys[key], view.keys[i] = nil, nil, nil
+    end
+    view.revision = revision
+end
+
+local function Insert(view, key, thread, applicant, application)
+    local i = #view.keys + 1
+    local item = view.pool[i]
+    if not item then item = {}; view.pool[i] = item end
+    item.key, item.thread, item.applicant, item.application = key, thread, applicant, application
+    item.name = applicant and applicant.name or thread.name
+    item.status = applicant and applicant.status or thread.status
+    item.role = thread and thread.role
+    item.level = applicant and applicant.level or thread and thread.level
+    item.classFile = applicant and applicant.classFile or thread and thread.classFile
+    item.ilvl = applicant and applicant.ilvl
+    item.roles = applicant and applicant.roles
+    item.lastAt = thread and thread.lastAt or applicant and applicant.receivedAt or 0
+    view.keys[i], view.byKey[key], view.changedKeys[key] = key, item, true
+end
+
+function Monitor:ContactsView(tab)
+    local view = findView
+    Reset(view)
+    for _, key in ipairs(contacts.order) do
+        local entry = contacts.byKey[key]
+        if tab == "applications" then
+            for guid, app in pairs(G.Apply:GetApplicationIndex()) do
+                if app.leaderKey == key and (app.status == "applied" or app.status == "invited") then
+                    Insert(view, guid, entry, nil, app)
+                end
+            end
+        elseif tab ~= "unread" or entry.status == "unread" then
+            Insert(view, key, entry, nil, ActiveFor(key))
+        end
+    end
+    return view
+end
+
+local roleFlags = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
+local function Include(thread, applicant, role, uninvited)
+    local status = applicant and applicant.status or thread.status
+    if uninvited and (status == "invited" or status == "joined") then return false end
+    if not roleFlags[role] then return true end
+    if applicant and applicant.roles then return applicant.roles[roleFlags[role]] end
+    return thread and thread.role == role
+end
+
+function Monitor:IncomingView(role, uninvited)
+    local view = createView
+    Reset(view)
+    local applicants, order = G.Apply:GetApplicantIndex()
+    for _, key in ipairs(order) do
+        local entry, applicant = state.byKey[key], applicants[key]
+        if Include(entry, applicant, role, uninvited) then Insert(view, key, entry, applicant) end
+    end
+    for _, key in ipairs(state.order) do
+        local entry = state.byKey[key]
+        if not applicants[key] and Include(entry, nil, role, uninvited) then Insert(view, key, entry) end
+    end
+    return view
 end

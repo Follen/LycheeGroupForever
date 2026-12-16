@@ -718,6 +718,16 @@ function R:NoteChanged(key)
     if key == nil or leaderIDs[key] then self:QueueDecorations() end
 end
 
+function R:ClassForLeader(key)
+    local ids = leaderIDs[key]
+    if ids then
+        for id in pairs(ids) do
+            local row = self:GetRawResult(id)
+            if row and row.leaderClass then return row.leaderClass end
+        end
+    end
+end
+
 function R:GetIDsForNote(key)
     local out = {}
     for id in pairs(leaderIDs[key] or {}) do out[id] = true end

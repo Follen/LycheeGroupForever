@@ -33,20 +33,23 @@ end
 
 function W:Invite(id, guid, leader)
     if not C.CanInviteToGroup() then return false, G:T("invitePermission") end
-    local ok, err, _, target, info = self:ValidateTarget(id, guid, leader)
+    local ok, err, row, target, info = self:ValidateTarget(id, guid, leader)
     if not ok then return false, err end
     if (tonumber(C.CleanValue(info.numMembers)) or 0) ~= 1 then return false, G:T("inviteSoloOnly") end
     if not C.InviteUnit(target) then return false, A:T("inviteFailed") end
+    G.WhisperMonitor:Track(row, target)
     return true
 end
 
 function W:Send(id, guid, leader, message)
-    local ok, err, _, target = self:ValidateTarget(id, guid, leader)
+    local ok, err, row, target = self:ValidateTarget(id, guid, leader)
     if not ok then return false, err end
+    local thread = G.WhisperMonitor:Track(row, target)
     message = C.CleanValue(message)
     if type(message) == "string" then
         message = message:match("^%s*(.-)%s*$")
         if message ~= "" then
+            thread.sending = message
             local callOk, sent, reason = pcall(C.SendWhisper, target, message)
             if not callOk then return false, G:T("whisperUnavailable") end
             return sent, reason

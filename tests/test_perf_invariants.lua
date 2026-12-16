@@ -472,6 +472,21 @@ local function TestIdentityAndPresentationCaches(eq)
 end
 
 return function(eq)
+    local env = StandaloneFixture()
+    local W = LoadGroup(env, {}, "Domain/WhisperInbox").WhisperInbox
+    local box = W.NewState()
+    local entry = W.Track(box, "A", "A", "A")
+    for i = 1, 10 do W.RecordOutgoing(box, "A", "hello", i) end
+    local first = entry.messages[1]
+    W.RecordOutgoing(box, "A", "hello", 11)
+    eq(entry.messages[10], first)
+    eq(MeasureKB(function()
+        for i = 1, 500 do W.RecordOutgoing(box, "A", "hello", i) end
+    end) < 1, true, "steady contact history reuses messages")
+    W.Clear(box)
+    eq(W.Track(box, "B", "B", "B"), entry)
+    eq(#entry.messages, 0)
+    eq(entry.lastText, nil)
     TestResultsPooling(eq)
     TestFilterSortZeroClosure(eq)
     TestGroupZeroCopyGetters(eq)

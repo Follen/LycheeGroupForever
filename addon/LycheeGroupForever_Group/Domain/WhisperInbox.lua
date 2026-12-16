@@ -1,5 +1,5 @@
 local _, G = ...
-local W = { MAX_SENDERS = 40, MAX_MESSAGES = 10, MAX_TEXT_BYTES = 255 }
+local W = { MAX_THREADS = 40, MAX_SENDERS = 40, MAX_MESSAGES = 10, MAX_TEXT_BYTES = 255 }
 G.WhisperInbox = W
 
 local pureDamage = { MAGE = true, ROGUE = true, HUNTER = true, WARLOCK = true }
@@ -39,7 +39,7 @@ function W.ParseHints(text, classFile)
 end
 
 function W.NewState()
-    return { listingActive = false, canManage = false, byKey = {}, order = {}, unreadCount = 0 }
+    return { listingActive = false, canManage = false, byKey = {}, order = {}, unreadCount = 0, threadPool = {}, messagePool = {} }
 end
 
 local function ForgetPosition(order, key)
@@ -63,8 +63,9 @@ local function Append(state, entry, dir, text, now)
         text = text:sub(1, after - 1)
     end
     local messages = entry.messages
-    if #messages == W.MAX_MESSAGES then table.remove(messages, 1) end
-    messages[#messages + 1] = { dir = dir, text = text, at = now }
+    local message = #messages == W.MAX_MESSAGES and table.remove(messages, 1) or table.remove(state.messagePool) or {}
+    message.dir, message.text, message.at = dir, text, now
+    messages[#messages + 1] = message
     entry.lastDir, entry.lastText, entry.lastAt = dir, text, now
     entry.messageCount = entry.messageCount + 1
     ForgetPosition(state.order, entry.key)
@@ -75,6 +76,15 @@ function W.RemoveSender(state, key)
     local entry = state.byKey[key]
     if not entry then return false end
     if entry.status == "unread" then state.unreadCount = state.unreadCount - 1 end
+    local messages = entry.messages
+    for i = #messages, 1, -1 do
+        local message = messages[i]
+        message.text = nil
+        state.messagePool[#state.messagePool + 1], messages[i] = message, nil
+    end
+    for field in pairs(entry) do entry[field] = nil end
+    entry.messages = messages
+    state.threadPool[#state.threadPool + 1] = entry
     state.byKey[key] = nil
     ForgetPosition(state.order, key)
     return true
@@ -82,7 +92,7 @@ end
 
 function W.Clear(state)
     if #state.order == 0 then return false end
-    state.byKey, state.order, state.unreadCount = {}, {}, 0
+    while #state.order > 0 do W.RemoveSender(state, state.order[#state.order]) end
     return true
 end
 
@@ -94,14 +104,27 @@ function W.SetListingState(state, active, canManage)
     return changed
 end
 
+function W.Track(state, key, name, target, protected)
+    local entry = state.byKey[key]
+    if entry then return entry end
+    if #state.order == W.MAX_THREADS then
+        for i = #state.order, 1, -1 do
+            local victim = state.order[i]
+            if not protected or not protected(victim) then W.RemoveSender(state, victim); break end
+        end
+        if #state.order == W.MAX_THREADS then return end
+    end
+    entry = table.remove(state.threadPool) or { messages = {} }
+    entry.key, entry.name, entry.whisperTarget = key, name, target
+    entry.messageCount, entry.status = 0, "read"
+    state.byKey[key] = entry
+    table.insert(state.order, 1, key)
+    return entry
+end
+
 function W.ReceiveIncoming(state, incoming, now)
     if not state.canManage or not state.listingActive then return false end
-    local entry = state.byKey[incoming.key]
-    if not entry then
-        if #state.order == W.MAX_SENDERS then W.RemoveSender(state, state.order[#state.order]) end
-        entry = { key = incoming.key, name = incoming.name, whisperTarget = incoming.whisperTarget, messages = {}, messageCount = 0 }
-        state.byKey[entry.key] = entry
-    end
+    local entry = W.Track(state, incoming.key, incoming.name, incoming.whisperTarget)
     entry.guid = incoming.guid or entry.guid
     entry.classFile = incoming.classFile or entry.classFile
     Append(state, entry, "in", incoming.text, now)

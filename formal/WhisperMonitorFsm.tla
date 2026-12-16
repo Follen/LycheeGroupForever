@@ -2,7 +2,7 @@
 EXTENDS Integers, FiniteSets, Sequences
 
 CONSTANTS Mutation
-VARIABLES listingActive, canManage, whisperSubscribed, authorityWatched,
+VARIABLES contacts, listingActive, canManage, whisperSubscribed, authorityWatched,
           status, order, msgCount, unreadCount, roster, applicants,
           chatLocked, replyKey, monotoneBroken, excludedCaptured
 
@@ -10,7 +10,7 @@ Senders == {"S1", "S2", "S3"}
 MaxSenders == 2
 MaxMessages == 2
 
-vars == <<listingActive, canManage, whisperSubscribed, authorityWatched,
+vars == <<contacts, listingActive, canManage, whisperSubscribed, authorityWatched,
           status, order, msgCount, unreadCount, roster, applicants,
           chatLocked, replyKey, monotoneBroken, excludedCaptured>>
 
@@ -24,6 +24,7 @@ Oldest(seq) == seq[Len(seq)]
 UnreadDelta(old, new) == (IF new = "unread" THEN 1 ELSE 0) - (IF old = "unread" THEN 1 ELSE 0)
 
 Init ==
+    /\ contacts = "none"
     /\ listingActive = FALSE
     /\ canManage = FALSE
     /\ whisperSubscribed = FALSE
@@ -46,7 +47,7 @@ ApplyListingState(active, manage) ==
        /\ canManage' = managed
        /\ whisperSubscribed' = IF Mutation = "keep-whisper-events-when-inactive"
                                THEN (whisperSubscribed \/ managed)
-                               ELSE managed
+                               ELSE managed \/ contacts # "none"
        /\ authorityWatched' = IF Mutation = "omit-authority-watch"
                               THEN FALSE
                               ELSE (active /\ ~managed)
@@ -112,13 +113,11 @@ ReceiveIncoming(s) ==
     /\ whisperSubscribed
     /\ CanCapture /\ ~chatLocked
     /\ s \notin roster
-    /\ IF s \in applicants
-       THEN IF Mutation = "accept-applicant-whisper"
-            THEN /\ excludedCaptured' = TRUE
+    /\ IF s \in applicants /\ Mutation = "drop-applicant-whisper"
+       THEN /\ excludedCaptured' = TRUE
                  /\ UNCHANGED <<listingActive, canManage, whisperSubscribed, authorityWatched,
                                 status, order, msgCount, unreadCount, roster, applicants,
                                 chatLocked, replyKey, monotoneBroken>>
-            ELSE UNCHANGED vars
        ELSE IF status[s] = "none" /\ Len(order) = MaxSenders /\ Mutation # "skip-sender-cap"
             THEN LET victim == Oldest(order)
                      evictDelta == IF status[victim] = "unread" /\ Mutation # "skip-unread-decrement-on-evict"
@@ -223,7 +222,7 @@ ClearInbox ==
     /\ UNCHANGED <<listingActive, canManage, whisperSubscribed, authorityWatched,
                    roster, applicants, chatLocked, monotoneBroken, excludedCaptured>>
 
-Next ==
+CreateStep ==
     \/ StartListingManaged
     \/ StartListingUnmanaged
     \/ GainLeader
@@ -244,11 +243,18 @@ Next ==
         \/ InviteSender(s)
         \/ DismissSender(s)
 
+Next ==
+    \/ CreateStep /\ UNCHANGED contacts
+    \/ /\ contacts' \in {"none", "dock", "tracked"}
+       /\ whisperSubscribed' = (CanCapture \/ contacts' # "none")
+       /\ UNCHANGED <<listingActive, canManage, authorityWatched, status, order, msgCount, unreadCount,
+                      roster, applicants, chatLocked, replyKey, monotoneBroken, excludedCaptured>>
+
 Spec == Init /\ [][Next]_vars
 
-WhisperEventsRequireActiveManagedListing == whisperSubscribed <=> CanCapture
+WhisperSubscriptionsExact == whisperSubscribed <=> (CanCapture \/ contacts # "none")
 AuthorityWatchedWhenUnmanagedActive == (listingActive /\ ~canManage) => authorityWatched
-InactiveListingClearsInbox ==
+InactiveClearsCreateOnly ==
     ~CanCapture => (order = <<>> /\ unreadCount = 0 /\ status = EmptyStatus /\ replyKey = "none")
 UnreadCountExact ==
     unreadCount = Cardinality({s \in Senders : status[s] = "unread"})
