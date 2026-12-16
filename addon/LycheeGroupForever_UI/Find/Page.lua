@@ -227,7 +227,7 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
         SyncRoleButtons()
         local group = host:GetGroup()
         local isSandbox = group and group.isSandbox == true
-        autoCheck:SetValue(isSandbox and (group.sandboxAutoApply == true) or (A:GetSetting("autoApply") == true))
+        autoCheck:SetValue(isSandbox and (group.sandboxAutoApply == true) or (not isSandbox and A:GetSetting("autoApply") == true))
         if self.mode == "settings" then
             ctx:SetText(title, UI:T("applySettingsTitle"))
             ctx:SetText(subtitle, UI:T("applySettingsHint"))
@@ -343,7 +343,7 @@ local function CreateFavoritesPicker(host, ctx, onPick, onRemove)
     end
 
     function fp:Refresh()
-        local items = A.FindPreferences:GetFavorites()
+        local items = (host.sandboxGroup or A.FindPreferences):GetFavorites()
         local keys, byKey = {}, {}
         for index, fav in ipairs(items) do
             keys[index], byKey[fav.key] = fav.key, fav
@@ -958,7 +958,7 @@ UI.Pages.find = function(host, container, ctx)
         if result.isLychee then return "apply" end
         local contact = result.leaderKey and page.group:GetContact(result.leaderKey)
         if contact and contact.lastDir then return "whisperReply" end
-        if result.isSolo and not page.group.isSandbox and page.group:CanInviteResult(result) then return "invite" end
+        if result.isSolo and page.group:CanInviteResult(result) then return "invite" end
         return "whisper"
     end
 
@@ -1146,7 +1146,7 @@ UI.Pages.find = function(host, container, ctx)
     function page:TriggerApply(result)
         if not result or not result.isLychee then return end
         local isSandbox = self.group and self.group.isSandbox == true
-        local enabled = isSandbox and (self.group.sandboxAutoApply == true) or (A:GetSetting("autoApply") == true)
+        local enabled = isSandbox and (self.group.sandboxAutoApply == true) or (not isSandbox and A:GetSetting("autoApply") == true)
         if enabled then
             local saved = ReadSavedApplyRoles(self.group)
             if saved.tank or saved.healer or saved.dps then
@@ -1206,8 +1206,8 @@ UI.Pages.find = function(host, container, ctx)
 
     function page:SyncApplications()
         local isSandbox = self.group and self.group.isSandbox == true
-        autoAccept:SetValue(isSandbox and (self.group.sandboxAutoAccept == true) or (A:GetSetting("autoAcceptInvite") == true))
-        autoApply:SetValue(isSandbox and (self.group.sandboxAutoApply == true) or (A:GetSetting("autoApply") == true))
+        autoAccept:SetValue(isSandbox and (self.group.sandboxAutoAccept == true) or (not isSandbox and A:GetSetting("autoAcceptInvite") == true))
+        autoApply:SetValue(isSandbox and (self.group.sandboxAutoApply == true) or (not isSandbox and A:GetSetting("autoApply") == true))
         local savedRoles, canTank, canHealer, canDPS = ReadSavedApplyRoles(self.group)
         myRoles:Sync(savedRoles, canTank, canHealer, canDPS)
         local shown = 0
@@ -1286,13 +1286,12 @@ UI.Pages.find = function(host, container, ctx)
     end
 
     function page:OpenFavorites(anchor)
-        if self.group and self.group.isSandbox then return end
         if picker and picker:IsOpen() then picker:Close() end
         if not favPicker then
             favPicker = CreateFavoritesPicker(host, ctx, function(fav)
                 self:ApplyFavorite(fav)
             end, function(key)
-                A.FindPreferences:RemoveFavorite(key)
+                (host.sandboxGroup or A.FindPreferences):RemoveFavorite(key)
                 self:RefreshFavorites()
             end)
         end
@@ -1306,7 +1305,6 @@ UI.Pages.find = function(host, container, ctx)
         self.currentFavorite = isFav == true
         favButton.icon:SetTexture(A.UIMedia(self.currentFavorite and "favorite-on.tga" or "favorite-off.tga"))
         favButton.icon:SetAlpha(self.currentFavorite and 1 or (favButton:IsMouseOver() and 0.95 or 0.55))
-        favNav:SetShown(not isSandbox)
     end
 
     function page:LayoutFavorites(width)
@@ -1599,7 +1597,7 @@ UI.Pages.find = function(host, container, ctx)
                 menu[#menu + 1] = { value = "apply", label = UI:T("apply") }
             end
         end
-        if not delisted and not result.isLychee and not isSandbox and (result.numMembers or 0) == 1 and not result.hasSelf
+        if not delisted and not result.isLychee and (not isSandbox or result.isSolo) and (result.numMembers or 0) == 1 and not result.hasSelf
             and result.leaderName and result.leaderName ~= "" then
             local canInvite = self.group and self.group.CanInviteResult and self.group:CanInviteResult(result) == true
             menu[#menu + 1] = { value = "invite", label = UI:T("invitePlayer"), disabled = not canInvite }
@@ -1639,7 +1637,7 @@ UI.Pages.find = function(host, container, ctx)
                 UI:OpenTransferModal({ title = UI:PageText("copyLeader"), text = result.leaderName })
             elseif action == "edit" then
                 UI:OpenNoteEditor(identity)
-            elseif action == "blockLeader" then
+            elseif action == "blockLeader" and canBlock then
                 if A.BlockedLeaders then
                     local entry, added = A.BlockedLeaders:Add(identity, { classFile = result.leaderClass })
                     if not entry then

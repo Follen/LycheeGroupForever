@@ -182,6 +182,14 @@ R:RegisterSlashCommand("create", PageCommand("create"))
 R:RegisterSlashCommand("notes", PageCommand("notes"))
 R:RegisterSlashCommand("settings", PageCommand("settings"))
 
+if C_AddOns.GetAddOnInfo("LycheeGroupForever_Test") ~= nil then
+    R:RegisterSlashCommand("test", { run = function(rest)
+        local loaded, reason = C_AddOns.LoadAddOn("LycheeGroupForever_Test")
+        if not loaded then return A:Print(A:T("loadFailed", reason)) end
+        return A.TestSuite:RunSlash(rest)
+    end })
+end
+
 SLASH_LYCHEEGROUPFOREVER1 = "/lgf"
 SLASH_LYCHEEGROUPFOREVER2 = "/lg"
 SLASH_LYCHEEGROUPFOREVER3 = "/lycheelfg"

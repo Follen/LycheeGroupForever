@@ -36,7 +36,7 @@ local function Decorate(member)
         seenLabels[id], labels[#labels + 1] = true, label
         badges[#badges + 1] = { id = id, label = label }
     end
-    for _, descriptor in ipairs(A.Registry:GetPlayerDecorators()) do
+    for _, descriptor in ipairs(UI.sandboxGroup and {} or A.Registry:GetPlayerDecorators()) do
         local ok, decoration = pcall(descriptor.decorate, member)
         if ok and type(clean(decoration)) == "table" then
             local badge, action = decoration.badge, decoration.action
@@ -553,6 +553,7 @@ function Tooltip:Whisper(member)
     if self.leader and SamePlayer(member, self.leader) and data.id and group then
         ok, reason = self.host:ContactResult(data.id, data.partyGUID, data.leaderName)
     else
+        if group and group.isSandbox then return self:Hide(true) end
         local target = Identity.BuildWhisperTarget(member.identity or member.nameKey or member.name)
         ok, reason = Compat.SendTell(target)
     end

@@ -99,6 +99,7 @@ UI.Pages.create = function(host, container, ctx)
     local rosterCount = Label(ctx, rosterCard, "", "font14", "muted")
     rosterCount:SetPoint("LEFT", rosterTitle, "RIGHT", 10, 0)
     local rolePollBtn = C.Button(rosterCard, UI:T("rolePoll"), 74, function()
+        if page.group.isSandbox then return end
         if A.Platform.Compat.InitiateRolePoll then A.Platform.Compat.InitiateRolePoll() end
     end, { variant = "tonal", height = 24, radius = 6 })
     rolePollBtn:SetPoint("TOPRIGHT", -16, -18)
@@ -390,7 +391,7 @@ UI.Pages.create = function(host, container, ctx)
     end
 
     function page:GetSelfGroupRole()
-        for _, member in ipairs(Roster:Get() or {}) do
+        for _, member in ipairs(self.roster:Get() or {}) do
             if member.isSelf then
                 local role = member.role or member.assignedRole
                 if role == "TANK" or role == "HEALER" or role == "DAMAGER" then return role end
@@ -617,16 +618,15 @@ UI.Pages.create = function(host, container, ctx)
     end
 
     function page:SyncRoster()
-        local members = Roster:Get()
-        local authority = Roster:GetAuthority()
+        local members = self.roster:Get()
+        local authority = self.roster:GetAuthority()
         self.rosterIsGrouped = authority and authority.isGrouped == true
         self.canManageRoles = authority and (authority.canManageRoles == true or (authority.isGrouped == true and authority.isLeader == true)) or false
         self.soloRole = self:GetSoloRole()
         self:SyncSubmitLabel()
         ctx:SetText(rosterTitle, authority.isRaid and UI:PageText("currentRaid") or UI:T("yourGroup"))
         ctx:SetText(rosterCount, UI:T("rosterCount", #members))
-        local sandbox = self.group and self.group.isSandbox == true
-        rolePollBtn:SetShown(self.rosterIsGrouped and self.canManageRoles and not sandbox)
+        rolePollBtn:SetShown(self.rosterIsGrouped and self.canManageRoles)
         local unsetCount = 0
         if self.rosterIsGrouped then
             for _, member in ipairs(members) do
@@ -763,7 +763,7 @@ UI.Pages.create = function(host, container, ctx)
         self.active = true
         self.group = UI:GetGroup()
         local isSandbox = self.group and self.group.isSandbox == true
-        if not self.draft or self.draftSandbox ~= isSandbox then
+        if isSandbox or not self.draft or self.draftSandbox ~= isSandbox then
             self:ResetDraft()
             self.draftSandbox = isSandbox
         end
@@ -781,7 +781,14 @@ UI.Pages.create = function(host, container, ctx)
         end, self)
         E:On("notes:changed", function() self:SyncWhispers() end, self)
         E:On(E.ROSTER_CHANGED, function() self:SyncRoster() end, self)
-        Roster:Acquire(self)
+        self.roster = isSandbox and self.group.roster or Roster
+        self.roster:Acquire(self)
+        if isSandbox and self.group.roster then
+            self.roleFilter = {}
+            SyncRoleFilter()
+            if whispersView then whispersView.filter = "all" end
+            presets:SetOpen(self.group.showPresets)
+        end
         presets:Enter(self.group)
         self:SyncListing()
         self:SyncRoster()
@@ -800,7 +807,7 @@ UI.Pages.create = function(host, container, ctx)
         ctx:CloseMenu()
         UI.Native:ReleaseComment()
         presets:Leave()
-        Roster:Release(self)
+        self.roster:Release(self)
         self.group:Detach(self)
         if whispersView then whispersView:Hide() end
         rosterList:Clear()

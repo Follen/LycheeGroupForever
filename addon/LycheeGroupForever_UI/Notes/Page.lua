@@ -157,6 +157,7 @@ function Page:Save()
     if not record then self:SetStatus(err, "warning"); return end
     self.name.box:ClearFocus()
     self.note.box:ClearFocus()
+    if self.notes.isSandbox then self:RefreshList() end
     self:Edit(record.key)
     self:SetStatus(S("Note saved.", "笔记已保存。"), "good")
 end
@@ -169,6 +170,7 @@ function Page:Delete()
         return
     end
     if self.notes:Remove(self.key) then
+        if self.notes.isSandbox then self:RefreshList() end
         self:Edit(nil)
         self:SetStatus(S("Note deleted.", "笔记已删除。"), "muted")
     end
@@ -344,7 +346,7 @@ UI.Pages.notes = function(host, container, ctx)
         ctx:SetText(row.title, record.key)
         ctx:Color(row.title, color)
         local preview = record.note and record.note:match("[^\r\n]+")
-        ctx:SetText(row.meta, preview and preview:gsub("|", "||") or notes:T("noNote"))
+        ctx:SetText(row.meta, preview and preview:gsub("|", "||") or self.notes:T("noNote"))
         ctx:Color(row.meta, preview and T.muted or T.dim)
         ctx:SetText(row.date, DateText(record.updatedAt or record.createdAt))
     end

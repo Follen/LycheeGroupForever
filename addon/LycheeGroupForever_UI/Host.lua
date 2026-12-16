@@ -488,7 +488,7 @@ function UI:Open(pageId, params)
     if not descriptor then return false, A:T("unknownPage", pageId) end
     local factory = self.Pages[pageId]
     if type(factory) ~= "function" then return false, self:T("pageUnavailable", self:T(descriptor.labelKey or pageId)) end
-    if descriptor.module then
+    if descriptor.module and not self.sandboxGroup then
         local modules, err = Loader:EnsureModules({ descriptor.module })
         if not modules then return false, A:T("openFailed", err) end
     end

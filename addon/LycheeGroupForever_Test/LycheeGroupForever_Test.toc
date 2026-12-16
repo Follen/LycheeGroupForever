@@ -1,0 +1,10 @@
+## Interface: 16001
+## AllowLoadGameType: camelot
+## Title: LycheeGroupForever Test
+## Notes: Development UI state preview and audit harness
+## Version: 1.1.3
+## Dependencies: LycheeGroupForever
+## LoadOnDemand: 1
+Sandbox.lua
+States.lua
+Harness.lua

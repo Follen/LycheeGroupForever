@@ -247,6 +247,7 @@ function Page:ApplyBinding(key, confirmed)
 end
 
 function Page:CaptureBinding()
+    if UI.sandboxGroup then return end
     local conflict = self.bindingConflict
     if conflict then return self:ApplyBinding(conflict.key, conflict.action) end
     if self.capturing or self.deferred then
@@ -306,6 +307,7 @@ local function RowValue(row)
 end
 
 function Page:SetValue(definition, value)
+    if UI.sandboxGroup then return self:Sync() end
     local ok, err
     if definition.set then ok, err = definition.set(value)
     else ok, err = A:SetSetting(definition.key, value) end
@@ -348,7 +350,9 @@ function Page:BuildRow(panel, definition, index)
             self:SetValue(definition, value)
         end, { commitOnRelease = definition.commitOnRelease, onPreview = Preview })
     elseif kind == "action" then
-        row.control = C.Button(row, "", 200, function() definition.action(self, row) end)
+        row.control = C.Button(row, "", 200, function()
+            if not UI.sandboxGroup or definition.id == "autoWhisper" then definition.action(self, row) end
+        end)
     elseif kind == "binding" then
         row.control = C.Button(row, "", 200, function() self:CaptureBinding() end)
         row.cancel = C.Button(row, A:T("cancel"), 200, function() self:StopCapture(); self:Sync() end)
@@ -652,7 +656,7 @@ function Page:BuildBlockedLeadersPanel(section)
     countLabel:SetPoint("CENTER")
 
     local clearBtn = C.Button(frame, S("Clear all", "清空全部"), 92, function()
-        if not A.BlockedLeaders or A.BlockedLeaders:Count() == 0 then return end
+        if UI.sandboxGroup or not A.BlockedLeaders or A.BlockedLeaders:Count() == 0 then return end
         if not panel.clearPending then
             panel.clearPending = true
             ctx:SetText(panel.clearBtn.label, S("Confirm clear", "确认清空"))
@@ -716,7 +720,7 @@ function Page:BuildBlockedLeadersPanel(section)
             row.avatar = C.GameIcon(row, 30)
             row.avatar:SetPoint("LEFT", 12, 0)
             row.unblockBtn = C.Button(row, UI:T("unblock"), 88, function()
-                if not row.key or not A.BlockedLeaders then return end
+                if UI.sandboxGroup or not row.key or not A.BlockedLeaders then return end
                 A.BlockedLeaders:Remove(row.key)
             end, { variant = "tonal", height = 30, radius = 8 })
             row.unblockBtn:SetPoint("RIGHT", -10, 0)
@@ -782,7 +786,7 @@ function Page:BuildBlockedLeadersPanel(section)
     end
 
     function panel:AddFromInput()
-        if not A.BlockedLeaders then return end
+        if UI.sandboxGroup or not A.BlockedLeaders then return end
         local raw = addInput.box:GetText() or ""
         local entry, result = A.BlockedLeaders:Add(raw)
         if not entry then

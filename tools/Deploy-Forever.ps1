@@ -1,5 +1,6 @@
 param(
-    [string]$Installation = 'D:\Game\World of Warcraft\_forever_'
+    [string]$Installation = 'D:\Game\World of Warcraft\_forever_',
+    [switch]$IncludeTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,6 +16,7 @@ if ($installationRoot.Name -ne '_forever_' -or
 $targetRoot = Join-Path $installationRoot.FullName 'Interface\AddOns'
 $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $repoRoot 'AddonPackages.psd1')
 $packages = $manifest.Release
+if ($IncludeTest) { $packages += $manifest.Dev }
 
 function Assert-PlainDirectory([string]$Path) {
     $item = Get-Item -LiteralPath $Path -Force

@@ -12,6 +12,21 @@ function Add-Failure([string]$msg) {
     $failures.Add($msg)
 }
 
+$manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $repoRoot 'AddonPackages.psd1')
+$testPackage = 'LycheeGroupForever_Test'
+if ($manifest.Release.Count -ne 4 -or $testPackage -in $manifest.Release -or $testPackage -notin $manifest.Dev) {
+    Add-Failure 'Expected four release packages and a separate development test package'
+}
+if (-not (Test-Path -LiteralPath (Join-Path $repoRoot "addon/$testPackage/$testPackage.toc"))) {
+    Add-Failure "Missing development package $testPackage"
+}
+$build = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'Build-Addon.ps1')
+$releaseInput = '\$folders\s*=\s*foreach\s*\(\$package\s+in\s+\$packages\.Release\)\s*\{\s*Join-Path\s+\$addonDir\s+\$package\s*\}\s*Compress-Archive\s+-LiteralPath\s+\$folders\s+-DestinationPath\s+\$OutputZip\s*[\r\n]'
+if ($build -notmatch $releaseInput -or $build -match 'LycheeGroupForever_Test|\$packages\.Dev|\$packages\.Release\s*[+]?=' -or
+    ([regex]::Matches($build, '(?i)Compress-Archive')).Count -ne 1) {
+    Add-Failure 'Build-Addon must archive only the folders from packages.Release'
+}
+
 $allowedRootMd = @("AGENTS.md")
 Get-ChildItem -Path $repoRoot -Recurse -File -Filter "*.md" -ErrorAction SilentlyContinue | ForEach-Object {
     $rel = $_.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
