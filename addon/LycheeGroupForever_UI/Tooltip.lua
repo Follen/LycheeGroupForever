@@ -61,7 +61,7 @@ local function Leader(data)
     if type(data.leader) == "table" then return data.leader end
     if not data.leaderName then return end
     local counts = type(data.rosterCounts) == "table" and data.rosterCounts or nil
-    local solo = data.numMembers == 1
+    local solo = data.numMembers == 1 and not data.isLychee
     return {
         name = data.leaderName, nameKey = data.leaderKey, class = data.leaderClass,
         specName = data.leaderSpecName, level = data.leaderLevel, factionGroup = data.leaderFactionGroup,
@@ -549,7 +549,7 @@ function Tooltip:Whisper(member)
     local group, data = self.host:GetGroup(), self.data
     local ok, reason
     if self.leader and SamePlayer(member, self.leader) and data.id and group then
-        ok, reason = group:WhisperResult(data.id, data.partyGUID, data.leaderName)
+        ok, reason = self.host:ContactResult(data.id, data.partyGUID, data.leaderName)
     else
         local target = Identity.BuildWhisperTarget(member.identity or member.nameKey or member.name)
         ok, reason = Compat.SendTell(target)

@@ -18,6 +18,7 @@ Native.lua
 Tooltip.lua
 OverlayHost.lua
 Host.lua
+Contacts.lua
 Find\ActivityPicker.lua
 Find\FilterDrawer.lua
 Find\Page.lua

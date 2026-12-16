@@ -139,6 +139,7 @@ local function EnsureBuiltInSections()
             choices = function() return { Choice("auto", "Game language", "跟随游戏"),
                 { value = "zhCN", label = "简体中文" }, { value = "zhTW", label = "繁體中文" }, { value = "enUS", label = "English" } } end },
         { kind = "binding", label = Local("Toggle Lychee LFG", "开关荔枝组队") },
+        Action("autoWhisper", "Auto whispers", "自动私聊", "Edit messages and triggers.", "编辑私聊模板和发送条件。", function() UI:OpenAutoWhisper() end),
         Action("guide", "Start guide", "开始引导", "Walk through the main controls in game.", "在游戏中跟随引导操作主要控件。", OpenGuide),
     })
 

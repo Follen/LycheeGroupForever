@@ -103,7 +103,7 @@ SandboxUserAction ==
     /\ sandboxActive
     /\ ~inCombat
     /\ timersArmed' = TRUE
-    /\ liveMutated' = (liveMutated \/ hostProviders # "sandbox" \/ Mutation = "leak-sandbox-write")
+    /\ liveMutated' = (liveMutated \/ hostProviders # "sandbox" \/ Mutation = "leak-sandbox-write" \/ (step = 3 /\ Mutation = "live-contact-action"))
     /\ UNCHANGED <<active, viewMode, step, sandboxActive, hostProviders, activeGuideBound,
                    eventsRegistered, returnPage, savedPage, hostPage, hostOpen,
                    inCombat, returnPageCorrupted>>

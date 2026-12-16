@@ -326,7 +326,7 @@ function Members:CreateRoster(parent, size, gap)
         members = members or none
         maximum = clean(maximum) or 5
         local countMembers = tonumber(clean(numMembers))
-        local isSolo = record ~= nil and countMembers == 1
+        local isSolo = record ~= nil and countMembers == 1 and not record.isLychee
         local party = isSolo or (maximum <= 5 and #members <= 5)
         self.isParty = party
         ApplyScale()

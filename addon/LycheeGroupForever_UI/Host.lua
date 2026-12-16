@@ -29,7 +29,7 @@ function UI:ClampPosition()
     local screenWidth, screenHeight, ratio = Resize:GetScreenBounds(frame)
     local parentLeft, parentBottom = (UIParent:GetLeft() or 0) * ratio, (UIParent:GetBottom() or 0) * ratio
     left, top = left - parentLeft, top - parentBottom
-    local x = math.max(0, math.min(screenWidth - frame:GetWidth(), left))
+    local x = math.max(0, math.min(screenWidth - frame:GetWidth() - (self.dockWidth or 0), left))
     local y = math.max(frame:GetHeight(), math.min(screenHeight, top))
     if math.abs(x - left) < .5 and math.abs(y - top) < .5 then return end
     frame:ClearAllPoints()
@@ -63,8 +63,11 @@ end
 
 function UI:SetGuideProviders(groupProvider, notesProvider)
     if self.guideGroup == groupProvider and self.guideNotes == notesProvider then return end
+    local reopen = self.dockWidth
+    if reopen then self:CloseContacts() end
     self.guideGroup = groupProvider
     self.guideNotes = notesProvider
+    if self.contactsButton then self:BindContacts(); if reopen then self:OpenContacts() end end
     local current = self.current
     if current and current.controller and current.controller.active then
         current.controller:Leave()
@@ -241,10 +244,10 @@ function UI:LayoutHeader()
         button:SetPoint("RIGHT", previous, "LEFT", -8, 0)
         right, previous = right - button:GetWidth() - 8, button
     end
-    if self.guideButton then
-        self.guideButton:ClearAllPoints()
-        self.guideButton:SetPoint("RIGHT", previous, "LEFT", -8, 0)
-        right, previous = right - self.guideButton:GetWidth() - 8, self.guideButton
+    if self.contactsButton then
+        self.contactsButton:ClearAllPoints()
+        self.contactsButton:SetPoint("RIGHT", previous, "LEFT", -8, 0)
+        right, previous = right - self.contactsButton:GetWidth() - 8, self.contactsButton
     end
     local brandRight = theme.pageInset + 8 + theme.logoSize + 6 + self.brandWidth
     local first = math.min(baseX, right - self.primaryWidth - math.max(0, #self.primaryPages - 1) * gap)
@@ -297,13 +300,13 @@ function UI:RefreshNavigation()
             end
         end
     end
-    if self.guideButton then
-        local guideText = self:T("guideNav")
-        ctx:SetText(self.guideButton.label, guideText)
-        local guideWidth, missing = MeasureLabelWidth(self.guideButton.label, guideText, navSize)
+    if self.contactsButton then
+        local contactText = self:T("contacts")
+        ctx:SetText(self.contactsButton.label, contactText)
+        local contactWidth, missing = MeasureLabelWidth(self.contactsButton.label, contactText, navSize)
         if missing then unmeasured = true end
         local reserve = theme.hostSettingsTextReserve or 52
-        self.guideButton:SetWidth(guideWidth + reserve)
+        self.contactsButton:SetWidth(contactWidth + reserve)
     end
     local brand = ctx:Hex(theme.brand) .. self:T("brandName") .. "|r" .. self:T("brandSuffix")
     ctx:SetText(self.brandTitle, brand)
@@ -342,6 +345,7 @@ function UI:FinishHide()
     if not self.hiding and not self.current then return end
     self.hiding = true
     CancelNavMeasure(self)
+    if self.contactsButton then self:CloseContacts(); self:UnbindContacts() end
     self.overlays:CloseAll("hide")
     ClosePage(self)
     self.Native:ReleaseComment("hide")
@@ -363,6 +367,7 @@ function UI:HandleEscape()
     if controller and controller.CancelBindingCapture and controller:CancelBindingCapture() then return end
     if self:GetContext():IsMenuOpen() then self:CloseMenu(); return end
     if self.overlays:CloseTop("escape") then return end
+    if self.dockWidth and self.overlays:CloseDock(self) then return end
     if self.activeGuide and self.activeGuide.active then
         self.activeGuide:Stop()
         return
@@ -413,25 +418,11 @@ function UI:Build()
     self.closeButton = close
     self:Element(close, "host.closeButton", "host")
 
-    local guideBtn = C.Button(frame, "", 40, function() self:OpenGuide() end,
-        { variant = "text", selectionFill = false, height = 40 })
-    guideBtn:SetTextColors("muted", "text", "onSecondaryContainer")
-    guideBtn.icon = C.Glyph(guideBtn, "settings", theme.hostSettingsIconWidth or 20)
-    guideBtn.icon:SetTexture(A.UIMedia("guide.tga"))
-    guideBtn.icon:SetPoint("LEFT", theme.hostSettingsIconLeftX or 12, 0)
-    guideBtn.icon:SetSelected(false, false)
-    guideBtn.label:ClearAllPoints()
-    guideBtn.label:SetPoint("LEFT", theme.hostSettingsLabelLeftX or 40, 0)
-    guideBtn:HookScript("OnEnter", function(btn)
-        if btn.icon then btn.icon:SetSelected(false, true) end
-        self:ShowHintTooltip(btn, self:T("quickTour"), self:T("quickTourTip"), { width = 264 })
-    end)
-    guideBtn:HookScript("OnLeave", function(btn)
-        if btn.icon then btn.icon:SetSelected(false, false) end
-        if self.Tooltip and self.Tooltip:IsOwned(btn) then self:HideTooltip(true) end
-    end)
-    self.guideButton = guideBtn
-    self:Element(guideBtn, "host.guideButton", "host")
+    self.contactsButton = C.Button(frame, self:T("contacts"), 126, function() self:ToggleContacts() end,
+        { variant = "tonal", height = 36 })
+    self.contactsDot = C.Text(self.contactsButton, "●", "font14", "brand")
+    self.contactsDot:SetPoint("RIGHT", -8, 0)
+    self.contactsDot:Hide()
 
     local nav = CreateFrame("Frame", nil, frame)
     nav:SetHeight(theme.headerHeight)
@@ -510,6 +501,7 @@ function UI:Open(pageId, params)
         if not modules then return false, A:T("openFailed", err) end
     end
     self:Build()
+    if self.contactsButton then self:BindContacts() end
     local frame, ctx = self.frame, self:GetContext()
     local shown, reopening = frame:IsShown(), self.hiding ~= nil
     if not shown or reopening then

@@ -611,7 +611,7 @@ local function TestHostNavMeasurement(eq)
         return { Enter = Noop, Leave = Noop, Reflow = Noop }
     end
     addon.UI = ui
-    Load(env, "LycheeGroupForever_UI", {}, { "Host" })
+    Load(env, "LycheeGroupForever_UI", {}, { "Host", "Contacts" })
 
     ui:Build()
     eq(ui.navDirty, true, "hidden build marks navigation dirty for post-show remeasurement")

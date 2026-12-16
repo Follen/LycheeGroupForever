@@ -36,6 +36,7 @@ local function Components(rendered)
         Panel = Noop, Text = Widget, Icon = Widget, GameIcon = Widget, Glyph = Widget,
         SetLineHeight = Noop, InvalidateLayout = Noop, MeasureTextWidth = widget.GetStringWidth,
     }
+    function C.Segmented() local w = Widget(); w.buttons = { Widget(), Widget(), Widget() }; return w end
     function C.TableHeader(_, definitions)
         local header, x = Widget(), 0
         header.columns = {}
@@ -137,10 +138,10 @@ return function(eq, fixture)
     eq(row.actPairs[2].label:IsShown(), false)
     eq(row.activityMore.text, "+3", "Find other activities")
     eq(row.activityMore:IsShown(), true)
-    eq(rendered.P17.actLabel.text, compact, "My Applications activity")
+    eq(rendered.P17, nil, "applications moved out of results")
     eq(row.cells.title.color, table.concat(theme.muted, ","), "Find default title color")
     eq(row.cells.title.text, full, "Find default title")
-    eq(rendered.P17.titleCell.text, full, "My Applications default title")
+    eq(page.intentLychee ~= nil, true)
 
     result.name = "通灵学院/斯坦索姆/黑石塔上层"
     page:UpdateResults(nil, true)
@@ -229,7 +230,7 @@ return function(eq, fixture)
     group.isGuideSandbox = nil
 
     local whispered = 0
-    function group:WhisperResult() whispered = whispered + 1; return true end
+    function host:ContactResult() whispered = whispered + 1; return true end
     result.filterMismatch = true
     page:UpdateResults(nil, true)
     eq(row.alpha, 0.65, "live mismatch is dimmed")

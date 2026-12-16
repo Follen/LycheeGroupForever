@@ -181,6 +181,13 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
         { variant = "tonal", height = 40, radius = 20 })
     cancel:SetPoint("RIGHT", submit, "LEFT", -8, 0)
 
+    local whisper = C.Button(frame, UI:T("switchWhisper"), 94, function()
+        local target = dialog.target
+        dialog:Close()
+        if target then host:ContactResult(target.id, target.partyGUID, target.leaderName) end
+    end, { variant = "text", height = 36 })
+    whisper:SetPoint("RIGHT", cancel, "LEFT", -4, 0)
+
     function dialog:Confirm()
         local chosen = {
             tank = self.avail.tank and self.roles.tank == true or false,
@@ -205,7 +212,8 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
     function dialog:Open(result, defaultRoles, mode)
         local canTank, canHealer, canDPS = UI:GetAvailableRoles()
         self.mode = mode or (result and "apply" or "settings")
-        self.target = result
+        whisper:SetShown(result ~= nil)
+        self.target = result and { id = result.id, partyGUID = result.partyGUID, leaderName = result.leaderName }
         self.avail = { tank = canTank, healer = canHealer, dps = canDPS }
         local base = defaultRoles or { dps = true }
         self.roles = {
@@ -497,34 +505,24 @@ UI.Pages.find = function(host, container, ctx)
         page:Search()
     end)
 
-    local appColumns = {
-        { key = "title", labelKey = "groupTitle", width = 220, min = 120 },
-        { key = "activity", labelKey = "activity", width = 160, min = 100 },
-        { key = "leader", width = 120, min = 90 },
-        { key = "status", labelKey = "status", width = 84, min = 72, align = "CENTER" },
-        { key = "actions", labelKey = "actions", width = 80, min = 76, align = "RIGHT" },
-    }
-    local appBar = CreateFrame("Frame", nil, main)
-    appBar:SetHeight(44)
-    appBar:SetPoint("TOPLEFT", 24, -84)
-    appBar:SetPoint("TOPRIGHT", -24, -84)
-    C.Panel(appBar, "surfaceContainer", 12)
-    local appHeaderBar = CreateFrame("Frame", nil, appBar)
-    appHeaderBar:SetHeight(44)
-    appHeaderBar:SetPoint("TOPLEFT", 0, 0)
-    appHeaderBar:SetPoint("TOPRIGHT", 0, 0)
-    local appsTitle = Text(ctx, appHeaderBar, UI:T("applications"), "font14", "text")
-    appsTitle:SetPoint("LEFT", 16, 0)
-    local appsBadge = CreateFrame("Frame", nil, appHeaderBar)
-    appsBadge:SetSize(46, 22)
-    appsBadge:SetPoint("LEFT", appsTitle, "RIGHT", 8, 0)
-    C.Panel(appsBadge, "surfaceHigh", 11)
-    local appsCount = Text(ctx, appsBadge, "0 / 5", "font12", "text")
-    appsCount:SetPoint("CENTER")
-    local appSummary = Text(ctx, appHeaderBar, UI:T("noActiveApplications"), "font13", "dim")
-    appSummary:SetPoint("LEFT", appsBadge, "RIGHT", 10, 0)
-
-    local autoAccept = C.Check(appHeaderBar, UI:T("autoAcceptInvite"), function(value)
+    local intentBar = CreateFrame("Frame", nil, main)
+    intentBar:SetHeight(44)
+    intentBar:SetPoint("TOPLEFT", 24, -84)
+    intentBar:SetPoint("TOPRIGHT", -24, -84)
+    C.Panel(intentBar, "surfaceContainer", 12)
+    local intent = C.Segmented(intentBar, 270, {
+        { "team", UI:T("findTeam") }, { "solo", UI:T("findSolo") }, { "lychee", UI:T("findLychee") },
+    }, function(value) page:Apply({ intent = value }) end, { height = 36 })
+    intent:SetPoint("LEFT", 4, 0)
+    page.intentBar, page.intentTeam, page.intentSolo, page.intentLychee = intentBar, unpack(intent.buttons)
+    local template = C.Button(intentBar, UI:T("inviteTemplate"), 98, function() host:OpenAutoWhisper("solo") end,
+        { variant = "text", height = 32 })
+    template:SetPoint("RIGHT", -8, 0)
+    local soloRole = C.Segmented(intentBar, 220, {
+        { false, UI:T("anyRole") }, { "TANK", "T" }, { "HEALER", UI:T("quickHeal") }, { "DAMAGER", "DPS" },
+    }, function(value) page:Apply({ soloRole = value }) end, { height = 36 })
+    soloRole:SetPoint("RIGHT", template, "LEFT", -4, 0)
+    local autoAccept = C.Check(intentBar, UI:T("autoAcceptInvite"), function(value)
         if page.group and page.group.isGuideSandbox then
             page.group.sandboxAutoAccept = value == true
             return
@@ -539,7 +537,7 @@ UI.Pages.find = function(host, container, ctx)
     autoAccept:SetWidth(math.ceil(C.MeasureTextWidth(autoAccept.label)) + (ctx.Theme.switchWidth or 44) + 10)
     autoAccept:SetPoint("RIGHT", -14, 0)
 
-    local autoApply = C.Check(appHeaderBar, "", function(value)
+    local autoApply = C.Check(intentBar, "", function(value)
         if page.group and page.group.isGuideSandbox then
             page.group.sandboxAutoApply = value == true
             return
@@ -551,7 +549,7 @@ UI.Pages.find = function(host, container, ctx)
     autoApply.track:SetPoint("CENTER")
     autoApply:SetPoint("RIGHT", autoAccept, "LEFT", -12, 0)
 
-    local applyRoleButton = C.Button(appHeaderBar, UI:T("autoApply"), 96, function()
+    local applyRoleButton = C.Button(intentBar, UI:T("autoApply"), 96, function()
         page:OpenApplySettings()
     end, { variant = "text", selectionFill = false, height = 28 })
     applyRoleButton:SetTextColors("muted", "text", "brand")
@@ -565,174 +563,14 @@ UI.Pages.find = function(host, container, ctx)
         applyRoleButton.roleIcons[entry[1]] = icon
     end
     applyRoleButton:SetPoint("RIGHT", autoApply, "LEFT", -4, 0)
-    appSummary:SetPoint("RIGHT", applyRoleButton, "LEFT", -10, 0)
-
-    local appDefs = {}
-    for index, entry in ipairs(appColumns) do
-        local labelText = entry.key == "status" and (A:GetLocale() == "enUS" and "Status" or "状态")
-            or entry.key == "actions" and (A:GetLocale() == "enUS" and "Action" or "操作")
-            or UI:T(entry.labelKey or entry.key)
-        appDefs[index] = {
-            key = entry.key, label = labelText, width = entry.width, min = entry.min, align = entry.align,
-        }
-    end
-    local appList
-    local appHeader = C.TableHeader(appBar, appDefs, {
-        onLayout = function()
-            if appList then
-                for _, row in ipairs(appList.rows) do page:LayoutAppRow(row) end
-            end
-        end,
-    })
-    appHeader:SetPoint("TOPLEFT", 12, -44)
-    appHeader:Hide()
-    appList = C.List(appBar, 600, 1, 44, function() end)
-    appList:SetGutter(10)
-    appList:SetPoint("TOPLEFT", appHeader, "BOTTOMLEFT", 0, -2)
-    appList:SetStyle({ singleLine = true, alternateRows = true, selectionFill = false, selectionMark = false, radius = 8 })
-    appList:Hide()
-    page.appByGUID, page.appIDs, page.appsHeight = {}, {}, 0
-
-    function page:LayoutAppRow(row)
-        if not row.titleCell then return end
-        local cols = appHeader.columns
-        if not cols or not cols.title then return end
-        row.titleCell:ClearAllPoints()
-        row.titleCell:SetPoint("LEFT", row, "LEFT", cols.title.x + 8, 0)
-        row.titleCell:SetWidth(math.max(1, cols.title.width - 14))
-        row.actIcon:ClearAllPoints()
-        row.actIcon:SetPoint("LEFT", row, "LEFT", cols.activity.x + 4, 0)
-        row.actLabel:ClearAllPoints()
-        row.actLabel:SetPoint("LEFT", row.actIcon, "RIGHT", 6, 0)
-        row.actLabel:SetWidth(math.max(1, cols.activity.width - 32))
-        row.leaderCell:ClearAllPoints()
-        row.leaderCell:SetPoint("LEFT", row, "LEFT", cols.leader.x + 6, 0)
-        row.leaderCell:SetWidth(math.max(1, cols.leader.width - 12))
-        row.statusCell:ClearAllPoints()
-        row.statusCell:SetPoint("LEFT", row, "LEFT", cols.status.x + 2, 0)
-        row.statusCell:SetWidth(math.max(1, cols.status.width - 4))
-        row.cancelBtn:ClearAllPoints()
-        row.cancelBtn:SetPoint("RIGHT", row, "LEFT", cols.actions.x + cols.actions.width - 4, 0)
-    end
-
-    appList:SetRowInitializer(function(row)
-        row.title:Hide()
-        row.meta:Hide()
-        row.titleCell = Text(ctx, row, "", "font14", "text")
-        row.actIcon = C.GameIcon(row, 20)
-        row.actLabel = Text(ctx, row, "", "font14", "muted")
-        row.leaderCell = Text(ctx, row, "", "font14", "text")
-        row.statusCell = Text(ctx, row, "", "font13", "muted")
-        row.statusCell:SetJustifyH("CENTER")
-        row.cancelBtn = C.Button(row, UI:T("cancel"), 64, function(btn)
-            if not btn.partyGUID then return end
-            local ok, err = page.group:CancelApplication(btn.partyGUID)
-            if not ok and err then UI:ShowNotice(err) end
-            page:SyncApplications()
-        end, { variant = "tonal", height = 28, radius = 14 })
-        page:LayoutAppRow(row)
-    end)
-
-    local function RenderAppRow(row, guid)
-        local app = page.appByGUID[guid]
-        if not app then return end
-        local titleText = P.GroupTitle(app)
-        ctx:SetText(row.titleCell, titleText)
-        UI:SetActivityIcon(row.actIcon, app)
-        ctx:SetText(row.actLabel, (app.activityName and app.activityName ~= "") and app.activityName or UI:T("unknown"))
-        ctx:SetText(row.leaderCell, app.leaderName or UI:T("unknown"))
-        ctx:Color(row.leaderCell, ClassColorTable(app.leaderClass, theme.text))
-        ctx:SetText(row.statusCell, UI:T(app.status))
-        ctx:Color(row.statusCell, UI:StatusColor(app.status))
-        row.cancelBtn.partyGUID = guid
-        local canCancel = app.status == "applied" or app.status == "invited"
-        row.cancelBtn:SetShown(canCancel)
-    end
-
     local activity = Text(ctx, main, "", "font24", "text")
     activity:SetPoint("TOPLEFT", 24, -144)
     local count = Text(ctx, main, "", "font16", "dim")
     count:SetPoint("TOPRIGHT", -24, -148)
 
-    local lycheeToggle, soloToggle, favButton
-    local lycheeActiveRest = { 0.34, 0.16, 0.19, 1 }
-    local lycheeActiveHover = { 0.40, 0.19, 0.23, 1 }
-    local lycheeActivePress = { 0.45, 0.22, 0.26, 1 }
-    local function SoloFilterMode(f)
-        if not f then return "all" end
-        if f.maxMembers == 1 and (not f.minMembers or f.minMembers == 1) then return "solo" end
-        if f.minMembers == 2 and not f.maxMembers then return "group" end
-        return "all"
-    end
-    local soloModeLabels = { all = "soloFilterAll", solo = "soloFilterOnly", group = "soloFilterHide" }
-    local soloModeStatus = { all = "soloFilterStatusAll", solo = "soloFilterStatusOnly", group = "soloFilterStatusHide" }
-    local function ShowLycheeTooltip(btn)
-        local on = page.cachedFilters and page.cachedFilters.lycheeOnly == true
-        UI:ShowHintTooltip(btn, UI:T("lycheeOnlyTitle"), UI:T("lycheeOnlyDesc"), {
-            width = 272,
-            status = UI:T(on and "lycheeOnlyOn" or "lycheeOnlyOff"),
-            statusColor = on and theme.good or theme.dim,
-            rev = on and "on" or "off",
-        })
-    end
-    local function ShowSoloTooltip(btn)
-        local modeKey = SoloFilterMode(page.cachedFilters)
-        UI:ShowHintTooltip(btn, UI:T("soloOnlyTitle"), UI:T("soloOnlyDesc"), {
-            width = 272,
-            status = UI:T(soloModeStatus[modeKey]),
-            statusColor = modeKey ~= "all" and theme.good or theme.dim,
-            rev = modeKey,
-        })
-    end
-    lycheeToggle = C.Button(main, UI:T("lycheeOnly"), 120, function(btn)
-        local current = page.group:GetFilters()
-        page:Apply({ lycheeOnly = not current.lycheeOnly })
-        if btn:IsMouseOver() then ShowLycheeTooltip(btn) end
-    end, { variant = "compact", height = 28, radius = 14, surfaceColors = { "surfaceContainer", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
-    local lycheeIcon = C.Icon(lycheeToggle, 16)
-    lycheeIcon:SetTexture(A.Media("lychee-logo.tga"))
-    lycheeToggle.lycheeIcon = lycheeIcon
-    local function LayoutLycheeToggle()
-        local textW = math.ceil(C.MeasureTextWidth(lycheeToggle.label))
-        local iconSize, gap, padX = 16, 5, 12
-        local contentW = iconSize + gap + textW
-        local btnW = math.max(96, contentW + padX * 2)
-        local startX = math.floor((btnW - contentW) / 2 + 0.5)
-        lycheeToggle:SetWidth(btnW)
-        lycheeIcon:ClearAllPoints()
-        lycheeIcon:SetPoint("LEFT", lycheeToggle, "LEFT", startX, 0)
-        lycheeToggle.label:ClearAllPoints()
-        lycheeToggle.label:SetPoint("LEFT", lycheeIcon, "RIGHT", gap, 0)
-    end
-    LayoutLycheeToggle()
-    lycheeToggle:SetPoint("RIGHT", count, "LEFT", -12, 0)
-    lycheeToggle:HookScript("OnEnter", ShowLycheeTooltip)
-    lycheeToggle:HookScript("OnLeave", function(btn)
-        if UI.Tooltip and UI.Tooltip:IsOwned(btn) then UI:HideTooltip(true) end
-    end)
-
-    soloToggle = C.Button(main, UI:T("soloFilterAll"), 96, function(btn)
-        local modeKey = SoloFilterMode(page.group:GetFilters())
-        if modeKey == "all" then
-            page:Apply({ minMembers = 1, maxMembers = 1 })
-        elseif modeKey == "solo" then
-            page:Apply({ minMembers = 2, maxMembers = false })
-        else
-            page:Apply({ minMembers = false, maxMembers = false })
-        end
-        if btn:IsMouseOver() then ShowSoloTooltip(btn) end
-    end, { variant = "compact", height = 28, radius = 14, surfaceColors = { "surfaceContainer", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
-    local function LayoutSoloToggle()
-        local textW = math.ceil(C.MeasureTextWidth(soloToggle.label))
-        soloToggle:SetWidth(math.max(84, textW + 24))
-    end
-    LayoutSoloToggle()
-    soloToggle:SetPoint("RIGHT", lycheeToggle, "LEFT", -8, 0)
-    soloToggle:HookScript("OnEnter", ShowSoloTooltip)
-    soloToggle:HookScript("OnLeave", function(btn)
-        if UI.Tooltip and UI.Tooltip:IsOwned(btn) then UI:HideTooltip(true) end
-    end)
-
+    local hint = Text(ctx, main, UI:T("directApply"), "font13", "dim")
+    hint:SetPoint("RIGHT", count, "LEFT", -12, 0)
+    local favButton
     favButton = C.IconButton(main, nil, 28, function()
         if page.group and page.group.isGuideSandbox then return end
         local current = page.group:GetFilters()
@@ -754,8 +592,8 @@ UI.Pages.find = function(host, container, ctx)
     favButton:HookScript("OnLeave", function(btn)
         if not page.currentFavorite then btn.icon:SetAlpha(0.55) end
     end)
-    activity:SetPoint("RIGHT", soloToggle, "LEFT", -42, 0)
-    page.favNav, page.favButton, page.lycheeToggle, page.soloToggle = favNav, favButton, lycheeToggle, soloToggle
+    activity:SetPoint("RIGHT", hint, "LEFT", -42, 0)
+    page.favNav, page.favButton = favNav, favButton
 
     local function MemberColumnMin()
         local scale = (A:GetSetting("memberIconScale") or 100) / 100
@@ -1011,10 +849,7 @@ UI.Pages.find = function(host, container, ctx)
                         self:OpenApply(result)
                     end
                 else
-                    local autoNote = A:GetSetting("autoApply") == true
-                        and not (self.group and self.group.isGuideSandbox)
-                        and (A:GetSetting("applyNote") or "") or nil
-                    self:Whisper(result, autoNote)
+                    self:Whisper(result, true)
                 end
             end
             self.clickRow = nil
@@ -1078,6 +913,7 @@ UI.Pages.find = function(host, container, ctx)
         local ok, err = self.group:ApplyToResult(target.id, target.partyGUID, target.leaderName, chosen, note)
         if ok then
             UI:ShowNotice(UI:PageText("applySent"))
+            if self.group.isGuideSandbox then host:OpenContacts(nil, "applications") end
             self:SyncApplications()
             self:UpdateResults({ [target.id] = true })
         elseif err then
@@ -1100,8 +936,8 @@ UI.Pages.find = function(host, container, ctx)
         local isSandbox = self.group and self.group.isGuideSandbox == true
         favButton:SetShown(not isSandbox)
         if isSandbox then return end
-        local maxW = (soloToggle:GetLeft() and activity:GetLeft())
-            and math.max(40, soloToggle:GetLeft() - activity:GetLeft() - 40)
+        local maxW = (hint:GetLeft() and activity:GetLeft())
+            and math.max(40, hint:GetLeft() - activity:GetLeft() - 40)
             or 260
         local textW = math.min(maxW, math.ceil(C.MeasureTextWidth(activity)))
         favButton:ClearAllPoints()
@@ -1109,29 +945,18 @@ UI.Pages.find = function(host, container, ctx)
     end
 
     function page:LayoutResultsArea()
-        local appsH = self.appsHeight or 0
-        appBar:SetHeight(44 + appsH)
         activity:ClearAllPoints()
-        activity:SetPoint("TOPLEFT", 24, -(144 + appsH))
-        count:ClearAllPoints()
-        count:SetPoint("TOPRIGHT", -24, -(148 + appsH))
-        lycheeToggle:ClearAllPoints()
-        lycheeToggle:SetPoint("RIGHT", count, "LEFT", -12, 0)
-        soloToggle:ClearAllPoints()
-        soloToggle:SetPoint("RIGHT", lycheeToggle, "LEFT", -8, 0)
-        activity:SetPoint("RIGHT", soloToggle, "LEFT", -42, 0)
+        activity:SetPoint("TOPLEFT", 24, -144)
+        activity:SetPoint("RIGHT", hint, "LEFT", -42, 0)
         self:PositionFavButton()
         header:ClearAllPoints()
-        header:SetPoint("TOPLEFT", 24, -(184 + appsH))
+        header:SetPoint("TOPLEFT", 24, -184)
         if self.height then
-            list:SetViewport(math.max(1, self.height - 236 - appsH))
+            list:SetViewport(math.max(1, self.height - 236))
         end
     end
 
     function page:SyncApplications()
-        local active = self.group:GetActiveApplicationCount()
-        ctx:SetText(appsCount, active .. " / 5")
-        ctx:Color(appsCount, active >= 5 and theme.warning or theme.text)
         local isSandbox = self.group and self.group.isGuideSandbox == true
         autoAccept:SetValue(isSandbox and (self.group.sandboxAutoAccept == true) or (A:GetSetting("autoAcceptInvite") == true))
         autoApply:SetValue(isSandbox and (self.group.sandboxAutoApply == true) or (A:GetSetting("autoApply") == true))
@@ -1155,32 +980,6 @@ UI.Pages.find = function(host, container, ctx)
         local labelW = math.ceil(C.MeasureTextWidth(applyRoleButton.label))
         applyRoleButton:SetWidth(iconSpan + labelW + 12)
 
-        local apps = self.group:GetApplications(self.category)
-        local ids, byGUID = self.appIDs, self.appByGUID
-        wipe(byGUID)
-        local n = 0
-        for _, app in ipairs(apps) do
-            if app.status == "applied" or app.status == "invited" then
-                n = n + 1
-                ids[n] = app.partyGUID
-                byGUID[app.partyGUID] = app
-            end
-        end
-        for index = n + 1, #ids do ids[index] = nil end
-
-        local showList = n > 0
-        appSummary:SetShown(not showList)
-        appHeader:SetShown(showList)
-        appList:SetShown(showList)
-        local visibleRows = math.min(3, n)
-        local listH = visibleRows * 44
-        appList:SetViewport(math.max(1, listH))
-        appList:SetItems(ids, RenderAppRow)
-        local nextH = showList and (28 + listH + 10) or 0
-        if self.appsHeight ~= nextH then
-            self.appsHeight = nextH
-            self:LayoutResultsArea()
-        end
     end
 
     function page:OpenPicker(anchor, category)
@@ -1309,6 +1108,7 @@ UI.Pages.find = function(host, container, ctx)
 
     function page:SetRailCollapsed(collapsed, animate)
         self.collapsed = collapsed
+        if host.dockWidth and (self.width or 0) < 970 then collapsed = true end
         ctx.Motion:Rect(rail, 0, 0, collapsed and 48 or 208, self.height or container:GetHeight(), animate and .18 or 0)
     end
 
@@ -1400,31 +1200,15 @@ UI.Pages.find = function(host, container, ctx)
         input:SetPlaceholder(UI:T(current.searchMode == "leader" and "searchByLeader" or "searchByActivity"))
         if not input.box:HasFocus() then input.box:SetText(current.keyword) end
         clear:SetShown(current.keyword ~= "" or input.box:GetText() ~= "")
-        local lycheeActive = current.lycheeOnly == true
-        if lycheeToggle._lycheeActive ~= lycheeActive then
-            lycheeToggle._lycheeActive = lycheeActive
-            if lycheeActive then
-                lycheeToggle:SetSurfaceColors(lycheeActiveRest, lycheeActiveHover, lycheeActivePress)
-                lycheeToggle:SetTextColors("onPrimaryContainer", "onPrimaryContainer", "onPrimaryContainer")
-            else
-                lycheeToggle:SetSurfaceColors("surfaceContainer", "surfaceHighest", "secondaryContainer")
-                lycheeToggle:SetTextColors("muted", "text", "onPrimaryContainer")
-            end
-        end
-        if lycheeToggle.lycheeIcon then lycheeToggle.lycheeIcon:SetAlpha(lycheeActive and 1 or 0.78) end
-        local soloMode = SoloFilterMode(current)
-        if soloToggle._soloMode ~= soloMode then
-            soloToggle._soloMode = soloMode
-            ctx:SetText(soloToggle.label, UI:T(soloModeLabels[soloMode]))
-            LayoutSoloToggle()
-            if soloMode ~= "all" then
-                soloToggle:SetSurfaceColors(lycheeActiveRest, lycheeActiveHover, lycheeActivePress)
-                soloToggle:SetTextColors("onPrimaryContainer", "onPrimaryContainer", "onPrimaryContainer")
-            else
-                soloToggle:SetSurfaceColors("surfaceContainer", "surfaceHighest", "secondaryContainer")
-                soloToggle:SetTextColors("muted", "text", "onPrimaryContainer")
-            end
-        end
+        local solo = current.intent == "solo"
+        intent:SetValue(current.intent or "team")
+        soloRole:SetValue(current.soloRole or false)
+        soloRole:SetShown(solo)
+        template:SetShown(solo)
+        applyRoleButton:SetShown(not solo)
+        autoAccept:SetShown(not solo)
+        autoApply:SetShown(not solo)
+        hint:SetShown(current.intent == "lychee")
         self:SyncScope(current)
         if drawer and drawer:IsOpen() then drawer:Sync(self.category, current, self.visible) end
     end
@@ -1498,15 +1282,8 @@ UI.Pages.find = function(host, container, ctx)
         end
     end
 
-    function page:Whisper(result, message)
-        local trimmed = type(message) == "string" and message:match("^%s*(.-)%s*$") or ""
-        local direct = trimmed ~= ""
-        local ok, reason = self.group:WhisperResult(result.id, result.partyGUID, result.leaderName, direct and trimmed or nil)
-        if ok and direct then
-            UI:ShowNotice(UI:T("whisperSent", result.leaderName or UI:T("unknown")))
-        elseif not ok and reason then
-            UI:ShowNotice(reason)
-        end
+    function page:Whisper(result, automatic)
+        host:ContactResult(result.id, result.partyGUID, result.leaderName, automatic)
     end
 
     function page:HideTooltip()
@@ -1550,7 +1327,7 @@ UI.Pages.find = function(host, container, ctx)
                 menu[#menu + 1] = { value = "apply", label = UI:T("apply") }
             end
         end
-        if not delisted and not isSandbox and (result.numMembers or 0) == 1 and not result.hasSelf
+        if not delisted and not result.isLychee and not isSandbox and (result.numMembers or 0) == 1 and not result.hasSelf
             and result.leaderName and result.leaderName ~= "" then
             local canInvite = self.group and self.group.CanInviteResult and self.group:CanInviteResult(result) == true
             menu[#menu + 1] = { value = "invite", label = UI:T("invitePlayer"), disabled = not canInvite }
@@ -1561,7 +1338,19 @@ UI.Pages.find = function(host, container, ctx)
         menu[#menu + 1] = { value = "blockLeader", label = UI:T("blockLeader"), disabled = not canBlock }
         menu[#menu + 1] = { value = "copy", label = UI:PageText("copyLeader"), disabled = not result.leaderName }
 
+        local guid, leader = result.partyGUID, result.leaderName
+        if not isSandbox then
+            menu[#menu + 1] = { value = "advertisement", label = UI:T("reportAd"), disabled = delisted }
+            menu[#menu + 1] = { value = "listing", label = UI:T("reportListing"), disabled = delisted }
+        end
         ctx:OpenMenu(row, menu, function(action)
+            local result = self.rows[id]
+            if not result or result.partyGUID ~= guid or result.leaderName ~= leader then return end
+            if action == "advertisement" or action == "listing" then
+                local ok, reason = self.group:ReportResult(id, guid, leader, action)
+                if not ok and reason then UI:ShowNotice(reason) end
+                return
+            end
             if action == "apply" then
                 self:OpenApply(result)
             elseif action == "cancelApp" then
@@ -1601,7 +1390,7 @@ UI.Pages.find = function(host, container, ctx)
         self:SetRailCollapsed(A.Appearance:GetRailCollapsed(), false)
         self.group:Attach(self, "search")
         self.group:SetCategory(self.category)
-        self.group:Subscribe(function(event, changedKeys)
+        self.unsubscribe = self.group:Subscribe(function(event, changedKeys)
             if event == "results" then
                 self:UpdateResults(changedKeys)
             elseif event == "search" then
@@ -1635,6 +1424,7 @@ UI.Pages.find = function(host, container, ctx)
     function page:Leave()
         if not self.active then return end
         self.active = nil
+        if self.unsubscribe then self.unsubscribe(); self.unsubscribe = nil end
         E:OffOwner(self)
         self.group:Detach(self)
         ctx.Motion:FinishRect(rail)
@@ -1648,9 +1438,6 @@ UI.Pages.find = function(host, container, ctx)
         self.clickRow = nil
         self.rows = {}
         self.ids = {}
-        wipe(self.appByGUID)
-        wipe(self.appIDs)
-        appList:Clear()
         list:Clear()
     end
 
@@ -1661,9 +1448,6 @@ UI.Pages.find = function(host, container, ctx)
         self.tableWidth = tableWidth
         header:Layout(tableWidth)
         list:SetWidth(tableWidth + 14)
-        local appTableW = math.max(1, mainWidth - 48 - 24 - 10)
-        appHeader:Layout(appTableW)
-        appList:SetWidth(appTableW + 10)
         self:PositionFavButton()
     end
 
@@ -1672,7 +1456,7 @@ UI.Pages.find = function(host, container, ctx)
         local widthChanged = self.width ~= width
         if not heightChanged and not widthChanged then return end
         self.width, self.height = width, height
-        if heightChanged then
+        if heightChanged or widthChanged and (host.dockWidth or self.railWidth == 48 and not self.collapsed) then
             self:SetRailCollapsed(self.collapsed, false)
             self:LayoutResultsArea()
         end
@@ -1693,8 +1477,6 @@ UI.Pages.find = function(host, container, ctx)
             return
         end
         if changes["settings.font"] or changes["settings.fontScale"] then
-            LayoutLycheeToggle()
-            LayoutSoloToggle()
             self.tableWidth = nil
             if self.width then self:LayoutColumns(self.width) end
             self:PositionFavButton()
@@ -1742,8 +1524,9 @@ UI.Pages.find = function(host, container, ctx)
         if key == "filterBtn" then return filters end
         if key == "filterDrawer" then return drawer and drawer:IsOpen() and drawer.frame or nil end
         if key == "filterHealer" then return drawer and drawer:IsOpen() and drawer.healerBtn or nil end
-        if key == "lycheeToggle" then return lycheeToggle end
-        if key == "appBar" then return appBar end
+        if key == "intentLychee" then return self.intentLychee end
+        if key == "intentSolo" then return self.intentSolo end
+        if key == "intentBar" then return intentBar end
         if key == "resultsList" then return list end
         if key == "applyRoleBtn" then return applyRoleButton end
         if key == "applyDialog" then return applyDialog and applyDialog.frame and applyDialog.frame:IsVisible() and applyDialog.frame or nil end

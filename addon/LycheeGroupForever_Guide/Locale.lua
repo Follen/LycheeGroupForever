@@ -34,13 +34,13 @@ local strings = {
     filterDoneBody = { "The list narrowed to 3 healer-needed groups and the button shows the active count.", "列表已筛出 3 支缺治疗的队，顶部筛选按钮会显示已启用的条件数。" },
 
     applyToggleTitle = { "Lychee Groups Only", "筛选荔枝队" },
-    applyToggleBody = { "Click Lychee only to show one-click apply groups.", "点「仅看荔枝队」，只看可一键申请的荔枝队。" },
+    applyToggleBody = { "Click Apply to show one-click apply groups.", "点「荔枝申请」，只看可一键申请的荔枝队。" },
     applyDoubleTitle = { "Double-Click to Apply", "双击一键申请" },
     applyDoubleBody = { "Double-click this Lychee group to open the apply dialog.", "双击高亮荔枝队，打开申请弹窗。" },
     applySubmitTitle = { "Send Demo Application", "提交模拟申请" },
     applySubmitBody = { "Click Apply to try it. With Auto Apply on, double-clicking a Lychee group applies immediately, and a regular group whispers your note directly.", "点「申请」试试。开启「自动申请」后，双击荔枝队直接申请，双击普通队若填了备注也会直接密语。" },
-    applyTrackerTitle = { "Track & Cancel Anytime", "上方追踪与撤回" },
-    applyTrackerBody = { "Your application appears here—click Cancel to withdraw, or enable Auto-accept for instant joins.", "申请已出现在上方申请栏，可点「取消」撤回；开「自动进组」后队长拉人自动进队。" },
+    applyTrackerTitle = { "Track & Cancel Anytime", "在侧栏追踪与撤回" },
+    applyTrackerBody = { "Your application appears here—click Cancel to withdraw, or enable Auto-accept for instant joins.", "申请已出现在右侧「申请与联系」，可点「取消」撤回；开「自动进组」后队长拉人自动进队。" },
 
     notesMarkTitle = { "Inspect & Add Notes", "看详情与记笔记" },
     notesMarkBody = { "Hover to inspect members and notes, then right-click this row to open Lychee Notes (or Block leader).", "悬停可看成员与笔记；右键高亮行点「编辑 · 荔枝笔记」即可记录备注，右键也可「屏蔽队长」。" },

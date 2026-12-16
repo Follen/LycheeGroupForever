@@ -92,6 +92,7 @@ $mutations = [ordered]@{
         'notify-before-publish' = 'PublishedRowsOwned'
     }
     GuideSandboxFsm = [ordered]@{
+        'live-contact-action' = 'NoSandboxLeakToLive'
         'leak-sandbox-write' = 'NoSandboxLeakToLive'
         'omit-timer-cancel-on-stop' = 'InactiveCleanResources'
         'omit-event-cleanup-on-stop' = 'InactiveCleanResources'
@@ -152,6 +153,7 @@ $mutations = [ordered]@{
         'allow-combat-set-role' = 'NoCombatGroupRoleWrite'
     }
     OverlayTooltipFsm = [ordered]@{
+        'host-before-dock' = 'EscapePrecedence'
         'keep-blocker-on-reopen' = 'HostLifecycle'
         'reenter-active-tab' = 'ActiveTabStable'
         'stack-modals' = 'ModalExclusive'

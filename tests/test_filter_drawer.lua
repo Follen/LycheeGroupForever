@@ -34,6 +34,7 @@ return function(eq, fixture)
         return widget
     end
     local components = setmetatable({}, { __index = function() return Widget end })
+    function components.Segmented() local w = Widget(); w.buttons = { Widget(), Widget(), Widget() }; return w end
     function components.Check(_, label)
         local check = Widget()
         check:SetScript("OnEnter", function() hovered = true end)

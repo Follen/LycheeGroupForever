@@ -90,7 +90,12 @@ local function Test(eq, Fixture)
     eq(sandbox:GetApplicationForGUID("Guide-Party-1").status, "applied")
     eq(actions[#actions], "apply")
 
+    eq(#sandbox:GetContactsView("applications").keys, 1)
+    eq(sandbox:ReportResult(), false)
+    eq(sandbox:ReplyContact("苏野 六十", "你好"), true)
+    eq(sandbox:GetContact("苏野 六十").messages[1].text, "你好")
     eq(sandbox:CancelApplication("Guide-Party-1"), true)
+    eq(#sandbox:GetContactsView("applications").keys, 0)
     eq(sandbox:GetActiveApplicationCount(), 0)
     eq(actions[#actions], "cancelApp")
 

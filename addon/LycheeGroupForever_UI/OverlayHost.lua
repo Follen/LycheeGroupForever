@@ -65,6 +65,12 @@ function OverlayHost:Close(key, reason)
     return true
 end
 
+function OverlayHost:CloseDock(host)
+    if self:HasModal() or not host.dockWidth then return false end
+    host:CloseContacts()
+    return true
+end
+
 function OverlayHost:CloseAll(reason)
     for key in pairs(self.entries) do self:Close(key, reason) end
 end

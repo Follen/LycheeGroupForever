@@ -86,6 +86,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
     local function Check(key)
         local check = C.Check(body, UI:T(key), function(value)
             local changes = { [key] = value }
+            if key == "lycheeOnly" then changes.intent = value and "lychee" or "team" end
             if value and key == "sameClass" then changes.sameClassRole = false end
             if value and key == "sameClassRole" then changes.sameClass = false end
             apply(changes)

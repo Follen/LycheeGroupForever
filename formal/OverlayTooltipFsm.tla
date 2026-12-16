@@ -7,7 +7,7 @@ EmptyTip == [party |-> 0, pinned |-> 0, roster |-> 0, member |-> 0]
 Idle == [drag |-> FALSE, changed |-> FALSE, guide |-> FALSE]
 Init ==
     s = [window |-> "closed", blocker |-> FALSE, entered |-> FALSE, reclick |-> FALSE,
-         modals |-> {}, menu |-> FALSE, escape |-> "none", top |-> "none",
+         dock |-> FALSE, modals |-> {}, menu |-> FALSE, escape |-> "none", top |-> "none",
          resize |-> Idle, saved |-> FALSE, expectedSave |-> FALSE, tip |-> EmptyTip]
 
 Open(params) ==
@@ -25,7 +25,7 @@ Stop(state, save) ==
 
 Hide(state) ==
     [Stop(state, TRUE) EXCEPT !.window = "fading", !.blocker = TRUE,
-                              !.modals = {}, !.menu = FALSE, !.tip = EmptyTip]
+                              !.dock = FALSE, !.modals = {}, !.menu = FALSE, !.tip = EmptyTip]
 
 FinishHide ==
     /\ s.window = "fading"
@@ -37,10 +37,12 @@ ShowModal(m) ==
 Escape ==
     LET top == IF s.modals # {} THEN "modal"
                ELSE IF s.menu THEN "menu"
+               ELSE IF s.dock THEN "dock"
                ELSE IF s.tip.party # 0 THEN "tooltip" ELSE "host"
         target == IF Mutation = "tooltip-before-modal" /\ s.modals # {} /\ s.tip.party # 0
-                  THEN "tooltip" ELSE top
+                  THEN "tooltip" ELSE IF Mutation = "host-before-dock" /\ top = "dock" THEN "host" ELSE top
         after == CASE target = "modal" -> [s EXCEPT !.modals = {}]
+                   [] target = "dock" -> [s EXCEPT !.dock = FALSE]
                    [] target = "menu" -> [s EXCEPT !.menu = FALSE]
                    [] target = "tooltip" -> [s EXCEPT !.tip = EmptyTip]
                    [] OTHER -> Hide(s)
@@ -73,6 +75,7 @@ Next ==
        /\ \/ s' = Hide(s)
           \/ \E m \in {"filter", "transfer"} : ShowModal(m)
           \/ s' = [s EXCEPT !.menu = TRUE]
+          \/ s' = [s EXCEPT !.dock = ~@]
           \/ Escape
           \/ \E g \in BOOLEAN : StartResize(g)
           \/ /\ s.resize.drag
@@ -84,7 +87,7 @@ Next ==
 
 HostLifecycle ==
     /\ s.blocker = (s.window = "fading")
-    /\ s.window # "open" => (s.modals = {} /\ ~s.menu /\ s.tip = EmptyTip /\ ~s.resize.drag)
+    /\ s.window # "open" => (~s.dock /\ s.modals = {} /\ ~s.menu /\ s.tip = EmptyTip /\ ~s.resize.drag)
 ActiveTabStable == s.reclick => ~s.entered
 ModalExclusive == Cardinality(s.modals) <= 1
 EscapePrecedence == s.escape = s.top

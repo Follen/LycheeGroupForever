@@ -18,7 +18,7 @@ local function DefaultFilters(cat)
     return {
         category = tostring(cat or 2),
         minLevel = false, maxLevel = false, minMembers = false, maxMembers = false,
-        onlySelectedDungeons = false, lycheeOnly = false,
+        onlySelectedDungeons = false, lycheeOnly = false, intent = "team", soloRole = false,
         friendsOnly = false, guildOnly = false,
         tank = false, healer = false, dps = false, rolesMode = "any",
         bloodlust = false, sameClass = false, sameClassRole = false, sameClassRoleTarget = false, sameSpec = false,
@@ -188,7 +188,7 @@ function Sandbox:New(realGroup, onAction)
         category = 2,
         filters = DefaultFilters(2),
         roles = { tank = false, healer = false, dps = true },
-        applications = {},
+        applications = {}, contacts = {},
         listing = nil,
         sandboxAutoApply = false,
         sandboxAutoAccept = false,
@@ -279,9 +279,11 @@ function Sandbox:SetFilters(changes)
     for k, v in pairs(changes) do
         if k ~= "category" then self.filters[k] = v end
     end
+    if changes.intent then self.filters.lycheeOnly = changes.intent == "lychee"
+    elseif changes.lycheeOnly ~= nil then self.filters.intent = changes.lycheeOnly and "lychee" or "team" end
     self:RebuildView()
     self:Emit("results", self.view.changedKeys)
-    if changes.lycheeOnly ~= nil then
+    if changes.lycheeOnly ~= nil or changes.intent then
         self:NotifyAction("lycheeOnly", self.filters.lycheeOnly)
     elseif changes.tank ~= nil or changes.healer ~= nil or changes.dps ~= nil then
         self:NotifyAction("roleFilter", changes)
@@ -299,6 +301,7 @@ function Sandbox:RebuildView()
     local needsClass = classes and next(classes) ~= nil
     for _, row in ipairs(self.demoRows) do
         local keep = true
+        if f.intent == "solo" and (row.numMembers ~= 1 or row.isLychee) then keep = false end
         if f.lycheeOnly and not row.isLychee then keep = false end
         if keep and f.friendsOnly and not (row.isFriend or (row.numBNetFriends or 0) > 0) then keep = false end
         if keep and f.guildOnly and not row.isGuildMate then keep = false end
@@ -375,7 +378,9 @@ end
 
 function Sandbox:ApplyToResult(id, guid, leader)
     local row = self.view.byID[id]
+    local thread = self:TrackContact(id, guid, leader)
     self.applications[guid] = {
+        leaderKey = thread.key,
         partyGUID = guid,
         resultID = id,
         categoryID = row and row.categoryID or self.category,
@@ -450,6 +455,7 @@ function Sandbox:Publish(data)
         if entry and entry.name then names[#names + 1] = entry.name end
     end
     self.listing = {
+        mode = data and data.mode or "recruit", lycheeBeacon = not data or data.mode ~= "self",
         activityID = act.id,
         activityIDs = ids,
         categoryID = act.categoryID or 2,
@@ -646,3 +652,60 @@ function SandboxNotes:Remove(key)
     if A.Events then A.Events:Emit("notes:changed", { [resolved] = true }) end
     return true
 end
+
+function Sandbox:TrackContact(id, guid, leader)
+    local key = leader or self.view.byID[id].leaderName
+    self.contacts[key] = self.contacts[key] or { key = key, name = key, partyGUID = guid, messages = {}, status = "read" }
+    return self.contacts[key]
+end
+
+function Sandbox:GetContact(key) return self.contacts[key] end
+function Sandbox:GetContactCounts()
+    local total, unread = 0, 0
+    for _, thread in pairs(self.contacts) do
+        total = total + 1
+        if thread.status == "unread" then unread = unread + 1 end
+    end
+    return total, unread, self:GetActiveApplicationCount()
+end
+
+function Sandbox:GetContactsView(tab)
+    local view = { keys = {}, byKey = {} }
+    for key, thread in pairs(self.contacts) do
+        local app = self.applications[thread.partyGUID]
+        if tab == "all" or not tab or tab == "applications" and app or tab == "unread" and thread.status == "unread" then
+            view.keys[#view.keys + 1] = key
+            view.byKey[key] = { thread = thread, application = app }
+        end
+    end
+    return view
+end
+
+function Sandbox:MarkContactRead(key)
+    if self.contacts[key] then self.contacts[key].status = "read"; self:Emit("whispers") end
+end
+
+function Sandbox:DismissContact(key)
+    self.contacts[key] = nil
+    self:Emit("whispers")
+end
+
+function Sandbox:ReplyContact(key, text)
+    local thread = self.contacts[key]
+    if not thread then return false end
+    if #thread.messages >= 10 then table.remove(thread.messages, 1) end
+    thread.messages[#thread.messages + 1] = { dir = "out", text = text }
+    self:Emit("whispers")
+    return true
+end
+
+function Sandbox:CanAcceptInvite(guid)
+    return self.applications[guid] and self.applications[guid].status == "invited" or false
+end
+
+function Sandbox:AcceptApplicationInvite(guid)
+    if not self:CanAcceptInvite(guid) then return false end
+    return self:CancelApplication(guid)
+end
+
+function Sandbox:ReportResult() return false end

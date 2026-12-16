@@ -123,7 +123,7 @@ function Guide:ResolveStepVisuals(ui, step)
         return PageTarget(ui, "find", "filterBtn"), nil, "filter", false, false
     elseif key == "apply" then
         if phase >= 4 then
-            return PageTarget(ui, "find", "appBar"), nil, "applyTracker", false, true
+            return ui.contactsApplications or ui.contactsButton, nil, "applyTracker", false, true
         end
         local dialog = PageTarget(ui, "find", "applyDialog")
         if dialog then
@@ -135,9 +135,9 @@ function Guide:ResolveStepVisuals(ui, step)
         end
         if phase >= 2 then
             return PageTarget(ui, "find", "lycheeRow") or PageTarget(ui, "find", "firstRow"),
-                PageTarget(ui, "find", "appBar"), "applyDouble", false, false
+                PageTarget(ui, "find", "intentBar"), "applyDouble", false, false
         end
-        return PageTarget(ui, "find", "lycheeToggle"), PageTarget(ui, "find", "appBar"), "applyToggle", false, false
+        return PageTarget(ui, "find", "intentLychee"), PageTarget(ui, "find", "intentBar"), "applyToggle", false, false
     elseif key == "notes" then
         if ui.pageID == "notes" then
             self.phase = 3

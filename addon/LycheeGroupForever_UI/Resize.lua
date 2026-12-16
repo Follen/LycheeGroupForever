@@ -32,7 +32,7 @@ function Resize:Fit(host, width, height)
     local minWidth, minHeight = self:GetMinimum(host)
     local maxWidth, maxHeight = self:GetScreenBounds(host.frame)
     local padding = host:GetTheme().windowScreenInset
-    return math.min(math.max(width, minWidth), math.max(1, maxWidth - 2 * padding)),
+    return math.min(math.max(width, minWidth), math.max(1, maxWidth - (host.dockWidth or 0) - 2 * padding)),
         math.min(math.max(height, minHeight), math.max(1, maxHeight - 2 * padding))
 end
 
@@ -85,7 +85,7 @@ function Resize:Create(host)
         if not left or not top then return end
         local screenWidth, _, ratio = self:GetScreenBounds(frame)
         left, top = left - (UIParent:GetLeft() or 0) * ratio, top - (UIParent:GetBottom() or 0) * ratio
-        local maxWidth, maxHeight = math.max(1, screenWidth - left), math.max(1, top)
+        local maxWidth, maxHeight = math.max(1, screenWidth - left - (host.dockWidth or 0)), math.max(1, top)
         local minWidth, minHeight = self:GetMinimum(host)
         local x, y = GetCursorPosition()
         handle.drag = {
