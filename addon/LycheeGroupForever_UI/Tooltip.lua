@@ -728,7 +728,7 @@ end
 function Tooltip:Listing(roster, compact, cols)
     local data = self.data
     local fullActivity = Text(data.fullActivityName) or Text(data.activityName)
-    local description = Text(data.comment)
+    local description = A.Presentation and A.Presentation.LiveComment and Text(A.Presentation.LiveComment(data)) or Text(data.comment)
     local title = Text(data.name) or Text(data.title) or description or fullActivity or UI:T("members")
     self:Row(title, { title = true })
     if fullActivity and fullActivity ~= title then

@@ -68,7 +68,7 @@ end
 
 local function SetSafeTitle(ctx, label, result)
     local relColor = TitleRelationColor(result)
-    if result.commentSecret then
+    if result.commentSecret and (not result.id or not _G.C_LFGList or not _G.C_LFGList.GetSearchResultInfo or _G.C_LFGList.GetSearchResultInfo(result.id) ~= nil) then
         label._text = nil
         label:SetText(result.rawComment)
         ctx:Color(label, relColor or ctx.Theme.text)

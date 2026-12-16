@@ -530,4 +530,14 @@ return function(eq, fixture)
     eq(soloTip.pinned, true)
     eq(whisper:IsShown(), false)
     eq(whisper.callback, nil, "departed member has no whisper action")
+
+    local liveSet = { [701] = true }
+    env.C_LFGList = { GetSearchResultInfo = function(id) return liveSet[id] and { id = id } or nil end }
+    local liveTitle, liveFallback = A.Presentation.GroupTitle({ id = 701, comment = "|Kt18868|k", fullActivityName = "Stratholme" })
+    eq(liveTitle, "|Kt18868|k", "live KString comment is preserved")
+    eq(liveFallback, false)
+    local deadTitle, deadFallback = A.Presentation.GroupTitle({ id = 702, comment = "|Kt17874|k", fullActivityName = "Stratholme" })
+    eq(deadTitle, "Stratholme", "evicted KString comment falls back to activity name instead of UNKNOWNOBJECT")
+    eq(deadFallback, true)
+    env.C_LFGList = nil
 end

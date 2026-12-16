@@ -741,6 +741,10 @@ local function Delist(id, row, guid)
         if visibleByID[id] then
             ReleasePartyFacts(id)
             row.classes, row.specs = nil, nil
+            if type(row.comment) == "string" and row.comment:find("|K", 1, true)
+                and C_LFGList.GetSearchResultInfo(id) == nil then
+                row.comment = nil
+            end
             row.isDelisted, row.filterMismatch = true, nil
             revisionCounter = revisionCounter + 1
             row.rev = revisionCounter

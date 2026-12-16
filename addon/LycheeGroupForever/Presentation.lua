@@ -15,12 +15,29 @@ function P.Role(role)
     return entry and A:T(entry.labelKey) or A:T("unknown"), entry and entry.icon
 end
 
+local function IsDeadKString(record, text)
+    if type(text) ~= "string" or not text:find("|K", 1, true) then return false end
+    local lfg = _G.C_LFGList
+    if record.id and lfg and lfg.GetSearchResultInfo then
+        return lfg.GetSearchResultInfo(record.id) == nil
+    end
+    return false
+end
+
+function P.LiveComment(record)
+    if type(record) ~= "table" or record.commentSecret then return nil end
+    local comment = record.comment
+    if type(comment) ~= "string" or comment == "" or IsDeadKString(record, comment) then return nil end
+    return comment
+end
+
 function P.GroupTitle(record)
     if type(record) ~= "table" then return A:T("unknown"), true end
-    if not record.commentSecret and type(record.comment) == "string" and record.comment ~= "" then
-        return record.comment, false
+    local comment = P.LiveComment(record)
+    if comment then return comment, false end
+    if type(record.name) == "string" and record.name ~= "" and not IsDeadKString(record, record.name) then
+        return record.name, true
     end
-    if type(record.name) == "string" and record.name ~= "" then return record.name, true end
     if type(record.fullActivityName) == "string" and record.fullActivityName ~= "" then
         return record.fullActivityName, true
     end

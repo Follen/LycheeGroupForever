@@ -121,7 +121,12 @@ function S:Complete()
         if self.pending then G:Notify("search") end
         return
     end
-    if not self:ClearInFlight() then return end
+    if not self:ClearInFlight() then
+        if G:HasViews("search") and self.state == "done" then
+            G.Results:QueueBackgroundRefresh()
+        end
+        return
+    end
     self.state, self.errorKey, self.failures, self.retryAt = "done", nil, 0, nil
     G.Results:QueueFull()
     G.Game:RefreshSubscriptions()
