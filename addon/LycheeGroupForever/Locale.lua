@@ -3,6 +3,7 @@ _G.LycheeGroupForever = A
 
 local strings = {
     brand = { "|cffD53C49Lychee|r LFG", "|cffD53C49荔枝|r组队", "|cffD53C49荔枝|r組隊" },
+    selfListing = { "Solo · whispers and invites only", "单人求组中 · 仅收私聊与邀请", "單人求組中 · 僅收私聊與邀請" },
     reminder = { "Lychee LFG", "荔枝组队", "荔枝組隊" },
     bindingToggle = { "Toggle Lychee LFG", "打开或关闭荔枝组队", "開啟或關閉荔枝組隊" },
     cmdUsage = { "Type /lg to open or close Lychee LFG.", "输入 /lg 打开或关闭荔枝组队。", "輸入 /lg 開啟或關閉荔枝組隊。" },
@@ -58,7 +59,7 @@ local strings = {
     solo = { "Solo", "单人", "單人" },
     onlySelectedDungeons = { "Selected dungeons only", "仅所选地下城", "僅限所選地城" },
     lycheeOnly = { "Lychee only", "仅看荔枝队", "僅看荔枝隊" },
-    autoAcceptInvite = { "Auto-accept invite", "自动进组", "自動進組" },
+    autoAcceptInvite = { "Auto-accept invite", "自动接受", "自動接受" },
     autoApply = { "Auto-apply", "自动申请", "自動申請" },
     applyRoles = { "Roles", "申请职责", "申請職責" },
     applySettingsTitle = { "Application roles & note", "申请职责与默认备注", "申請職責與預設備註" },

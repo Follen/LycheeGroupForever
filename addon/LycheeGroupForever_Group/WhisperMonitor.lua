@@ -196,7 +196,7 @@ local function NewView()
     return { keys = {}, byKey = {}, changedKeys = {}, pool = {}, revision = 0 }
 end
 
-local findView, createView = NewView(), NewView()
+local findView, createView, floatingView = NewView(), NewView(), NewView()
 local function Reset(view)
     for i = #view.keys, 1, -1 do
         local key = view.keys[i]
@@ -205,6 +205,7 @@ local function Reset(view)
     view.revision = revision
 end
 
+local emptyMessages = {}
 local function Insert(view, key, thread, applicant, application)
     local i = #view.keys + 1
     local item = view.pool[i]
@@ -217,6 +218,20 @@ local function Insert(view, key, thread, applicant, application)
     item.classFile = applicant and applicant.classFile or thread and thread.classFile
     item.ilvl = applicant and applicant.ilvl
     item.roles = applicant and applicant.roles
+    item.messages = thread and thread.messages or emptyMessages
+    item.messageCount = thread and thread.messageCount or 0
+    item.lastDir = thread and thread.lastDir
+    item.lastText = thread and thread.lastText or applicant and applicant.note or ""
+    item.note = item.lastText
+    item.specID = applicant and applicant.specID
+    if item.roles then
+        item.role = item.roles.tank and "TANK" or item.roles.healer and "HEALER" or item.roles.dps and "DAMAGER" or item.role
+    end
+    if item.prevLevel ~= item.level or item.prevIlvl ~= item.ilvl then
+        item.prevLevel, item.prevIlvl = item.level, item.ilvl
+        item.levelText = item.level and ("Lv.%d"):format(item.level) or nil
+        if item.levelText and item.ilvl and item.ilvl > 0 then item.levelText = item.levelText .. " · " .. item.ilvl end
+    end
     item.lastAt = thread and thread.lastAt or applicant and applicant.receivedAt or 0
     view.keys[i], view.byKey[key], view.changedKeys[key] = key, item, true
 end
@@ -248,17 +263,38 @@ local function Include(thread, applicant, role, uninvited)
     return thread and thread.role == role
 end
 
-function Monitor:IncomingView(role, uninvited)
-    local view = createView
+function Monitor:IncomingView(role, uninvited, floating)
+    local view = floating and floatingView or createView
     Reset(view)
     local applicants, order = G.Apply:GetApplicantIndex()
+    view.total, view.uninvited = #order, 0
     for _, key in ipairs(order) do
         local entry, applicant = state.byKey[key], applicants[key]
+        if applicant.status == "pending" then view.uninvited = view.uninvited + 1 end
         if Include(entry, applicant, role, uninvited) then Insert(view, key, entry, applicant) end
     end
     for _, key in ipairs(state.order) do
         local entry = state.byKey[key]
+        if not applicants[key] then
+            view.total = view.total + 1
+            if entry.status == "unread" or entry.status == "read" then view.uninvited = view.uninvited + 1 end
+        end
         if not applicants[key] and Include(entry, nil, role, uninvited) then Insert(view, key, entry) end
     end
+    local notes = A.Registry:GetService("notes")
+    for _, key in ipairs(view.keys) do
+        local item = view.byKey[key]
+        item.noteType, item.noteReason = nil, nil
+        if notes and notes.FindSummary then item.noteType, item.noteReason = notes:FindSummary(key) end
+    end
     return view
+end
+
+function Monitor:UnreadWithoutApplicant()
+    local applicants = G.Apply:GetApplicantIndex()
+    local count = 0
+    for key, entry in pairs(state.byKey) do
+        if entry.status == "unread" and not (applicants[key] and applicants[key].status == "pending") then count = count + 1 end
+    end
+    return count
 end

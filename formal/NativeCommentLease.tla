@@ -76,11 +76,12 @@ Restore(exit, previousParents) ==
                     [] OTHER -> {}
     /\ enabled' = stockEnabled
     /\ boxFocus' = (stockFocus /\ Mutation # "omit-focus-restore")
-    /\ shellFocus' = FALSE
+    /\ shellFocus' = (Mutation = "leave-reply-focus" /\ shellFocus)
     /\ lastClick' = "none"
     /\ UNCHANGED <<stockFocus, stockEnabled, authorized, currentAuth, ignoredReleaseChangedStock>>
 
 ReleaseOnClose == Restore("idle", parents)
+ReleaseToInbox == Restore("idle", parents)
 ReleaseOnPageLeave == Restore("idle", parents)
 ReleaseOnNativeShow == Restore("preempted", parents)
 
@@ -110,6 +111,7 @@ Next ==
     \/ ClearFocus
     \/ ReleaseOnClose
     \/ ReleaseOnPageLeave
+    \/ ReleaseToInbox
     \/ ReleaseOnNativeShow
     \/ WatchParent
     \/ ReleaseWithoutLease
@@ -121,4 +123,5 @@ ReleaseIsIdempotent == ~ignoredReleaseChangedStock
 UnauthenticatedClickOpensPopup == lastClick # "ignored"
 LeasedParentOwned == state = "leased" => parents = LeasedParents
 
+NoDetachedFocus == state # "leased" => ~shellFocus
 ====

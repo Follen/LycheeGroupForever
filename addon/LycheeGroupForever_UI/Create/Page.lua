@@ -43,22 +43,9 @@ local function Label(ctx, parent, text, size, color)
     return label
 end
 
-local function S(en, cn)
-    return A:GetLocale() == "enUS" and en or cn
-end
-
-local applicantColumns = {
-    { key = "name", labelEn = "Applicant", labelCn = "申请者", width = 148, min = 112 },
-    { key = "role", labelEn = "Role", labelCn = "职责", width = 68, min = 56, align = "CENTER" },
-    { key = "level", labelEn = "Lv", labelCn = "等级", width = 46, min = 38, align = "CENTER" },
-    { key = "ilvl", labelEn = "iLvl", labelCn = "装等", width = 48, min = 40, align = "CENTER" },
-    { key = "note", labelEn = "Note", labelCn = "备注", width = 128, min = 72 },
-    { key = "actions", labelEn = "Actions", labelCn = "操作", width = 84, min = 80, align = "CENTER" },
-}
-
 UI.Pages.create = function(host, container, ctx)
     local C, theme = ctx.C, ctx.Theme
-    local page = { applicantByKey = {}, rosterByKey = {} }
+    local page = { rosterByKey = {} }
 
     local main = CreateFrame("Frame", nil, container)
     main:SetPoint("TOPLEFT")
@@ -217,6 +204,17 @@ UI.Pages.create = function(host, container, ctx)
     local formTitle = Label(ctx, form, UI:T("create"), "font24", "text")
     formTitle:SetPoint("TOPLEFT", 24, -24)
 
+    local mode = C.Segmented(form, 232, {
+        { "recruit", UI:T("listTeam") }, { "self", UI:T("listSelf") },
+    }, function(value)
+        if not page.editing and not page.group:IsListingPending() and (value ~= "self" or not page.rosterIsGrouped) then
+            page.draft.mode = value
+        end
+        page:SyncSubmitLabel()
+    end, { height = 38 })
+    mode:SetPoint("TOPRIGHT", -24, -16)
+    page.mode = mode
+
     local fields = CreateFrame("Frame", nil, form)
     fields:SetPoint("TOPLEFT", 24, -68)
     fields:SetPoint("BOTTOMRIGHT", -24, 76)
@@ -302,269 +300,17 @@ UI.Pages.create = function(host, container, ctx)
     listingMeta:SetPoint("RIGHT", edit, "LEFT", -12, 0)
     listingTitle:SetPoint("RIGHT", edit, "LEFT", -12, 0)
 
-    local tabs = CreateFrame("Frame", nil, summary)
-    tabs:SetSize(246, 36)
-    tabs:SetPoint("TOPLEFT", 24, -76)
-    C.Panel(tabs, "surfaceContainer", 10)
-    local tabButtons, whispersView = {}, nil
-    for index, tab in ipairs({ "applicants", "whispers" }) do
-        local button = C.Button(tabs, UI:T(tab), 118, function() page:SelectTab(tab) end,
-            { variant = "compact", height = 28, radius = 7 })
-        button:SetPoint("LEFT", 4 + (index - 1) * 120, 0)
-        tabButtons[tab] = button
-    end
-    page.tabButtons = tabButtons
-    local applicantsCount = Label(ctx, summary, "", "font14", "muted")
-    applicantsCount:SetPoint("LEFT", tabs, "RIGHT", 8, 0)
-    applicantsCount:SetPoint("RIGHT", -24, 0)
-    applicantsCount:SetJustifyH("RIGHT")
-    local applicantPane = CreateFrame("Frame", nil, summary)
-    applicantPane:SetPoint("TOPLEFT", 24, -122)
-    applicantPane:SetPoint("BOTTOMRIGHT", -24, 36)
-
-    local roleFilterBar = CreateFrame("Frame", nil, applicantPane)
-    roleFilterBar:SetPoint("TOPLEFT")
-    roleFilterBar:SetSize(336, 36)
-    C.Panel(roleFilterBar, "surfaceContainer", 10)
-    page.roleFilter = "all"
-    local filterButtons = {}
-    local filterDefs = {
-        { key = "all", label = UI:T("all") },
-        { key = "tank", role = "TANK", label = UI:T("tank") },
-        { key = "healer", role = "HEALER", label = UI:T("healer") },
-        { key = "dps", role = "DAMAGER", label = UI:T("dps") },
-    }
-    local function SyncRoleFilters()
-        for _, def in ipairs(filterDefs) do
-            local btn = filterButtons[def.key]
-            local active = page.roleFilter == def.key
-            btn:SetActive(active)
-            btn:SetPrimary(active)
-        end
-    end
-    for index, def in ipairs(filterDefs) do
-        local key = def.key
-        local btn = C.Button(roleFilterBar, def.label, 80, function()
-            page.roleFilter = key
-            SyncRoleFilters()
-            page:SyncApplicants()
-        end, { variant = "compact", height = 28, radius = 7 })
-        btn:SetPoint("LEFT", 4 + (index - 1) * 82, 0)
-        if def.role then
-            local icon = C.Icon(btn, 15)
-            icon:SetPoint("LEFT", 12, 0)
-            UI:SetRoleIcon(icon, def.role)
-            btn.label:ClearAllPoints()
-            btn.label:SetPoint("LEFT", icon, "RIGHT", 5, 0)
-        end
-        filterButtons[key] = btn
-    end
-    SyncRoleFilters()
-
-    local applicantDefs = {}
-    for index, col in ipairs(applicantColumns) do
-        applicantDefs[index] = {
-            key = col.key, label = S(col.labelEn, col.labelCn),
-            width = col.width, min = col.min, align = col.align,
-        }
-    end
-    local applicantsList
-    local applicantHeader = C.TableHeader(applicantPane, applicantDefs, {
-        onLayout = function()
-            if applicantsList then
-                for _, row in ipairs(applicantsList.rows) do page:LayoutApplicantRow(row) end
-            end
-        end,
-    })
-    applicantHeader:SetPoint("TOPLEFT", 0, -44)
-
-    local function ApplicantNoteInfo(key)
-        if not key or not A:GetSetting("notesEnabled") or A:GetSetting("noteMarks") == false then return false, nil end
-        local notes = UI:GetNotes()
-        if not notes then return false, nil end
-        if notes.FindSummary then
-            local hasNote, summary = notes:FindSummary(key)
-            return hasNote ~= nil, summary
-        elseif notes.Find then
-            local rec = notes:Find(key)
-            if rec then
-                local summary = type(rec.note) == "string" and rec.note:match("[^\r\n]+") or nil
-                return true, summary
-            end
-        end
-        return false, nil
-    end
-
-    local function ShowApplicantTooltip(row, key)
-        local entry = page.applicantByKey[key]
-        if not entry then return end
-        local hasNote, summary = ApplicantNoteInfo(key)
-        if not hasNote then return end
-        UI:ShowHintTooltip(row, (entry.name or key) .. " · " .. UI:T("notes"),
-            (summary and summary ~= "") and summary or UI:T("noNote"), { width = 268 })
-    end
-
-    applicantsList = C.List(applicantPane, 520, 240, 56, function() end, ShowApplicantTooltip)
-    applicantsList:SetPoint("TOPLEFT", applicantHeader, "BOTTOMLEFT", 0, -4)
-    applicantsList:SetGutter(14)
-    applicantsList:SetStyle({ alternateRows = true, selectionFill = false, selectionMark = false, radius = 8 })
-    local applicantsEmpty = Label(ctx, applicantPane, UI:T("noApplicants"), "font16", "muted")
-    applicantsEmpty:SetPoint("CENTER", applicantsList, "CENTER", 0, 0)
-
-    local function PositionApplicantRoles(row, count)
-        local cols = applicantHeader.columns
-        if not cols or not cols.role then return end
-        local size, gap = 18, 3
-        local totalW = count > 0 and (count * size + (count - 1) * gap) or 0
-        local startX = cols.role.x + math.floor((cols.role.width - totalW) * 0.5)
-        for index = 1, 3 do
-            local icon = row.roleIcons[index]
-            if index <= count then
-                icon:ClearAllPoints()
-                icon:SetPoint("LEFT", row, "LEFT", startX + (index - 1) * (size + gap), 0)
-                icon:Show()
-            else
-                icon:Hide()
-            end
-        end
-    end
-
-    function page:LayoutApplicantRow(row)
-        if not row.avatar then return end
-        local cols = applicantHeader.columns
-        if not cols or not cols.name then return end
-        row.avatar:ClearAllPoints()
-        row.avatar:SetPoint("LEFT", row, "LEFT", cols.name.x + 8, 0)
-        row.nameText:ClearAllPoints()
-        row.nameText:SetPoint("LEFT", row.avatar, "RIGHT", 8, 0)
-        local maxNameW = math.max(1, cols.name.width - 48)
-        if row.noteChip and row.hasNoteChip then
-            local chipW = row.noteChipW or 34
-            local textW = row.nameText.GetStringWidth and math.ceil(row.nameText:GetStringWidth()) or 0
-            local availNameW = math.max(24, maxNameW - chipW - 6)
-            row.nameText:SetWidth(textW > 0 and math.min(textW + 2, availNameW) or availNameW)
-            row.noteChip:ClearAllPoints()
-            row.noteChip:SetPoint("LEFT", row.nameText, "RIGHT", 6, 0)
-            row.noteChip:Show()
-        else
-            row.nameText:SetWidth(maxNameW)
-            if row.noteChip then row.noteChip:Hide() end
-        end
-        PositionApplicantRoles(row, row.roleCount or 0)
-        row.levelText:ClearAllPoints()
-        row.levelText:SetPoint("LEFT", row, "LEFT", cols.level.x + 2, 0)
-        row.levelText:SetWidth(math.max(1, cols.level.width - 4))
-        row.ilvlText:ClearAllPoints()
-        row.ilvlText:SetPoint("LEFT", row, "LEFT", cols.ilvl.x + 2, 0)
-        row.ilvlText:SetWidth(math.max(1, cols.ilvl.width - 4))
-        row.noteText:ClearAllPoints()
-        row.noteText:SetPoint("LEFT", row, "LEFT", cols.note.x + 4, 0)
-        row.noteText:SetWidth(math.max(1, cols.note.width - 10))
-        local actX = cols.actions.x + math.max(0, math.floor((cols.actions.width - 76) * 0.5))
-        row.inviteBtn:ClearAllPoints()
-        row.inviteBtn:SetPoint("LEFT", row, "LEFT", actX, 0)
-        row.declineBtn:ClearAllPoints()
-        row.declineBtn:SetPoint("LEFT", row.inviteBtn, "RIGHT", 4, 0)
-        row.statusText:ClearAllPoints()
-        row.statusText:SetPoint("LEFT", row, "LEFT", cols.actions.x + 2, 0)
-        row.statusText:SetWidth(math.max(1, cols.actions.width - 4))
-    end
-
-    local goodC, accentC = theme.good or { 0.4, 0.85, 0.55 }, theme.accent or { 0.85, 0.25, 0.3 }
-    local inviteSurfaces = {
-        { 0, 0, 0, 0 },
-        { goodC[1], goodC[2], goodC[3], 0.16 },
-        { goodC[1], goodC[2], goodC[3], 0.28 },
-    }
-    local declineSurfaces = {
-        { 0, 0, 0, 0 },
-        { accentC[1], accentC[2], accentC[3], 0.16 },
-        { accentC[1], accentC[2], accentC[3], 0.28 },
-    }
-
-    applicantsList:SetRowInitializer(function(row)
-        row.title:Hide()
-        row.meta:Hide()
-        row.avatar = C.GameIcon(row, 28)
-        row.nameText = Label(ctx, row, "", "font14", "text")
-        row.noteChip = CreateFrame("Frame", nil, row)
-        row.noteChip:EnableMouse(false)
-        row.noteChip:SetHeight(18)
-        C.Panel(row.noteChip, "surfaceHigh", 5)
-        row.noteChipLabel = C.Text(row.noteChip, UI:T("noteTag"), "font12", "muted")
-        row.noteChipLabel:SetPoint("CENTER")
-        local chipTextW = row.noteChipLabel.GetStringWidth and math.ceil(row.noteChipLabel:GetStringWidth()) or 24
-        row.noteChipW = math.max(30, chipTextW + 10)
-        row.noteChip:SetWidth(row.noteChipW)
-        row.noteChip:Hide()
-        row.roleIcons = { C.Icon(row, 18), C.Icon(row, 18), C.Icon(row, 18) }
-        for _, icon in ipairs(row.roleIcons) do icon:Hide() end
-        row.levelText = Label(ctx, row, "", "font14", "text")
-        row.levelText:SetJustifyH("CENTER")
-        row.ilvlText = Label(ctx, row, "", "font14", "muted")
-        row.ilvlText:SetJustifyH("CENTER")
-        row.noteText = C.Text(row, "", "font13", "muted", 120)
-        row.noteText:SetMaxLines(2)
-        row.noteText:SetWordWrap(true)
-        row.inviteBtn = C.IconButton(row, nil, 36, function()
-            local ok, err = page.group:InviteApplicant(row.key)
-            if not ok and err then UI:ShowNotice(err) end
-        end, { iconSize = 24, radius = 18, surfaceColors = inviteSurfaces })
-        row.inviteBtn.icon:SetTexture(A.Media("invite.tga"))
-        row.declineBtn = C.IconButton(row, nil, 36, function()
-            local ok, err = page.group:DeclineApplicant(row.key)
-            if not ok and err then UI:ShowNotice(err) end
-        end, { iconSize = 24, radius = 18, surfaceColors = declineSurfaces })
-        row.declineBtn.icon:SetTexture(theme.media .. "decline.tga")
-        row.statusText = Label(ctx, row, "", "font13", "good")
-        row.statusText:SetJustifyH("CENTER")
-        row.statusText:Hide()
-        page:LayoutApplicantRow(row)
-    end)
-
-    local function RenderApplicant(row, key)
-        local entry = page.applicantByKey[key]
-        if not entry then return end
-        UI:SetMemberIcon(row.avatar, entry)
-        ctx:SetText(row.nameText, entry.name or key)
-        local r, g, b = UI:ClassColor(entry.classFile)
-        row.nameText:SetTextColor(r, g, b, 1)
-        local hasNote = ApplicantNoteInfo(key)
-        row.hasNoteChip = hasNote == true
-        if row.noteChip then
-            local tag = UI:T("noteTag")
-            if row._noteTag ~= tag then
-                row._noteTag = tag
-                ctx:SetText(row.noteChipLabel, tag)
-                local chipTextW = row.noteChipLabel.GetStringWidth and math.ceil(row.noteChipLabel:GetStringWidth()) or 24
-                row.noteChipW = math.max(30, chipTextW + 10)
-                row.noteChip:SetWidth(row.noteChipW)
-            end
-        end
-        page:LayoutApplicantRow(row)
-        local rCount = 0
-        if entry.roles then
-            for _, def in ipairs(roles) do
-                if entry.roles[def[1]] and rCount < 3 then
-                    rCount = rCount + 1
-                    UI:SetRoleIcon(row.roleIcons[rCount], def[2])
-                end
-            end
-        end
-        row.roleCount = rCount
-        PositionApplicantRoles(row, rCount)
-        ctx:SetText(row.levelText, (entry.level and entry.level > 0) and tostring(entry.level) or "—")
-        ctx:SetText(row.ilvlText, (entry.ilvl and entry.ilvl > 0) and tostring(entry.ilvl) or "—")
-        ctx:SetText(row.noteText, (entry.note and entry.note ~= "") and entry.note or "—")
-        local invited = entry.status == "invited"
-        row.inviteBtn:SetShown(not invited)
-        row.declineBtn:SetShown(not invited)
-        row.statusText:SetShown(invited)
-        if invited then
-            ctx:SetText(row.statusText, UI:T("invited"))
-            ctx:Color(row.statusText, UI:StatusColor("invited"))
-        end
-    end
+    local incomingTitle = Label(ctx, summary, UI:T("incoming"), "font16", "text")
+    incomingTitle:SetPoint("TOPLEFT", 24, -84)
+    local roleFilter = C.Segmented(summary, 256, {
+        { "all", UI:T("all") }, { "TANK", "T" }, { "HEALER", UI:T("quickHeal") }, { "DAMAGER", "DPS" },
+    }, function(value)
+        page.roleFilter = value
+        page:SyncWhispers()
+    end, { height = 36 })
+    roleFilter:SetPoint("TOPRIGHT", -24, -76)
+    roleFilter:SetValue("all")
+    local whispersView
 
     local summaryNotice = Label(ctx, summary, "", "font14", "muted")
     summaryNotice:SetPoint("BOTTOMLEFT", 24, 16)
@@ -658,7 +404,12 @@ UI.Pages.create = function(host, container, ctx)
     end
 
     function page:SyncSubmitLabel()
-        local key = self.editing and "update" or (self.rosterIsGrouped and "publish" or "publishSolo")
+        local locked = self.editing or self.group:IsListingPending()
+        if self.rosterIsGrouped and not locked then self.draft.mode = "recruit" end
+        mode:SetValue(self.draft.mode)
+        mode.buttons[1]:SetEnabled(not locked)
+        mode.buttons[2]:SetEnabled(not locked and not self.rosterIsGrouped)
+        local key = self.editing and "update" or (self.draft.mode == "self" and "publishSolo" or "publish")
         ctx:SetText(submit.label, UI:T(key))
     end
 
@@ -707,7 +458,7 @@ UI.Pages.create = function(host, container, ctx)
         return {
             categoryID = data.categoryID, activityIDs = CopyArray(data.activityIDs),
             roles = not self.rosterIsGrouped and RoleTokenToTable(self:GetSoloRole()) or nil,
-            lycheeBeacon = true,
+            mode = data.mode, lycheeBeacon = data.mode == "recruit",
         }
     end
 
@@ -716,7 +467,7 @@ UI.Pages.create = function(host, container, ctx)
         local defaultActs = self.group.isGuideSandbox and self.group.GetSandboxActivities
             and CopyArray(self.group:GetSandboxActivities()) or {}
         self.draft = {
-            categoryID = categories[1] and categories[1].id or 2, activityIDs = defaultActs,
+            mode = "recruit", categoryID = categories[1] and categories[1].id or 2, activityIDs = defaultActs,
         }
         self.resetComment = true
     end
@@ -785,6 +536,7 @@ UI.Pages.create = function(host, container, ctx)
         unlist:SetEnabled(enabled)
         activity:SetEnabled(enabled and not self.editing)
         presets:SetEnabled(enabled and not self.listing)
+        self:SyncSubmitLabel()
         self:SyncRoles()
     end
 
@@ -805,50 +557,15 @@ UI.Pages.create = function(host, container, ctx)
         self:Validate()
     end
 
-    function page:SyncApplicants()
-        local entries = self.group:GetApplicants()
-        ctx:SetText(tabButtons.applicants.label, ("%s (%d)"):format(UI:T("applicants"), #entries))
-        if self.tab == "whispers" then return end
-        local keys, byKey = {}, {}
-        local filter = self.roleFilter or "all"
-        for _, entry in ipairs(entries) do
-            if filter == "all" or (entry.roles and entry.roles[filter]) then
-                keys[#keys + 1] = entry.key
-                byKey[entry.key] = entry
-            end
-        end
-        self.applicantByKey = byKey
-        applicantsList:SetItems(keys, RenderApplicant)
-        applicantsEmpty:SetShown(#keys == 0)
-        applicantHeader:SetShown(#keys > 0)
-        ctx:SetText(applicantsCount, #entries > 0 and UI:T("applicantCount", #entries) or "")
-    end
-
     function page:SyncWhispers()
-        local total, _, uninvited = self.group:GetWhisperCount()
-        ctx:SetText(tabButtons.whispers.label, ("%s (%d)"):format(UI:T("whispers"), total))
-        if self.tab == "whispers" and summary:IsShown() then whispersView:Sync(total, uninvited) end
-    end
-
-    function page:SelectTab(tab)
-        if tab == "whispers" then self.group:MarkWhispersRead() end
-        if self.tab == tab then return end
-        self.tab = tab
-        for name, button in pairs(tabButtons) do
-            button:SetActive(tab == name)
-            button:SetPrimary(tab == name)
+        if not summary:IsShown() or not self.listing then return end
+        if not whispersView then
+            whispersView = UI:NewWhispersView(summary, self, ctx)
+            self.incoming = whispersView
         end
-        applicantPane:SetShown(tab == "applicants")
-        if tab == "whispers" then
-            whispersView = whispersView or UI:NewWhispersView(summary, self, ctx)
-            whispersView:Resize(math.max(320, (self.width or 820) - RAIL_WIDTH - RAIL_GAP) - 48, self.height or 500)
-            whispersView.frame:Show()
-            ctx:SetText(applicantsCount, "")
-        elseif whispersView then
-            whispersView:Hide()
-        end
-        self:SyncApplicants()
-        self:SyncWhispers()
+        whispersView:Resize(math.max(320, (self.width or 820) - RAIL_WIDTH - RAIL_GAP) - 48, self.height or 500)
+        whispersView.frame:Show()
+        whispersView:Sync()
     end
 
     function page:SyncRoster()
@@ -916,17 +633,12 @@ UI.Pages.create = function(host, container, ctx)
             if wasHidden then ctx.Motion:Alpha(summary, 1, 0.14, 0.25) end
             local act = listing.activityID and self.group:GetActivity(listing.activityID)
             UI:SetActivityIcon(listingIcon, act or { categoryID = listing.categoryID })
-            ctx:SetText(listingMeta, listing.activityName or UI:T("unknown"))
-            ctx:SetText(listingTitle, (listing.comment and listing.comment ~= "") and listing.comment or self.group:T("recruiting"))
-            if self.tab then
-                self:SyncApplicants()
-                self:SyncWhispers()
-            else
-                self:SelectTab("applicants")
-            end
+            local status = listing.mode == "self" and "seeking" or listing.mode == "recruit" and "lycheeRecruit" or "recruiting"
+            ctx:SetText(listingMeta, self.group:T(status) .. " · " .. (listing.activityName or ""))
+            ctx:SetText(listingTitle, (listing.comment and listing.comment ~= "") and listing.comment or listing.activityName or UI:T("unknown"))
+            self:SyncWhispers()
         else
             local wasHidden = not form:IsShown()
-            self.tab = nil
             if whispersView then whispersView:Hide() end
             summary:Hide()
             form:Show()
@@ -948,6 +660,7 @@ UI.Pages.create = function(host, container, ctx)
         end
         if picker then picker:Close() end
         self.draft = {
+            mode = not self.rosterIsGrouped and (preset.mode or self.draft.mode) or "recruit",
             categoryID = preset.categoryID, activityIDs = CopyArray(preset.activityIDs),
         }
         if not self.rosterIsGrouped and type(preset.roles) == "table"
@@ -971,7 +684,7 @@ UI.Pages.create = function(host, container, ctx)
         if not listing or not listing.activityID then return end
         self.editing, self.copyComment, self.message = true, true, nil
         self.draft = {
-            categoryID = listing.categoryID, activityIDs = CopyArray(listing.activityIDs),
+            mode = listing.mode or "native", categoryID = listing.categoryID, activityIDs = CopyArray(listing.activityIDs),
         }
         self:SyncListing()
     end
@@ -1007,9 +720,9 @@ UI.Pages.create = function(host, container, ctx)
             self.draftSandbox = isSandbox
         end
         self.group:Attach(self, "create")
-        self.group:Subscribe(function(event)
+        self.unsubscribe = self.group:Subscribe(function(event)
             if event == "listing" then self:SyncListing()
-            elseif event == "applicants" then self:SyncApplicants()
+            elseif event == "applicants" then self:SyncWhispers()
             elseif event == "whispers" then self:SyncWhispers()
             elseif event == "presets" then presets:Refresh()
             elseif event == "roles" then
@@ -1018,10 +731,7 @@ UI.Pages.create = function(host, container, ctx)
             elseif event == "permissions" then self:Validate()
             elseif event == "activities" then self:SyncForm() end
         end, self)
-        E:On("notes:changed", function()
-            if self.tab == "whispers" then self:SyncWhispers()
-            elseif self.tab == "applicants" then self:SyncApplicants() end
-        end, self)
+        E:On("notes:changed", function() self:SyncWhispers() end, self)
         E:On(E.ROSTER_CHANGED, function() self:SyncRoster() end, self)
         Roster:Acquire(self)
         presets:Enter(self.group)
@@ -1036,6 +746,7 @@ UI.Pages.create = function(host, container, ctx)
         ctx.Motion:Stop(summary)
         form:SetAlpha(1)
         summary:SetAlpha(1)
+        if self.unsubscribe then self.unsubscribe(); self.unsubscribe = nil end
         E:OffOwner(self)
         if picker then picker:Close() end
         ctx:CloseMenu()
@@ -1043,11 +754,9 @@ UI.Pages.create = function(host, container, ctx)
         presets:Leave()
         Roster:Release(self)
         self.group:Detach(self)
-        self.tab = nil
         if whispersView then whispersView:Hide() end
-        applicantsList:Clear()
         rosterList:Clear()
-        self.applicantByKey, self.rosterByKey = {}, {}
+        self.rosterByKey = {}
         self.soloRole, self.rosterIsGrouped, self.canManageRoles = nil, nil, nil
         self.comment, self.editing, self.copyComment, self.listing, self.message = nil, nil, nil, nil, nil
     end
@@ -1056,18 +765,12 @@ UI.Pages.create = function(host, container, ctx)
         self.width, self.height = width, height
         if self.layoutWidth == width and self.layoutHeight == height then return end
         local mainWidth = math.max(320, width - RAIL_WIDTH - RAIL_GAP)
-        if self.layoutWidth ~= width then
-            local tableWidth = math.max(120, mainWidth - 48 - 14)
-            applicantHeader:Layout(tableWidth)
-            applicantsList:SetWidth(tableWidth + 14)
-        end
         if self.layoutHeight ~= height then
             description:SetHeight(76)
-            applicantsList:SetViewport(math.max(80, height - 220))
             presets:Reflow(height)
             self:LayoutRail()
         end
-        if self.tab == "whispers" then whispersView:Resize(mainWidth - 48, height) end
+        if whispersView then whispersView:Resize(mainWidth - 48, height) end
         self.layoutWidth, self.layoutHeight = width, height
         if picker then picker:Reflow() end
     end
@@ -1078,9 +781,8 @@ UI.Pages.create = function(host, container, ctx)
         if changes["settings.memberIconShape"] or changes["settings.memberClassBorder"]
             or changes["settings.memberLeaderMark"] then
             self:SyncRoster()
-            self:SyncApplicants()
         end
-        if self.tab == "whispers" then self:SyncWhispers() end
+        if whispersView then self:SyncWhispers() end
     end
 
     function page:GetGuideTarget(key)
@@ -1090,13 +792,7 @@ UI.Pages.create = function(host, container, ctx)
         if key == "submit" then return submit end
         if key == "unlist" then return unlist end
         if key == "formCore" then return formCore end
-        if key == "applicantRow" or key == "inviteBtn" then
-            for _, row in ipairs(applicantsList.rows) do
-                if row:IsVisible() and row.key then
-                    return key == "inviteBtn" and row.inviteBtn or row
-                end
-            end
-        end
+        if whispersView then return whispersView:GetGuideTarget(key) end
     end
 
     function page:GetMinSize() return 820, 500 end

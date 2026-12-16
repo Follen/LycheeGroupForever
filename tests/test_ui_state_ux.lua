@@ -166,6 +166,8 @@ local function TestDraft(eq, UI, host, ctx, group)
         AcquireComment = function() return comment end, ReleaseComment = Noop,
         ClearText = function() clears = clears + 1 end,
     }
+    UI.NewWhispersView = function() return { frame = Widget(), Resize = Noop, Sync = Noop, Hide = Noop } end
+    group.T = function(_, key) return key end
     local page = UI.Pages.create(host, Widget(), ctx)
     page:Enter()
     eq(page.draft.categoryID, 114, "new real draft uses the default category")
@@ -226,7 +228,12 @@ local function TestWhispers(eq, env, group, host, ctx)
     local notify, input, list, replied, tooltip
     local buttons = {}
     function group:Subscribe(callback) notify = callback end
-    function group:GetWhispers(mode) return W.GetEntries(state, mode) end
+    function group:GetIncomingView(_, uninvited)
+        local total, _, pending = W.GetCounts(state)
+        local view = { keys = {}, byKey = state.byKey, total = total, uninvited = pending }
+        for i, entry in ipairs(W.GetEntries(state, uninvited and "uninvited")) do view.keys[i] = entry.key end
+        return view
+    end
     function group:GetWhisperCount() return W.GetCounts(state) end
     function group:MarkWhispersRead(key)
         local changed
@@ -316,8 +323,8 @@ local function TestWhispers(eq, env, group, host, ctx)
     local page = UI.Pages.create(host, Widget(), ctx)
     page:Enter()
     page:Reflow(820, 500)
-    eq(list, nil, "whisper rows created on first use")
-    Click("Whispers (1)")
+    eq(list ~= nil, true, "active listing opens merged inbox")
+    list.selectRow("Mae")
     eq(state.unreadCount, 0)
     eq(list.row.level.text, "Lv.39")
     eq(list.rowHeight, 92, "collapsed whisper card height")
@@ -357,9 +364,7 @@ local function TestWhispers(eq, env, group, host, ctx)
     Click("Send")
     eq(replied[1], "Ana")
     eq(replied[2], "another reply")
-    Click("Applicants (0)")
     eq(input.focused, false)
-    Click("Whispers (1)")
     Click("Clear list")
     eq(#list.items, 0)
     Receive("Cal", "1")
@@ -431,7 +436,9 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     }, { __index = ctx })
 
     local realUI = A.UI
+    group.T = function(_, key) return key end
     local roleUI = {
+        NewWhispersView = function() return { frame = Widget(), Resize = Noop, Sync = Noop, Hide = Noop } end,
         GetGroup = function() return group end,
         GetTheme = function() return ctx.Theme end,
         T = function(_, key, ...)
@@ -471,7 +478,12 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     page:Enter()
 
     eq(page.roleSection:IsShown(), true, "roleSection shown in form mode")
-    eq(labelTexts[page.submitButton.label], "Find a Group", "solo Create uses publishSolo label")
+    eq(page:Payload().mode, "recruit")
+    eq(page:Payload().lycheeBeacon, true)
+    page.mode.change("self")
+    eq(page:Payload().lycheeBeacon, false)
+    eq(labelTexts[page.submitButton.label], "Find a Group", "self mode uses publishSolo label")
+    page.mode.change("recruit")
     eq(page.rolePollButton:IsShown(), false, "solo hides role poll button")
     eq(page.rosterRoleWarn:IsShown(), false, "solo hides unassigned role warning")
 
@@ -518,7 +530,7 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     page:ToggleRole("dps", "DAMAGER")
     eq(page.roleButtons.dps.active, true)
     eq(page.rosterList.rendered[1].roleIcon.roleToken, "DAMAGER")
-    eq(labelTexts[page.submitButton.label], "Find a Group", "leaving group restores publishSolo label")
+    eq(labelTexts[page.submitButton.label], A:T("publish"), "leaving group preserves recruit mode")
     eq(page.rolePollButton:IsShown(), false)
     eq(page.rosterRoleWarn:IsShown(), false)
 
@@ -604,7 +616,7 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     eq(page.roleButtons.tank.active, false)
     eq(page.rosterList.rendered[1].roleIcon:IsShown(), true)
     eq(page.rosterList.rendered[1].roleIcon.roleToken, "DAMAGER")
-    eq(labelTexts[page.submitButton.label], "Find a Group", "leaving group restores publishSolo label")
+    eq(labelTexts[page.submitButton.label], A:T("publish"), "leaving group preserves recruit mode")
     eq(page.rolePollButton:IsShown(), false)
     eq(page.rosterRoleWarn:IsShown(), false)
 
@@ -653,6 +665,12 @@ return function(eq, fixture)
         NewPresetsDrawer = function() return { frame = Widget(), Enter = Noop, Leave = Noop, SetEnabled = Noop } end,
     }
     local components = {
+        Segmented = function(_, _, entries, change)
+            local frame = Widget()
+            frame.buttons, frame.SetValue, frame.change = {}, Noop, change
+            for i in ipairs(entries) do frame.buttons[i] = Widget() end
+            return frame
+        end,
         Fill = Noop, Shadow = Noop, Element = Noop, Panel = Widget, Text = Widget, Icon = Widget, List = Widget,
         IconButton = Button, Button = Button, Navigation = Button, GameIcon = Widget, Checkbox = Checkbox,
         ChoiceTrigger = function(parent, width, action) return Button(parent, "", width, action) end,

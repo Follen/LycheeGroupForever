@@ -154,6 +154,7 @@ function G:ApplyToResult(id, guid, leader, roles, note) return self.Apply:ApplyT
 function G:ReportResult(id, guid, leader, kind) return self.Whisper:ReportResult(id, guid, leader, kind) end
 function G:AcceptApplicationInvite(guid) return self.Apply:AcceptApplicationInvite(guid) end
 function G:CancelApplication(partyGUID) return self.Apply:CancelApplication(partyGUID) end
+function G:GetActiveApplicationsView() return self.Apply:ActiveView() end
 function G:GetApplications(categoryID) return self.Apply:GetApplications(categoryID) end
 function G:GetApplicationForGUID(partyGUID) return self.Apply:GetApplicationForGUID(partyGUID) end
 function G:GetActiveApplicationCount() return self.Apply:GetActiveApplicationCount() end
@@ -172,7 +173,7 @@ function G:GetContactCounts() return self.WhisperMonitor:ContactCounts() end
 function G:ReplyContact(key, text) return self.WhisperMonitor:ReplyContact(key, text) end
 function G:MarkContactRead(key) return self.WhisperMonitor:ReadContact(key) end
 function G:DismissContact(key) return self.WhisperMonitor:DismissContact(key) end
-function G:GetIncomingView(role, uninvited) return self.WhisperMonitor:IncomingView(role, uninvited) end
+function G:GetIncomingView(role, uninvited, floating) return self.WhisperMonitor:IncomingView(role, uninvited, floating) end
 function G:CanAcceptInvite(guid) return self.Apply:CanAcceptInvite(guid) end
 function G:GetWhispers(filterMode)
     EnsureNotes()

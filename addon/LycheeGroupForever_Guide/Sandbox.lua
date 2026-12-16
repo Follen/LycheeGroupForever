@@ -709,3 +709,22 @@ function Sandbox:AcceptApplicationInvite(guid)
 end
 
 function Sandbox:ReportResult() return false end
+
+function Sandbox:GetActiveApplicationsView() return self:GetApplications() end
+
+function Sandbox:GetIncomingView(role, uninvited)
+    local view = { keys = {}, byKey = {}, total = 0, uninvited = 0 }
+    local flags = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
+    if self.listing and self.listing.mode ~= "self" then
+        for _, app in ipairs(self.demoApplicants) do
+            view.total = view.total + 1
+            if app.status == "pending" then view.uninvited = view.uninvited + 1 end
+            if (not flags[role] or app.roles[flags[role]]) and (not uninvited or app.status == "pending") then
+                view.keys[#view.keys + 1] = app.key
+                view.byKey[app.key] = setmetatable({ applicant = app, messages = {}, messageCount = 0,
+                    lastAt = GetTime(), lastText = app.note }, { __index = app })
+            end
+        end
+    end
+    return view
+end

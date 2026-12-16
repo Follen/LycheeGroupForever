@@ -70,15 +70,9 @@ local function ActiveGroup()
     return (A.UI and A.UI.guideGroup) or A.Registry:GetService("group")
 end
 
+local noApplications = {}
 local function ActiveApplications(group)
-    local out = {}
-    if not group or not group.GetApplications then return out end
-    for _, app in ipairs(group:GetApplications()) do
-        if app and (app.status == "applied" or app.status == "invited") then
-            out[#out + 1] = app
-        end
-    end
-    return out
+    return group and group.GetActiveApplicationsView and group:GetActiveApplicationsView() or noApplications
 end
 
 local function ReadProviders()
@@ -87,9 +81,10 @@ local function ReadProviders()
         local zh = IsZH()
         local listing = sg:GetListing()
         if listing then
-            local apps = sg:GetApplicants() or {}
+            local apps = sg:GetIncomingView()
             local pending = 0
-            for _, app in ipairs(apps) do
+            for _, key in ipairs(apps.keys) do
+                local app = apps.byKey[key]
                 if app.status ~= "invited" then pending = pending + 1 end
             end
             local pill = pending > 0 and (zh and ("%d人申请"):format(pending) or ("%d applicants"):format(pending))
@@ -424,7 +419,8 @@ function F:AcquireApplicantRow(index)
     row.inviteBtn = CreateActionIcon(row, A.Media("invite.tga"), 28, 15, T.good, function()
         local group = ActiveGroup()
         if group and row.applicantKey then
-            local ok, err = group:InviteApplicant(row.applicantKey)
+            local invite = row.fromWhisper and group.InviteWhisper or group.InviteApplicant
+            local ok, err = invite(group, row.applicantKey)
             if not ok and err then A:Print(err) end
             F:Update()
         end
@@ -432,7 +428,8 @@ function F:AcquireApplicantRow(index)
     row.declineBtn = CreateActionIcon(row, T.media .. "decline.tga", 28, 13, T.accent, function()
         local group = ActiveGroup()
         if group and row.applicantKey then
-            local ok, err = group:DeclineApplicant(row.applicantKey)
+            local decline = row.fromWhisper and group.DismissWhisper or group.DeclineApplicant
+            local ok, err = decline(group, row.applicantKey)
             if not ok and err then A:Print(err) end
             F:Update()
         end
@@ -666,7 +663,7 @@ function F:LayoutPanel()
     local zh = IsZH()
 
     if mode == "recruiting" then
-        local title = listing.activityName or Label("recruiting", "招募中", "Recruiting")
+        local title = listing.mode == "self" and A:T("selfListing") or listing.activityName or Label("recruiting", "招募中", "Recruiting")
         local canManage = group.CanManageListing and group:CanManageListing() == true
         self.headerDot:SetVertexColor(unpack(T.good))
         self.headerDot:ClearAllPoints()
@@ -685,8 +682,8 @@ function F:LayoutPanel()
         self.heading:SetText(title)
         headerHeight = 36
 
-        local applicants = group.GetApplicants and group:GetApplicants() or {}
-        if #applicants == 0 then
+        local applicants = group:GetIncomingView(nil, false, true)
+        if #applicants.keys == 0 then
             self.empty:SetText(zh and "等待玩家申请" or "Waiting for applicants")
             self.waitIcon:Show()
             local emptyTextW = math.ceil(self.empty:GetUnboundedStringWidth()) + 4
@@ -713,9 +710,10 @@ function F:LayoutPanel()
             self.heading:SetPoint("TOPLEFT", panel, "TOPLEFT", inset + 22, -8)
             self.heading:Show()
             local y = 0
-            for index, app in ipairs(applicants) do
+            for index, key in ipairs(applicants.keys) do
+                local app = applicants.byKey[key]
                 local row = self:AcquireApplicantRow(index)
-                row.applicantKey = app.key
+                row.applicantKey, row.fromWhisper = app.key, not app.applicant
                 ApplyClassIcon(self.context, row.icon, app.classFile)
                 row.name:SetText(app.name or A:T("unknown"))
                 row.name:SetTextColor(ClassColor(app.classFile))
@@ -775,7 +773,7 @@ function F:LayoutPanel()
                 row:SetPoint("TOPLEFT", self.body, "TOPLEFT", 0, -y)
                 row:SetSize(width, rowH)
 
-                local invited = app.status == "invited"
+                local invited = app.status == "invited" or app.status == "joined"
                 row.invitedLabel:SetText(zh and "已邀请" or "Invited")
                 row.invitedLabel:ClearAllPoints()
                 row.invitedLabel:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -10, 10)

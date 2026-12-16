@@ -20,7 +20,7 @@ local function Build(host)
     local settings = C.Button(frame, UI:T("autoWhisper"), 110, function() host:OpenAutoWhisper() end, { variant = "text", height = 32 })
     settings:SetPoint("RIGHT", close, "LEFT", -2, 0)
     local tabs = C.Segmented(frame, 316, {
-        { "all", UI:T("allContacts") }, { "unread", UI:T("unreadContacts") }, { "applications", UI:T("applications") },
+        { "all", UI:T("allContacts") }, { "unread", UI:T("unreadContacts") }, { "applications", UI:T("dockApps") },
     }, function(tab) frame.tab = tab; frame:Refresh() end, { height = 36 })
     tabs:SetPoint("TOPLEFT", 14, -52)
     host.contactsApplications = tabs.buttons[3]
@@ -118,7 +118,7 @@ local function Build(host)
         local group = self.group
         self.view = group:GetContactsView(self.tab)
         tabs:SetValue(self.tab)
-        ctx:SetText(host.contactsApplications.label, UI:T("applications") .. " " .. group:GetActiveApplicationCount() .. "/5")
+        ctx:SetText(host.contactsApplications.label, UI:T("dockApps") .. " " .. group:GetActiveApplicationCount() .. "/5")
         local thread = self.key and group:GetContact(self.key)
         if not thread then self.key, self.guid = nil, nil end
         detail:SetShown(thread ~= nil)

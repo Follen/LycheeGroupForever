@@ -391,8 +391,23 @@ function App:GetApplicants()
     return list
 end
 
+local activeView = {}
+local function Newer(a, b) return a.appliedAt > b.appliedAt end
+function App:ActiveView()
+    local count = 0
+    for _, app in pairs(state.applications) do
+        if app.status == "applied" or app.status == "invited" then
+            count = count + 1
+            activeView[count] = app
+        end
+    end
+    for i = #activeView, count + 1, -1 do activeView[i] = nil end
+    table.sort(activeView, Newer)
+    return activeView
+end
+
 function App:GetFloatingSummary()
-    local apps = self:GetApplications()
+    local apps = self:ActiveView()
     local active = 0
     local invitedApp, firstApp
     for _, app in ipairs(apps) do

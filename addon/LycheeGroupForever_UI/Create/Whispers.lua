@@ -27,7 +27,7 @@ function UI:NewWhispersView(parent, page, ctx)
     root:SetPoint("TOPLEFT", 24, -122)
     root:SetPoint("BOTTOMRIGHT", -24, 36)
     local view = { frame = root, filter = "all" }
-    local byKey, keys = {}, {}
+    local byKey, keys
     local list, replyBar, input
     local buttons = {}
     local compact = { variant = "compact", height = 28, radius = 7 }
@@ -60,6 +60,16 @@ function UI:NewWhispersView(parent, page, ctx)
     local clear = C.Button(root, UI:T("whisperClear"), 88, function() page.group:ClearWhispers() end,
         { variant = "tonal", height = 30, radius = 8 })
     clear:SetPoint("TOPRIGHT", 0, -3)
+
+    function view:GetGuideTarget(target)
+        if target ~= "applicantRow" and target ~= "inviteBtn" then return end
+        for _, row in ipairs(list.rows) do
+            local item = byKey and byKey[row.key]
+            if row:IsVisible() and item and item.applicant and item.status == "pending" then
+                return target == "inviteBtn" and row.invite or row
+            end
+        end
+    end
 
     local function History(row, key)
         local entry = byKey[key]
@@ -207,7 +217,11 @@ function UI:NewWhispersView(parent, page, ctx)
         row.rating = C.Text(row.ratingChip, "", "font12", "muted")
         row.rating:SetPoint("CENTER")
         row.ratingChip:Hide()
-        row.dismiss = C.IconButton(row, nil, 30, function() page.group:DismissWhisper(row.key) end, {
+        row.dismiss = C.IconButton(row, nil, 30, function()
+            local entry = byKey[row.key]
+            if entry and entry.applicant then page.group:DeclineApplicant(row.key)
+            else page.group:DismissWhisper(row.key) end
+        end, {
             height = 30, radius = 15, iconSize = 20, surfaceColors = declineSurfaces,
         })
         if row.dismiss.icon then row.dismiss.icon:SetTexture(theme.media .. "decline.tga") end
@@ -216,7 +230,9 @@ function UI:NewWhispersView(parent, page, ctx)
             { variant = "tonal", height = 30, radius = 8 })
         row.reply:SetPoint("RIGHT", row.dismiss, "LEFT", -6, 0)
         row.invite = C.Button(row, UI:T("invite"), 60, function()
-            local ok, err = page.group:InviteWhisper(row.key)
+            local entry = byKey[row.key]
+            local invite = entry and entry.applicant and page.group.InviteApplicant or page.group.InviteWhisper
+            local ok, err = invite(page.group, row.key)
             if not ok and err then UI:ShowNotice(err) end
         end, { variant = "primary", height = 30, radius = 8 })
         row.invite:SetPoint("RIGHT", row.reply, "LEFT", -6, 0)
@@ -249,7 +265,7 @@ function UI:NewWhispersView(parent, page, ctx)
         row.name:SetTextColor(UI:ClassColor(entry.classFile))
         local anchor = row.name
         if entry.level then
-            ctx:SetText(row.level, ("Lv.%d"):format(entry.level))
+            ctx:SetText(row.level, entry.levelText or ("Lv.%d"):format(entry.level))
             local lw = row.level.GetStringWidth and math.ceil(row.level:GetStringWidth()) or 30
             row.levelChip:SetWidth(lw + 12)
             row.levelChip:ClearAllPoints()
@@ -269,7 +285,7 @@ function UI:NewWhispersView(parent, page, ctx)
         else
             row.role:Hide()
         end
-        local hasNote = (not A.GetSetting or A:GetSetting("noteMarks") ~= false)
+        local hasNote = view.showNotes
             and (entry.noteType ~= nil or (type(entry.noteReason) == "string" and entry.noteReason ~= ""))
         if hasNote then
             ctx:SetText(row.rating, UI:T("noteTag"))
@@ -289,7 +305,7 @@ function UI:NewWhispersView(parent, page, ctx)
             and ("|cffA6A6A6" .. UI:T("whisperYou") .. "：|r|cffC4C4C4" .. entry.lastText .. "|r")
             or entry.lastText
         ctx:SetText(row.preview, preview)
-        row.unread:SetShown(entry.status == "unread")
+        row.unread:SetShown(entry.thread and entry.thread.status == "unread" or entry.status == "unread")
         local replying = key == view.replyKey
         row.reply:SetActive(replying)
         ctx:SetText(row.reply.label, UI:T(replying and "whisperCollapse" or "whisperReply"))
@@ -322,18 +338,15 @@ function UI:NewWhispersView(parent, page, ctx)
     input.box:SetScript("OnEscapePressed", function() view:CloseReply() end)
     replyBar:Hide()
 
-    function view:Sync(total, uninvited)
+    function view:Sync()
+        local data = page.group:GetIncomingView(page.roleFilter, self.filter == "uninvited")
+        local total, uninvited = data.total, data.uninvited
+        self.showNotes = not A.GetSetting or A:GetSetting("noteMarks") ~= false
         ctx:SetText(buttons.all.label, ("%s (%d)"):format(UI:T("all"), total))
         ctx:SetText(buttons.uninvited.label, ("%s (%d)"):format(UI:T("whisperUninvited"), uninvited))
-        for filter, button in pairs(buttons) do
-            button:SetActive(self.filter == filter)
-        end
-        clear:SetEnabled(total > 0)
-        wipe(keys)
-        wipe(byKey)
-        for i, entry in ipairs(page.group:GetWhispers(self.filter)) do
-            keys[i], byKey[entry.key] = entry.key, entry
-        end
+        for filter, button in pairs(buttons) do button:SetActive(self.filter == filter) end
+        clear:SetEnabled(select(1, page.group:GetWhisperCount()) > 0)
+        keys, byKey = data.keys, data.byKey
         if self.replyKey and not byKey[self.replyKey] then self:CloseReply() end
         list:SetItems(keys, Render)
         SyncReplyHost()

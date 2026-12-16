@@ -1,4 +1,5 @@
 ---- MODULE FloatingApiFsm ----
+EXTENDS Naturals, FiniteSets
 CONSTANT Mutation
 VARIABLES floating, external, mounted, detachedBy,
           owner, phase, driver, hideBy, mouse, suppress, clicked
@@ -64,6 +65,9 @@ Mouse ==
        \/ mouse = "drag" /\ mouse' = "released" /\ suppress' = (Mutation # "click-after-drag") /\ clicked' = FALSE
        \/ mouse \in {"down", "released"} /\ clicked' = ~suppress /\ UNCHANGED <<mouse, suppress>>
 
+Count(pending, unread) ==
+    Cardinality(pending) + Cardinality(IF Mutation = "double-count-followup" THEN unread ELSE unread \ pending)
+
 Next ==
     \/ Configure \/ Mouse \/ Animate
     \/ \E m \in Mounts : Attach(m) \/ Detach(m)
@@ -74,4 +78,5 @@ MountOwnerExclusive == detachedBy = "" /\ (owner \in Mounts => mounted = owner)
 PopupOwnerExclusive == (hideBy = "" \/ hideBy = owner) /\ (owner \in Mounts => mounted = owner)
 HiddenPanelClean == phase = "hidden" => owner = "" /\ driver = "off" /\ hideBy = ""
 DragSuppressesClick == mouse = "released" => ~clicked
+IncomingCountExact == phase = "open" => \A a, b \in SUBSET Mounts : Count(a, b) = Cardinality(a \cup b)
 ====

@@ -26,6 +26,7 @@ $mutations = [ordered]@{
         'unregister-active-event' = 'WakePrunedAfterDispatch'
     }
     NativeCommentLease = [ordered]@{
+        'leave-reply-focus' = 'NoDetachedFocus'
         'omit-parent-restore' = 'ReleasedResources'
         'omit-anchor-restore' = 'ReleasedResources'
         'omit-font-restore' = 'ReleasedResources'
@@ -174,6 +175,7 @@ $mutations = [ordered]@{
         'omit-lowercase-alias' = 'BlockedCaseEquivalent'
     }
     FloatingApiFsm = [ordered]@{
+        'double-count-followup' = 'IncomingCountExact'
         'bypass-explicit-anchor' = 'ExternalPopupAvailable'
         'steal-active-mount' = 'MountOwnerExclusive'
         'detach-foreign-mount' = 'MountOwnerExclusive'

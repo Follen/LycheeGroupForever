@@ -144,9 +144,9 @@ function L:GetFloatingSummary()
     if not snapshot then return end
     local count = C.CleanValue(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), 0)
     local applicants = G.Apply and G.Apply:GetPendingApplicantCount() or 0
-    local unread = G.WhisperMonitor and select(2, G.WhisperMonitor:GetCounts()) or 0
+    local unread = G.WhisperMonitor and G.WhisperMonitor:UnreadWithoutApplicant() or 0
     local total = applicants + unread
-    local pill = G:T("recruiting")
+    local pill = G:T(snapshot.mode == "self" and "seeking" or snapshot.mode == "recruit" and "lycheeRecruit" or "recruiting")
     if applicants > 0 and unread > 0 then pill = A:T("listingApplicantsAndWhispers", applicants, unread)
     elseif unread > 0 then pill = A:T(unread == 1 and "listingOneWhisper" or "listingWhispers", unread)
     elseif applicants > 0 then pill = A:T(applicants == 1 and "listingOneApplicant" or "listingApplicants", applicants) end
