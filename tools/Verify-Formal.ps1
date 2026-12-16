@@ -43,6 +43,7 @@ $mutations = [ordered]@{
         'reject-regional-hyphen' = 'SeparatorAliases'
     }
     SearchListingFsm = [ordered]@{
+        'self-beacon' = 'RecruitBeacon'
         'skip-search-inflight-guard' = 'SearchQueueBound'
         'append-pending-search' = 'SearchQueueBound'
         'keep-pending-on-exit' = 'BrowseExitDropsPending'
@@ -58,6 +59,7 @@ $mutations = [ordered]@{
         'omit-listing-timer-cancel' = 'ListingTimeoutCleared'
     }
     P2PApplyFsm = [ordered]@{
+        'invite-without-app' = 'NoStaleInvite'
         'skip-app-limit' = 'AppSlotBound'
         'send-ack-on-apply' = 'LeaderZeroAckOnApply'
         'keep-applicants-on-delist' = 'LeaderQueueRequiresActiveManagedListing'
@@ -133,6 +135,7 @@ $mutations = [ordered]@{
         'ignore-level-direction' = 'LevelSortReverses'
     }
     CreateRoleSyncFsm = [ordered]@{
+        'group-self' = 'NoGroupedSelf'
         'allow-empty-solo-role' = 'SoloExactlyOne'
         'allow-multi-solo-role' = 'SoloExactlyOne'
         'allow-unavailable-class-role' = 'RolesWithinClass'

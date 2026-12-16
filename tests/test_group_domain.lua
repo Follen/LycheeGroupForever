@@ -806,6 +806,8 @@ local function TestAdapters(eq, fixture)
     Emit("LFG_LIST_ACTIVE_ENTRY_UPDATE", true)
     eq(listingTimer.cancelled, true)
     eq(group:IsListingPending(), false)
+    eq(group:GetListing().mode, "native")
+    eq(group:Update({ activityID = 805, mode = "recruit" }), false)
     eq(group:GetListing().name, nil)
     eq(group:GetListing().voiceMode, 2)
     eq(A.Registry:GetFloatingProviders()[1].getSummary().recruiting, true)
@@ -1194,6 +1196,10 @@ local function TestAdapters(eq, fixture)
     eq(application.activityName, "A +3")
     eq(application.fullActivityName, "A / B / E / F", "ApplyToResult full activity name")
     eq(application.name, "A/B/C", "ApplyToResult listing name")
+    group.Apply:OnPartyInviteRequest(renamed.leaderName)
+    eq(group.Apply:CanAcceptInvite(renamed.partyGUID), true)
+    group.Apply:OnPartyInviteRequest("Another Leader")
+    eq(group:AcceptApplicationInvite(renamed.partyGUID), false)
     eq(group:CancelApplication(renamed.partyGUID), true)
 
     playerClass, playerRole = "WARRIOR", "DAMAGER"
@@ -1310,7 +1316,7 @@ local function TestAdapters(eq, fixture)
     local savedRosterGet = A.Platform.Roster.Get
     local mockRoster = {}
     A.Platform.Roster.Get = function() return mockRoster end
-    active = { activityIDs = { 805 }, name = "AutoRole", comment = "LF Tank", partyGUID = "Party-Auto" }
+    active = { activityIDs = { 805 }, name = "AutoRole", voiceMode = 2, newPlayerFriendly = true, generalPlaystyle = 4, comment = "LF Tank", partyGUID = "Party-Auto" }
     grouped, authority = false, false
     group.Listing:Restore()
     group.Apply:SyncListing()

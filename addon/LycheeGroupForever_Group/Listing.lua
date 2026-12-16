@@ -6,6 +6,7 @@ local L = {}
 G.Listing = L
 
 local pending, result, snapshot
+local epoch = 0
 local pendingRoles, pendingRolesPrev, pendingRolesAt
 local failures = { publish = "publishFailed", update = "updateFailed", remove = "removeFailed" }
 local timeout, pendingRolesTTL = 60, 2
@@ -111,11 +112,24 @@ local function ReadEntry()
         categoryID = activity and activity.categoryID, name = C.CleanValue(info.name), comment = C.CleanValue(info.comment),
         duration = C.CleanValue(info.duration), newPlayerFriendly = C.CleanValue(info.newPlayerFriendly) == true,
         generalPlaystyle = C.CleanValue(info.generalPlaystyle), voiceMode = G.Voice:Normalize(info.voiceMode),
+        beacon = Proto.IsLycheeBeacon(C.CleanValue(info.voiceMode), C.CleanValue(info.newPlayerFriendly), C.CleanValue(info.generalPlaystyle)),
     }
 end
 
-function L:Restore()
+function L:Restore(mode, replaced)
+    local previous = snapshot
     snapshot = ReadEntry()
+    if not snapshot then return end
+    local fresh = replaced or not previous or (previous.partyGUID and snapshot.partyGUID and previous.partyGUID ~= snapshot.partyGUID)
+    if fresh then epoch = epoch + 1 end
+    snapshot.listingEpoch = epoch
+    snapshot.mode = mode or (not fresh and previous.mode)
+        or (snapshot.beacon and "recruit" or "native")
+    snapshot.lycheeBeacon = snapshot.mode == "recruit"
+end
+
+function L:GetView()
+    return snapshot
 end
 
 function L:GetListing()
@@ -190,7 +204,11 @@ local function BuildPayload(data, current)
         if maximum and maximum > 0 and party >= maximum then return nil, G:T("listingPartyFull", maximum) end
     end
 
-    local useBeacon = C.CleanValue(data.lycheeBeacon) ~= false
+    local mode = C.CleanValue(data.mode) or (current and current.mode)
+        or (C.CleanValue(data.lycheeBeacon) == false and "native" or "recruit")
+    if current and current.mode ~= mode or mode == "self" and C.CleanValue(IsInGroup(LE_PARTY_CATEGORY_HOME)) ~= false
+        or mode ~= "self" and mode ~= "recruit" and mode ~= "native" then return nil, G:T("listingPermission") end
+    local useBeacon = mode == "recruit"
     local friendly = C.CleanValue(data.newPlayerFriendly)
     if useBeacon then
         friendly = Proto.BEACON_NEW_PLAYER_FRIENDLY
@@ -211,17 +229,18 @@ local function BuildPayload(data, current)
     elseif playstyle ~= nil and (type(playstyle) ~= "number" or playstyle < 0 or playstyle > 4 or playstyle % 1 ~= 0) then
         return nil, G:T("invalidActivity")
     end
+    if mode == "self" then friendly, playstyle = false, nil end
     return {
         activityIDs = selected, newPlayerFriendly = friendly == true,
         generalPlaystyle = not current and playstyle or nil, voiceMode = voice,
-    }, nil, useBeacon
+    }, nil, useBeacon, mode
 end
 
 local function Finish(request, status)
     if pending ~= request then return end
     pending = nil
     if request.timer then request.timer:Cancel() end
-    L:Restore()
+    L:Restore(status == "confirmed" and request.mode or nil, request.kind == "publish")
     if G.Apply then G.Apply:SyncListing() end
     if G.WhisperMonitor then G.WhisperMonitor:SyncListing() end
     local errorKey = request.roleError and "rolesFailed" or nil
@@ -236,9 +255,9 @@ local function Finish(request, status)
 end
 
 local function Submit(kind, operation, data, current)
-    local payload, message, useBeacon
+    local payload, message, useBeacon, mode
     if kind ~= "remove" then
-        payload, message, useBeacon = BuildPayload(data, current)
+        payload, message, useBeacon, mode = BuildPayload(data, current)
         if not payload then return false, message end
     end
     local ready, previous = true, nil
@@ -247,7 +266,7 @@ local function Submit(kind, operation, data, current)
         if not ready then return false, previous end
     end
 
-    local request = { kind = kind }
+    local request = { kind = kind, mode = mode }
     result, pending = nil, request
     G.Game:RefreshSubscriptions()
     local ok, accepted
@@ -284,6 +303,7 @@ function L:Update(data)
     local allowed, reason = CanAct()
     if not allowed then return false, reason end
     local current = ReadEntry()
+    if current then current.mode = snapshot and snapshot.mode or "native" end
     if not current then return false, G:T("noActiveListing") end
     return Submit("update", C_LFGList.UpdateListing, data, current)
 end
@@ -307,7 +327,7 @@ end
 
 function L:OnEntryUpdate(created)
     if not pending then
-        self:Restore()
+        self:Restore(nil, C.CleanValue(created) == true)
         if G.Apply then G.Apply:SyncListing() end
         if G.WhisperMonitor then G.WhisperMonitor:SyncListing() end
         G.Game:RefreshSubscriptions()

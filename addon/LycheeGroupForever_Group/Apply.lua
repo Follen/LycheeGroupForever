@@ -6,6 +6,7 @@ local App = {}
 G.Apply = App
 
 local state = Proto.NewState()
+local pendingInvite, listingEpoch
 local outbound = {}
 local flushTimer, pruneTimer, initialized, notFoundPattern
 
@@ -52,6 +53,7 @@ local function SchedulePrune()
             G:Notify("applications")
             if A.Floating and A.Floating.initialized then A.Floating:Update() end
         end
+        G.Game:RefreshSubscriptions()
         if Proto.ActiveApplicationCount(state) > 0 then SchedulePrune() end
     end)
 end
@@ -99,7 +101,11 @@ end
 
 function App:SyncListing()
     local listing = G.Listing:GetListing()
-    local active = listing ~= nil and listing.active == true
+    local active = listing ~= nil and listing.active == true and listing.mode == "recruit"
+    if listing and listingEpoch ~= listing.listingEpoch then
+        Proto.SetListingState(state, false, false)
+        listingEpoch = listing.listingEpoch
+    end
     local canManage = active and G.Listing:CanManage() == true
     if Proto.SetListingState(state, active, canManage, listing and listing.partyGUID) then
         G:Notify("applicants")
@@ -109,7 +115,11 @@ function App:SyncListing()
 end
 
 function App:NeedsEvents()
-    return state.listingActive or Proto.ActiveApplicationCount(state) > 0 or next(state.recentTargets) ~= nil
+    if pendingInvite and not self:CanAcceptInvite(pendingInvite.partyGUID) then pendingInvite = nil end
+    if Proto.ActiveApplicationCount(state) == 0 then
+        for key in pairs(state.recentTargets) do state.recentTargets[key] = nil end
+    end
+    return state.listingActive or Proto.ActiveApplicationCount(state) > 0
 end
 
 function App:HasActiveListing()
@@ -157,6 +167,7 @@ function App:ApplyToResult(id, guid, leader, roles, note)
 
     local now = GetTime()
     local leaderKey = I.CanonicalKey(leader)
+    Proto.PruneExpired(state, now)
     local previous, recent = state.applications[guid], state.recentTargets[leaderKey]
     local recorded, reason = Proto.RecordApply(state, {
         partyGUID = guid,
@@ -259,14 +270,41 @@ function App:OnAddonMessage(prefix, payload, channel, sender)
     end
 end
 
-function App:OnPartyInviteRequest(inviterName)
+function App:CanAcceptInvite(guid)
+    local app = state.applications[guid]
+    return pendingInvite ~= nil and pendingInvite.partyGUID == guid and app ~= nil
+        and app.status == "invited" and app.leaderKey == pendingInvite.leaderKey
+        and GetTime() < app.expiresAt and GetTime() - pendingInvite.receivedAt < 60
+end
+
+function App:AcceptApplicationInvite(guid)
+    if not self:CanAcceptInvite(guid) or not C.AcceptGroupInvite() then return false end
+    pendingInvite = nil
+    G:Notify("applications")
+    return true
+end
+
+function App:ClearInvite(joined)
+    local app = pendingInvite and state.applications[pendingInvite.partyGUID]
+    pendingInvite = nil
+    if app and app.status == "invited" then app.status = "applied" end
+    if joined then
+        for guid in pairs(state.applications) do Proto.RecordCancel(state, guid) end
+        CancelPrune()
+        G.Game:RefreshSubscriptions()
+    end
+    if app or joined then G:Notify("applications") end
+end
+
+function App:OnPartyInviteRequest(inviterName, _, _, _, _, _, _, inviterGUID)
+    self:ClearInvite()
     local key = I.CanonicalKey(C.CleanValue(inviterName))
-    if not key then return end
     local matched = Proto.HandleInviteReceived(state, key)
     if not matched then return end
+    pendingInvite = { leaderKey = key, inviterGUID = C.CleanValue(inviterGUID), partyGUID = matched.partyGUID, receivedAt = GetTime() }
     G:Notify("applications")
     if A.Floating and A.Floating.initialized then A.Floating:Update() end
-    if A:GetSetting("autoAcceptInvite") then C.AcceptGroupInvite() end
+    if A:GetSetting("autoAcceptInvite") then self:AcceptApplicationInvite(matched.partyGUID) end
 end
 
 function App:OnSystemMessage(text)

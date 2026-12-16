@@ -101,7 +101,7 @@ local function Runtime(eq, fixture)
     env.UnitName = function() return "Local", "Leader" end
     env.RegionalUniqueNamesEnabled = function() return true end
     A.Platform.Roster = { Acquire = function() end, Release = function() end, Get = function() return members end }
-    env.C_LFGList = { HasActiveEntryInfo = function() return listed == true end, GetActiveEntryInfo = function() return {} end }
+    env.C_LFGList = { HasActiveEntryInfo = function() return listed == true end, GetActiveEntryInfo = function() return { voiceMode = 2, newPlayerFriendly = true, generalPlaystyle = 4 } end }
     env.Enum = { LFGEntryVoiceMode = {} }
     env.C_ChatInfo = {
         InChatMessagingLockdown = function() return locked == true end,

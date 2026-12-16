@@ -146,7 +146,8 @@ ApplicantReceiveDecline ==
 ApplicantReceiveNativeInvite ==
     \E l \in netNativeInvite:
         /\ netNativeInvite' = netNativeInvite \ {l}
-        /\ apps' = IF apps[l] = "applied" THEN [apps EXCEPT ![l] = "invited"] ELSE apps
+        /\ apps' = IF Mutation = "invite-without-app" THEN [apps EXCEPT ![l] = "stale"]
+                  ELSE IF apps[l] = "applied" THEN [apps EXCEPT ![l] = "invited"] ELSE apps
         /\ UNCHANGED <<leaderListing, leaderCanManage, applicants, leaderOutboundOnApply,
                        netApply, netCancel, netDecline, netOffline, netDelist, appliedOnPartialBeacon>>
 
@@ -224,4 +225,5 @@ DetachedDelistClosesApplication == ~missedDelist
 PartyIdentityExact == ~wrongParty
 InvitedRolesOwned == invited \subseteq applicants
 
+NoStaleInvite == \A l \in Leaders : apps[l] # "stale"
 ====

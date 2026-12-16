@@ -148,6 +148,7 @@ function G:WhisperResult(id, guid, leader, message) return self.Whisper:Send(id,
 function G:CanInviteResult(result) return self.Whisper:CanInviteResult(result) end
 function G:InviteResult(id, guid, leader) return self.Whisper:Invite(id, guid, leader) end
 function G:ApplyToResult(id, guid, leader, roles, note) return self.Apply:ApplyToResult(id, guid, leader, roles, note) end
+function G:AcceptApplicationInvite(guid) return self.Apply:AcceptApplicationInvite(guid) end
 function G:CancelApplication(partyGUID) return self.Apply:CancelApplication(partyGUID) end
 function G:GetApplications(categoryID) return self.Apply:GetApplications(categoryID) end
 function G:GetApplicationForGUID(partyGUID) return self.Apply:GetApplicationForGUID(partyGUID) end

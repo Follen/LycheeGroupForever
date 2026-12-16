@@ -150,7 +150,10 @@ LeaveGroup ==
     /\ UNCHANGED <<avail, nativeSolo, pendingSolo, savedSolo, lastPublishedSolo, inCombat, combatRoleWriteViolation>>
 
 PublishListing ==
-    IF ~grouped THEN
+    IF grouped /\ Mutation = "group-self" THEN
+        /\ lastPublishedSolo' = "SELF"
+        /\ UNCHANGED <<avail, grouped, nativeSolo, pendingSolo, savedSolo, groupRole, rosterRole, uiShownRoles, inCombat, combatRoleWriteViolation>>
+    ELSE IF ~grouped THEN
         IF Mutation = "omit-payload-roles" /\ nativeSolo = {} /\ pendingSolo = {} THEN
             /\ lastPublishedSolo' = "EMPTY_LEAK"
             /\ UNCHANGED <<avail, grouped, nativeSolo, pendingSolo, savedSolo, groupRole, rosterRole, uiShownRoles, inCombat, combatRoleWriteViolation>>
@@ -215,4 +218,5 @@ PublishContractExact == lastPublishedSolo \in {"NONE", "SYNCED"}
 
 NoCombatGroupRoleWrite == ~combatRoleWriteViolation
 
+NoGroupedSelf == lastPublishedSolo # "SELF"
 ====

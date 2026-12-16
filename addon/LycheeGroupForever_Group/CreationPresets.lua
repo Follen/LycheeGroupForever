@@ -42,6 +42,7 @@ local function Normalize(source)
         roles = nil
     end
     return {
+        mode = (source.mode == "recruit" or source.mode == "self") and source.mode or nil,
         label = label, categoryID = category, activityIDs = selected, roles = roles,
         newPlayerFriendly = C.CleanValue(source.newPlayerFriendly) == true, generalPlaystyle = playstyle, voiceMode = voice,
     }

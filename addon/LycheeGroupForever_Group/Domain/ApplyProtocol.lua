@@ -191,6 +191,12 @@ function Proto.RecordApply(state, entry, now)
             return false, "applicationLimit"
         end
     end
+    local count, oldest = 0
+    for _, app in pairs(state.applications) do
+        count = count + 1
+        if not activeStatuses[app.status] and (not oldest or app.appliedAt < oldest.appliedAt) then oldest = app end
+    end
+    if not existing and count >= 40 and oldest then state.applications[oldest.partyGUID] = nil end
     state.applications[guid] = {
         partyGUID = guid,
         resultID = entry.resultID,
@@ -222,6 +228,7 @@ function Proto.RecordCancel(state, partyGUID)
     local app = state.applications[partyGUID]
     if not app or not activeStatuses[app.status] then return nil end
     app.status = "cancelled"
+    if app.leaderKey then state.recentTargets[app.leaderKey] = nil end
     return app
 end
 
@@ -278,7 +285,8 @@ function Proto.PruneExpired(state, now)
         end
     end
     for key, recent in pairs(state.recentTargets) do
-        if now - recent.sentAt > Proto.OFFLINE_WINDOW then state.recentTargets[key] = nil end
+        local app = state.applications[recent.partyGUID]
+        if not app or not activeStatuses[app.status] or now - recent.sentAt > Proto.OFFLINE_WINDOW then state.recentTargets[key] = nil end
     end
     return changed
 end

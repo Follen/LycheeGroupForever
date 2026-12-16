@@ -17,7 +17,7 @@ Init ==
                  drain |-> FALSE, retry |-> FALSE, failures |-> 0, afterExit |-> FALSE]
     /\ \E provider \in Providers:
         listing = [pending |-> 0, phase |-> "idle", status |-> "none", timer |-> {},
-                   provider |-> provider, previous |-> provider]
+                   self |-> FALSE, beacon |-> TRUE, provider |-> provider, previous |-> provider]
 
 EndBrowse(category, isAttached) ==
     /\ LET resetsBackoff == ResetBrowseBackoff /\ Mutation # "keep-backoff-on-exit"
@@ -135,8 +135,9 @@ RetryDelayElapses ==
 
 SubmitListing ==
     /\ listing.pending = 0
-    /\ \E request \in ListingRequests, provider \in Providers:
+    /\ \E request \in ListingRequests, provider \in Providers, solo \in BOOLEAN:
         listing' = [listing EXCEPT !.pending = request, !.phase = "calling", !.status = "none",
+                    !.self = solo, !.beacon = ~solo \/ Mutation = "self-beacon",
                     !.previous = listing.provider, !.provider = provider]
     /\ UNCHANGED search
 
@@ -210,4 +211,5 @@ NoFalseEmptyFlash ==
 VoiceRolledBackOnRejection == listing.phase = "rejected" => listing.provider = listing.previous
 ListingTimeoutCleared == listing.timer = (IF listing.phase = "waiting" THEN {listing.pending} ELSE {})
 
+RecruitBeacon == listing.beacon = ~listing.self
 ====

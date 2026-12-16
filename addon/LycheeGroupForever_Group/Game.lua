@@ -87,6 +87,8 @@ local dispatch = {
     CHAT_MSG_ADDON = function(...) if G.Apply then G.Apply:OnAddonMessage(...) end end,
     CHAT_MSG_WHISPER = function(...) G.WhisperMonitor:OnWhisperIncoming(...) end,
     CHAT_MSG_WHISPER_INFORM = function(...) G.WhisperMonitor:OnWhisperOutgoing(...) end,
+    PARTY_INVITE_CANCEL = function() G.Apply:ClearInvite() end,
+    GROUP_JOINED = function() G.Apply:ClearInvite(true) end,
     PARTY_INVITE_REQUEST = function(...) if G.Apply then G.Apply:OnPartyInviteRequest(...) end end,
     CHAT_MSG_SYSTEM = function(...) if G.Apply then G.Apply:OnSystemMessage(...) end end,
 }
@@ -180,6 +182,8 @@ function Game:RefreshSubscriptions()
     SetEvent("CHAT_MSG_WHISPER", watchWhispers)
     SetEvent("CHAT_MSG_WHISPER_INFORM", watchWhispers)
     SetEvent("PARTY_INVITE_REQUEST", watchApps)
+    SetEvent("PARTY_INVITE_CANCEL", watchApps)
+    SetEvent("GROUP_JOINED", watchApps)
     SetEvent("CHAT_MSG_SYSTEM", watchApps)
     if not searching and not creating and not watchResults then self:Cancel("groupRestriction") end
     for event in pairs(G.Relations.events) do SetEvent(event, G.Relations.count > 0) end
