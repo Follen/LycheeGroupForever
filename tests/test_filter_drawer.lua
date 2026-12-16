@@ -18,6 +18,7 @@ return function(eq, fixture)
         SetDesaturated = function(self, value) self.desaturated = value == true end,
         SetAlpha = function(self, value) self.alpha = value end,
         SetPoint = function(self, point, parent, relative, x, y) self.x, self.y = x, y end,
+        SetActive = function(self, value) self.active = value == true end,
         SetValue = function(self, value, label) self.value, self.choiceLabel = value, label end,
         SetScript = function(self, name, callback) self.scripts[name] = callback end,
         HookScript = function(self, name, callback)
@@ -201,6 +202,23 @@ return function(eq, fixture)
     eq(next(resetFilters.includedClasses), nil)
     eq(resetFilters.sort, nil, "Reset preserves the sort column")
     eq(resetFilters.sortDescending, nil, "Reset preserves the sort direction")
+    eq(type(resetFilters.soloRole), "table")
+    eq(next(resetFilters.soloRole), nil)
+    drawer:Close()
+
+    changes = {}
+    drawer:Open(2, { intent = "solo", soloRole = { TANK = true } }, 0)
+    eq(choices[1]:IsShown(), false, "solo mode hides missing-role any/all choice")
+    eq(drawer.roleButtons[1].active, true, "solo tank button reflects soloRole")
+    eq(drawer.healerBtn.active, false, "solo healer button unselected initially")
+    drawer.healerBtn.scripts.OnClick(drawer.healerBtn)
+    eq(changes[1] and changes[1].soloRole and changes[1].soloRole.TANK, true, "solo role preserves existing selection")
+    eq(changes[1] and changes[1].soloRole and changes[1].soloRole.HEALER, true, "solo role adds toggled role")
+    changes = {}
+    drawer:Sync(2, { intent = "team", healer = false }, 0)
+    eq(choices[1]:IsShown(), true, "team mode restores missing-role any/all choice")
+    drawer.healerBtn.scripts.OnClick(drawer.healerBtn)
+    eq(changes[1] and changes[1].healer, true, "team mode toggles missing healer filter")
     drawer:Close()
 
     load("Core/Events", "Configuration", "FindPreferences")
