@@ -79,7 +79,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     local picker = { reversedByCategory = {} }
     local scrim = CreateFrame("Button", nil, parent)
     scrim:SetAllPoints(parent)
-    scrim:SetFrameStrata("DIALOG")
+    scrim:SetFrameStrata("HIGH")
     scrim:SetFrameLevel(parent:GetFrameLevel() + 60)
     C.Fill(scrim, "modalScrim")
     scrim:SetScript("OnClick", function() picker:Close() end)

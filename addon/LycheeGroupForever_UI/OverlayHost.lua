@@ -36,17 +36,18 @@ function OverlayHost:Show(key)
     self.serial = self.serial + 1
     entry.order = self.serial
     if entry.frame.GetFrameStrata and entry.frame:GetFrameStrata() ~= "TOOLTIP" then
+        local strata = self.parent.GetFrameStrata and self.parent:GetFrameStrata() or "HIGH"
         local base = self.parent:GetFrameLevel() + (entry.options.modal and 60 or 80)
         if entry.frame.scrim then
-            entry.frame.scrim:SetFrameStrata("DIALOG")
+            entry.frame.scrim:SetFrameStrata(strata)
             entry.frame.scrim:SetFrameLevel(base)
-            entry.frame:SetFrameStrata("DIALOG")
+            entry.frame:SetFrameStrata(strata)
             entry.frame:SetFrameLevel(base + 1)
         else
-            entry.frame:SetFrameStrata("DIALOG")
+            entry.frame:SetFrameStrata(strata)
             entry.frame:SetFrameLevel(base)
             if entry.options.content then
-                entry.options.content:SetFrameStrata("DIALOG")
+                entry.options.content:SetFrameStrata(strata)
                 entry.options.content:SetFrameLevel(base + 1)
             end
         end

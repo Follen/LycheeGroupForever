@@ -253,8 +253,8 @@ foreach ($dirName in $ownedDirs) {
                 if ($rel -eq "addon/LycheeGroupForever_Group/Domain/FilterSort.lua" -and $content -match 'row\.\w+\s+or\s*\{\s*\}') {
                     Add-Failure "Per-row empty table fallback 'row.<field> or {}' forbidden in ${rel}; guard nil or reuse emptyTable instead"
                 }
-                if ($rel -eq "addon/LycheeGroupForever_UI/Host.lua" -and $content -match 'frame:SetFrameStrata\([''"](?:BACKGROUND|LOW|MEDIUM|HIGH)[''"]\)') {
-                    Add-Failure "Main Host window must use DIALOG (or higher) strata in ${rel} so HUD/castbars on HIGH cannot render over it"
+                if ($rel -eq "addon/LycheeGroupForever_UI/Host.lua" -and ($content -notmatch 'frame:SetFrameStrata\([''"]HIGH[''"]\)' -or $content -notmatch 'frame:SetToplevel\(true\)' -or $content -notmatch 'frame:SetFrameLevel\(\d+\)')) {
+                    Add-Failure "Main Host window must use HIGH strata with elevated frameLevel and SetToplevel(true) in ${rel} so it stays above HUD/castbars while never covering DIALOG-strata native StaticPopup party invites"
                 }
                 if ($rel -eq "addon/LycheeGroupForever_Guide/View.lua" -and $content -match '(?:card|root):SetFrameStrata\([''"](?:BACKGROUND|LOW|MEDIUM|HIGH|DIALOG)[''"]\)') {
                     Add-Failure "Guide overlay cards/root in ${rel} must use FULLSCREEN_DIALOG or TOOLTIP strata so they stay above the DIALOG Host window"

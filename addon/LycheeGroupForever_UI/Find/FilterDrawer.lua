@@ -38,7 +38,7 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
     local drawer = {}
     local scrim = CreateFrame("Button", nil, parent)
     scrim:SetAllPoints(parent)
-    scrim:SetFrameStrata("DIALOG")
+    scrim:SetFrameStrata("HIGH")
     scrim:SetFrameLevel(parent:GetFrameLevel() + 60)
     C.Fill(scrim, { 0, 0, 0, 0.18 })
     scrim:SetScript("OnClick", function() drawer:Close() end)
