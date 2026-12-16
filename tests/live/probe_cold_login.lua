@@ -1,6 +1,6 @@
 local probe = ...
 local packages = { "LycheeGroupForever", "LycheeGroupForever_Group", "LycheeGroupForever_Notes",
-    "LycheeGroupForever_UI", "LycheeGroupForever_Guide" }
+    "LycheeGroupForever_UI" }
 local version, build, _, interface = GetBuildInfo()
 assert(interface == 16001 and IsLoggedIn(), "expected a logged-in Forever 16001 client")
 

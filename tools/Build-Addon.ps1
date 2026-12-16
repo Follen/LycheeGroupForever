@@ -18,10 +18,10 @@ if ([string]::IsNullOrWhiteSpace($OutputZip)) {
 if (Test-Path $OutputZip) { Remove-Item -Force $OutputZip }
 
 $addonDir = Join-Path $repoRoot "addon"
-$folders = Get-ChildItem -Path $addonDir -Directory | Where-Object { $_.Name -like "LycheeGroupForever*" } | Sort-Object Name
-if ($folders.Count -eq 0) {
-    throw "No LycheeGroupForever* addon folders found under $addonDir"
+$packages = Import-PowerShellDataFile -LiteralPath (Join-Path $repoRoot 'AddonPackages.psd1')
+$folders = foreach ($package in $packages.Release) {
+    Join-Path $addonDir $package
 }
 
-Compress-Archive -Path ($folders | ForEach-Object { $_.FullName }) -DestinationPath $OutputZip
+Compress-Archive -LiteralPath $folders -DestinationPath $OutputZip
 Write-Output "Built $OutputZip ($($folders.Count) addon packages)"

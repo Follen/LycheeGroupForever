@@ -159,7 +159,7 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
 
     local autoCheck = C.Checkbox(frame, function(value)
         local group = host:GetGroup()
-        if group and group.isGuideSandbox then
+        if group and group.isSandbox then
             group.sandboxAutoApply = value == true
             if onSaveSettings then onSaveSettings() end
             return
@@ -175,8 +175,6 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
     local submit = C.Button(frame, UI:T("apply"), 108, function() dialog:Confirm() end,
         { variant = "primary", height = 40, radius = 20 })
     submit:SetPoint("BOTTOMRIGHT", -24, 20)
-    dialog.frame = frame
-    dialog.submit = submit
     local cancel = C.Button(frame, UI:T("cancel"), 88, function() dialog:Close() end,
         { variant = "tonal", height = 40, radius = 20 })
     cancel:SetPoint("RIGHT", submit, "LEFT", -8, 0)
@@ -228,7 +226,7 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
         end
         SyncRoleButtons()
         local group = host:GetGroup()
-        local isSandbox = group and group.isGuideSandbox == true
+        local isSandbox = group and group.isSandbox == true
         autoCheck:SetValue(isSandbox and (group.sandboxAutoApply == true) or (A:GetSetting("autoApply") == true))
         if self.mode == "settings" then
             ctx:SetText(title, UI:T("applySettingsTitle"))
@@ -431,7 +429,7 @@ UI.Pages.find = function(host, container, ctx)
     local picker, favPicker, drawer, applyDialog
     local toggle = C.IconButton(rail, nil, 40, function()
         page:SetRailCollapsed(not page.collapsed, true)
-        if not (page.group and page.group.isGuideSandbox) then
+        if not (page.group and page.group.isSandbox) then
             A.Appearance:SaveRailCollapsed(page.collapsed)
         end
     end, { variant = "text", selectionFill = false, radius = 8 })
@@ -468,6 +466,7 @@ UI.Pages.find = function(host, container, ctx)
             drawer:Open(page.category, page.group:GetFilters(), page.visible)
         end
     end, { variant = "text", selectionFill = false, height = 32 })
+    page.filterBtn = filters
     filters:SetTextColors("muted", "text", "brand")
     filters.label:ClearAllPoints()
     filters.label:SetPoint("LEFT", filters, "LEFT", 12, 0)
@@ -658,7 +657,7 @@ UI.Pages.find = function(host, container, ctx)
     myRoles:SetPoint("RIGHT", template, "LEFT", -4, 0)
 
     local autoAccept = C.Check(intentBar, UI:T("autoAcceptInvite"), function(value)
-        if page.group and page.group.isGuideSandbox then
+        if page.group and page.group.isSandbox then
             page.group.sandboxAutoAccept = value == true
             return
         end
@@ -672,7 +671,7 @@ UI.Pages.find = function(host, container, ctx)
     autoAccept:SetPoint("RIGHT", -14, 0)
 
     local autoApply = C.Check(intentBar, "", function(value)
-        if page.group and page.group.isGuideSandbox then
+        if page.group and page.group.isSandbox then
             page.group.sandboxAutoApply = value == true
             return
         end
@@ -716,7 +715,7 @@ UI.Pages.find = function(host, container, ctx)
     hint:SetPoint("RIGHT", count, "LEFT", -12, 0)
     local favButton
     favButton = C.IconButton(main, nil, 28, function()
-        if page.group and page.group.isGuideSandbox then return end
+        if page.group and page.group.isSandbox then return end
         local current = page.group:GetFilters()
         local label = activity:GetText()
         if not label or label == "" then label = UI:PageCategory(page.category) end
@@ -768,7 +767,7 @@ UI.Pages.find = function(host, container, ctx)
     local list
     local header = C.TableHeader(main, definitions, {
         onPreferenceChanged = function(control, changes)
-            if page.group and page.group.isGuideSandbox then return end
+            if page.group and page.group.isSandbox then return end
             A.Appearance:SaveTableState(control, changes)
         end,
         onSort = function(key, descending)
@@ -959,7 +958,7 @@ UI.Pages.find = function(host, container, ctx)
         if result.isLychee then return "apply" end
         local contact = result.leaderKey and page.group:GetContact(result.leaderKey)
         if contact and contact.lastDir then return "whisperReply" end
-        if result.isSolo and not page.group.isGuideSandbox and page.group:CanInviteResult(result) then return "invite" end
+        if result.isSolo and not page.group.isSandbox and page.group:CanInviteResult(result) then return "invite" end
         return "whisper"
     end
 
@@ -1136,7 +1135,7 @@ UI.Pages.find = function(host, container, ctx)
         local ok, err = self.group:ApplyToResult(target.id, target.partyGUID, target.leaderName, chosen, note)
         if ok then
             UI:ShowNotice(UI:PageText("applySent"))
-            if self.group.isGuideSandbox then host:OpenContacts(nil, "applications") end
+            if self.group.isSandbox then host:OpenContacts(nil, "applications") end
             self:SyncApplications()
             self:UpdateResults({ [target.id] = true })
         elseif err then
@@ -1146,7 +1145,7 @@ UI.Pages.find = function(host, container, ctx)
 
     function page:TriggerApply(result)
         if not result or not result.isLychee then return end
-        local isSandbox = self.group and self.group.isGuideSandbox == true
+        local isSandbox = self.group and self.group.isSandbox == true
         local enabled = isSandbox and (self.group.sandboxAutoApply == true) or (A:GetSetting("autoApply") == true)
         if enabled then
             local saved = ReadSavedApplyRoles(self.group)
@@ -1171,7 +1170,7 @@ UI.Pages.find = function(host, container, ctx)
     end
 
     function page:PositionFavButton()
-        local isSandbox = self.group and self.group.isGuideSandbox == true
+        local isSandbox = self.group and self.group.isSandbox == true
         favButton:SetShown(not isSandbox)
         if isSandbox then return end
         local maxW = (hint:GetLeft() and activity:GetLeft())
@@ -1206,7 +1205,7 @@ UI.Pages.find = function(host, container, ctx)
     end
 
     function page:SyncApplications()
-        local isSandbox = self.group and self.group.isGuideSandbox == true
+        local isSandbox = self.group and self.group.isSandbox == true
         autoAccept:SetValue(isSandbox and (self.group.sandboxAutoAccept == true) or (A:GetSetting("autoAcceptInvite") == true))
         autoApply:SetValue(isSandbox and (self.group.sandboxAutoApply == true) or (A:GetSetting("autoApply") == true))
         local savedRoles, canTank, canHealer, canDPS = ReadSavedApplyRoles(self.group)
@@ -1287,7 +1286,7 @@ UI.Pages.find = function(host, container, ctx)
     end
 
     function page:OpenFavorites(anchor)
-        if self.group and self.group.isGuideSandbox then return end
+        if self.group and self.group.isSandbox then return end
         if picker and picker:IsOpen() then picker:Close() end
         if not favPicker then
             favPicker = CreateFavoritesPicker(host, ctx, function(fav)
@@ -1301,7 +1300,7 @@ UI.Pages.find = function(host, container, ctx)
     end
 
     function page:SyncFavoriteState()
-        local isSandbox = self.group and self.group.isGuideSandbox == true
+        local isSandbox = self.group and self.group.isSandbox == true
         local current = self.group:GetFilters()
         local isFav = not isSandbox and A.FindPreferences:IsFavorite(self.category, current.selectedActivities, current.selectedGroups)
         self.currentFavorite = isFav == true
@@ -1588,7 +1587,7 @@ UI.Pages.find = function(host, container, ctx)
         self:HideTooltip()
         local delisted = result.isDelisted == true
         local identity = LeaderIdentity(result)
-        local isSandbox = self.group and self.group.isGuideSandbox == true
+        local isSandbox = self.group and self.group.isSandbox == true
         local canNote = result.leaderKey and (isSandbox or A:GetSetting("notesEnabled"))
         local app = self.group:GetApplicationForGUID(result.partyGUID)
         local isApplied = app and (app.status == "applied" or app.status == "invited")
@@ -1659,7 +1658,7 @@ UI.Pages.find = function(host, container, ctx)
         if self.active then return end
         self.active = true
         self.group = UI:GetGroup()
-        self.category = (self.group and self.group.isGuideSandbox) and 2 or tonumber(A.FindPreferences:InitialCategory())
+        self.category = (self.group and self.group.isSandbox) and 2 or tonumber(A.FindPreferences:InitialCategory())
         self:SetRailCollapsed(A.Appearance:GetRailCollapsed(), false)
         self.group:Attach(self, "search")
         self.group:SetCategory(self.category)
@@ -1783,56 +1782,6 @@ UI.Pages.find = function(host, container, ctx)
         if changes["layout.find.railCollapsed"] then
             local collapsed = A.Appearance:GetRailCollapsed()
             if self.collapsed ~= collapsed then self:SetRailCollapsed(collapsed, true) end
-        end
-    end
-
-    function page:CloseFilterDrawer()
-        if drawer and drawer:IsOpen() then drawer:Close() end
-    end
-
-    function page:FinishGuideMotion()
-        ctx.Motion:FinishRect(rail)
-        if picker and picker.frame then ctx.Motion:FinishPlacement(picker.frame) end
-        if drawer and drawer.frame then ctx.Motion:FinishPlacement(drawer.frame) end
-        if applyDialog and applyDialog.frame then ctx.Motion:FinishPlacement(applyDialog.frame) end
-    end
-
-    function page:GetGuideTarget(key)
-        if key == "category" then return self.categoryButtons[1] end
-        if key == "railToggle" then return toggle end
-        if key == "searchBar" then return input end
-        if key == "filterBtn" then return filters end
-        if key == "filterDrawer" then return drawer and drawer:IsOpen() and drawer.frame or nil end
-        if key == "filterHealer" then return drawer and drawer:IsOpen() and drawer.healerBtn or nil end
-        if key == "intentLychee" then return self.intentLychee end
-        if key == "intentSolo" then return self.intentSolo end
-        if key == "intentBar" then return intentBar end
-        if key == "resultsList" then return list end
-        if key == "applyRoleBtn" then return applyRoleButton end
-        if key == "applyDialog" then return applyDialog and applyDialog.frame and applyDialog.frame:IsVisible() and applyDialog.frame or nil end
-        if key == "applySubmit" then return applyDialog and applyDialog.frame and applyDialog.frame:IsVisible() and applyDialog.submit or nil end
-        if key == "picker" then return picker and picker:IsOpen() and picker.frame or nil end
-        if key == "pickerConfirm" then return picker and picker:IsOpen() and picker.confirm or nil end
-        if key == "pickerFirstRow" then
-            if picker and picker:IsOpen() and picker.list and picker.list.rows then
-                for _, row in ipairs(picker.list.rows) do
-                    if row:IsVisible() and row.key then return row end
-                end
-            end
-            return nil
-        end
-        if key == "header" then return header end
-        if key == "firstRow" or key == "lycheeRow" or key == "raidRow" then
-            for _, row in ipairs(list.rows) do
-                if row:IsVisible() and row.key and self.rows[row.key] then
-                    local rec = self.rows[row.key]
-                    if key == "firstRow"
-                        or (key == "lycheeRow" and rec.isLychee == true)
-                        or (key == "raidRow" and (rec.maxNumPlayers or 5) > 5) then
-                        return row
-                    end
-                end
-            end
         end
     end
 

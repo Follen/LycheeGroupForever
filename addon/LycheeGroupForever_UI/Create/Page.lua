@@ -192,7 +192,7 @@ UI.Pages.create = function(host, container, ctx)
             row.subText:SetWidth(164)
             row.roleToken = nil
         end
-        local sandbox = page.group and page.group.isGuideSandbox == true
+        local sandbox = page.group and page.group.isSandbox == true
         local editable = not sandbox and (member.isSelf or (page.rosterIsGrouped and page.canManageRoles == true))
         row.roleBtn:EnableMouse(editable)
     end
@@ -271,7 +271,7 @@ UI.Pages.create = function(host, container, ctx)
     description:EnableMouse(true)
     description:SetScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" or not page.active then return end
-        if page.group and page.group.isGuideSandbox then return end
+        if page.group and page.group.isSandbox then return end
         if not page.comment then page:AcquireComment() end
         if page.comment and not UI.Native:IsAuthenticated(page.draft.categoryID) then UI.Native:ShowAuthenticatorPopup() end
     end)
@@ -279,12 +279,6 @@ UI.Pages.create = function(host, container, ctx)
     unavailable:SetPoint("LEFT", 12, 0)
     unavailable:SetPoint("RIGHT", -12, 0)
     unavailable:Hide()
-
-    local formCore = CreateFrame("Frame", nil, fields)
-    formCore:SetPoint("TOPLEFT", fields, "TOPLEFT", 0, 0)
-    formCore:SetPoint("TOPRIGHT", fields, "TOPRIGHT", 0, 0)
-    formCore:SetPoint("BOTTOM", description, "BOTTOM", 0, 0)
-    formCore:EnableMouse(false)
 
     local submit = C.Button(form, UI:T("publishSolo"), 146, function() page:Submit() end,
         { variant = "primary", height = 40 })
@@ -416,7 +410,7 @@ UI.Pages.create = function(host, container, ctx)
         local activeRole = soloRole
         if grouped then activeRole = self:GetSelfGroupRole() end
         local pending = self.group and self.group:IsListingPending() == true
-        local sandbox = self.group and self.group.isGuideSandbox == true
+        local sandbox = self.group and self.group.isSandbox == true
         for _, def in ipairs(roles) do
             local key, roleToken = def[1], def[2]
             local button = roleButtons[key]
@@ -436,7 +430,7 @@ UI.Pages.create = function(host, container, ctx)
         local avail = { tank = canTank, healer = canHealer, dps = canDPS }
         if not avail[key] then return end
         if self.rosterIsGrouped then
-            if self.group and self.group.isGuideSandbox then return end
+            if self.group and self.group.isSandbox then return end
             if A.Platform.Compat.SetPlayerRole then A.Platform.Compat.SetPlayerRole(roleToken) end
             self:SyncRoles()
             return
@@ -472,7 +466,7 @@ UI.Pages.create = function(host, container, ctx)
         if not ctx.OpenMenu then return end
         local member = self.rosterByKey and self.rosterByKey[key]
         if not member then return end
-        if self.group and self.group.isGuideSandbox then return end
+        if self.group and self.group.isSandbox then return end
         if not member.isSelf and not (self.rosterIsGrouped and self.canManageRoles) then return end
         local menu = {}
         if member.isSelf then
@@ -519,7 +513,7 @@ UI.Pages.create = function(host, container, ctx)
 
     function page:ResetDraft()
         local categories = self.group:GetCategories()
-        local defaultActs = self.group.isGuideSandbox and self.group.GetSandboxActivities
+        local defaultActs = self.group.isSandbox and self.group.GetSandboxActivities
             and CopyArray(self.group:GetSandboxActivities()) or {}
         self.draft = {
             mode = "recruit", categoryID = categories[1] and categories[1].id or 2, activityIDs = defaultActs,
@@ -528,7 +522,7 @@ UI.Pages.create = function(host, container, ctx)
     end
 
     function page:AcquireComment()
-        if self.group and self.group.isGuideSandbox then
+        if self.group and self.group.isSandbox then
             self.comment = nil
             self.commentRequired = false
             ctx:SetText(unavailable, self.group:GetSandboxComment() or "")
@@ -582,7 +576,7 @@ UI.Pages.create = function(host, container, ctx)
         ctx:SetText(notice, message)
         ctx:SetText(summaryNotice, message)
         local draft = self.draft
-        local sandbox = self.group and self.group.isGuideSandbox == true
+        local sandbox = self.group and self.group.isSandbox == true
         local commentValid = sandbox or (self.comment ~= nil and (not self.commentRequired
             or A.Platform.Compat.CleanValue(self.comment:HasText()) == true))
         submit:SetEnabled(enabled and commentValid and #draft.activityIDs > 0)
@@ -616,7 +610,6 @@ UI.Pages.create = function(host, container, ctx)
         if not summary:IsShown() or not self.listing then return end
         if not whispersView then
             whispersView = UI:NewWhispersView(summary, self, ctx)
-            self.incoming = whispersView
         end
         whispersView:Resize(math.max(320, (self.width or 820) - RAIL_WIDTH - RAIL_GAP) - 48, self.height or 500)
         whispersView.frame:Show()
@@ -632,7 +625,7 @@ UI.Pages.create = function(host, container, ctx)
         self:SyncSubmitLabel()
         ctx:SetText(rosterTitle, authority.isRaid and UI:PageText("currentRaid") or UI:T("yourGroup"))
         ctx:SetText(rosterCount, UI:T("rosterCount", #members))
-        local sandbox = self.group and self.group.isGuideSandbox == true
+        local sandbox = self.group and self.group.isSandbox == true
         rolePollBtn:SetShown(self.rosterIsGrouped and self.canManageRoles and not sandbox)
         local unsetCount = 0
         if self.rosterIsGrouped then
@@ -750,7 +743,7 @@ UI.Pages.create = function(host, container, ctx)
     end
 
     function page:Submit()
-        if not self.comment and not (self.group and self.group.isGuideSandbox) then return end
+        if not self.comment and not (self.group and self.group.isSandbox) then return end
         self.message = nil
         local data = self:Payload()
         local ok, errorText
@@ -769,7 +762,7 @@ UI.Pages.create = function(host, container, ctx)
         if self.active then return end
         self.active = true
         self.group = UI:GetGroup()
-        local isSandbox = self.group and self.group.isGuideSandbox == true
+        local isSandbox = self.group and self.group.isSandbox == true
         if not self.draft or self.draftSandbox ~= isSandbox then
             self:ResetDraft()
             self.draftSandbox = isSandbox
@@ -838,16 +831,6 @@ UI.Pages.create = function(host, container, ctx)
             self:SyncRoster()
         end
         if whispersView then self:SyncWhispers() end
-    end
-
-    function page:GetGuideTarget(key)
-        if key == "activity" then return activity end
-        if key == "comment" then return description end
-        if key == "presets" then return presets and presets.frame end
-        if key == "submit" then return submit end
-        if key == "unlist" then return unlist end
-        if key == "formCore" then return formCore end
-        if whispersView then return whispersView:GetGuideTarget(key) end
     end
 
     function page:GetMinSize() return 820, 500 end

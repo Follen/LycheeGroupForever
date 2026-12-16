@@ -11,7 +11,7 @@ assert(lib.version >= 10002, "fixed-list dirty-key support is unavailable")
 
 local evidence = { probe = "probe_perf_gates", memory = {}, peakMemoryBytes = 0, scenes = {}, children = 24 }
 local packages = { "LycheeGroupForever", "LycheeGroupForever_Group", "LycheeGroupForever_Notes",
-    "LycheeGroupForever_UI", "LycheeGroupForever_Guide" }
+    "LycheeGroupForever_UI" }
 local function Sample(stage)
     UpdateAddOnMemoryUsage()
     local sample = { stage = stage, packages = {}, bytes = 0 }

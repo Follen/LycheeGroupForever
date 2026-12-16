@@ -111,7 +111,6 @@ end
 L:RegisterManifest("group", "LycheeGroupForever_Group")
 L:RegisterManifest("notes", "LycheeGroupForever_Notes")
 L:RegisterManifest("ui", "LycheeGroupForever_UI")
-L:RegisterManifest("guide", "LycheeGroupForever_Guide")
 
 R:RegisterPage("find", { kind = "primary", order = 10, labelKey = "find", module = "group" })
 R:RegisterPage("create", { kind = "primary", order = 20, labelKey = "create", module = "group" })

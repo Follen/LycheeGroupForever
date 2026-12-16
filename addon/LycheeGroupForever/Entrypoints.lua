@@ -181,18 +181,6 @@ R:RegisterSlashCommand("list", PageCommand("create"))
 R:RegisterSlashCommand("create", PageCommand("create"))
 R:RegisterSlashCommand("notes", PageCommand("notes"))
 R:RegisterSlashCommand("settings", PageCommand("settings"))
-R:RegisterSlashCommand("guide", {
-    run = function()
-        local guide, reason = Loader:EnsureModule("guide")
-        if guide and guide.Open then
-            local ok, err = guide:Open()
-            if not ok and err then A:Print(err) end
-            return ok, err
-        elseif not guide then
-            A:Print(A:T("loadFailed", reason))
-        end
-    end,
-})
 
 SLASH_LYCHEEGROUPFOREVER1 = "/lgf"
 SLASH_LYCHEEGROUPFOREVER2 = "/lg"

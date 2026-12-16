@@ -61,16 +61,6 @@ function UI:NewWhispersView(parent, page, ctx)
         { variant = "tonal", height = 30, radius = 8 })
     clear:SetPoint("TOPRIGHT", 0, -3)
 
-    function view:GetGuideTarget(target)
-        if target ~= "applicantRow" and target ~= "inviteBtn" then return end
-        for _, row in ipairs(list.rows) do
-            local item = byKey and byKey[row.key]
-            if row:IsVisible() and item and item.applicant and item.status == "pending" then
-                return target == "inviteBtn" and row.invite or row
-            end
-        end
-    end
-
     local function History(row, key)
         local entry = byKey[key]
         if not entry then return end

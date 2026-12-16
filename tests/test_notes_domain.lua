@@ -573,7 +573,7 @@ local function TestHostNavMeasurement(eq)
     }
     local labels = {
         find = "寻求组队", create = "创建组队", notes = "荔枝笔记",
-        settings = "设置", guideNav = "引导", brandName = "荔枝", brandSuffix = "组队",
+        settings = "设置", brandName = "荔枝", brandSuffix = "组队",
     }
     addon.Appearance = {
         GetWindowSize = function() return 980, 620 end,
@@ -608,7 +608,11 @@ local function TestHostNavMeasurement(eq)
         Native = { ReleaseComment = Noop, ClearFocus = Noop, SyncFont = Noop },
     }
     ui.Pages.find = function()
-        return { Enter = Noop, Leave = Noop, Reflow = Noop }
+        return {
+            Enter = function(self) self.active = true end,
+            Leave = function(self) self.active = nil end,
+            Reflow = Noop,
+        }
     end
     addon.UI = ui
     Load(env, "LycheeGroupForever_UI", {}, { "Host", "Contacts" })
@@ -621,7 +625,7 @@ local function TestHostNavMeasurement(eq)
     eq(findBtn.labelWidth, 56, "cold font falls back to non-zero UTF-8 estimate so nav icons never collide")
     eq(createBtn.navX, findBtn:GetWidth() + theme.navGap, "create tab starts past estimated find tab width")
 
-    assert(ui:Open("find", { skipFirstRunGuide = true }))
+    assert(ui:Open("find"))
     eq(#timers, 1, "cold font still zero after show schedules bounded remeasure timer")
     eq(rectArgs.width, 56, "underline uses non-zero width on first frame")
 
@@ -635,6 +639,17 @@ local function TestHostNavMeasurement(eq)
     fontReady = false
     ui:RefreshNavigation()
     eq(#timers, 2, "unmeasured visible refresh schedules retry timer")
+    local liveNotes, previewNotes = {}, {}
+    addon.Registry:RegisterService("notes", liveNotes)
+    ui:SetSandboxProviders(nil, previewNotes)
+    eq(ui:GetNotes(), previewNotes)
+    eq(ui.current.controller.active, true)
+    function ui:onSandboxHide()
+        self:ClearSandboxProviders()
+    end
+    eq(ui:Hide(), true)
+    eq(ui.current.controller.active, nil, "closing a preview does not start a live page during fade")
+    eq(ui:GetNotes(), liveNotes, "closing the preview restores notes before the fade ends")
     ui:FinishHide()
     eq(timers[2].cancelled, true, "closing host cancels pending nav remeasure timer")
 end

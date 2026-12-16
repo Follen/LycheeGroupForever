@@ -68,7 +68,7 @@ end
 function UI:ResolveSoloRoles(group)
     local canTank, canHealer, canDPS = self:GetAvailableRoles()
     local native = group and group.GetRoles and group:GetRoles() or nil
-    if group and group.isGuideSandbox then
+    if group and group.isSandbox then
         local roles = {
             tank = canTank and native and native.tank == true or false,
             healer = canHealer and native and native.healer == true or false,
@@ -122,7 +122,7 @@ function UI:SaveSoloRoles(group, roles, note)
         elseif canHealer then chosen.healer = true
         elseif canTank then chosen.tank = true end
     end
-    if group and group.isGuideSandbox then
+    if group and group.isSandbox then
         if type(note) == "string" then group.sandboxApplyNote = note end
         if group.SetRoles then group:SetRoles(chosen) end
         return chosen

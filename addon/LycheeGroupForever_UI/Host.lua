@@ -61,19 +61,19 @@ function UI:OpenMenu(anchor, items, onPick, options)
     return self:GetContext():OpenMenu(anchor, items, onPick, options)
 end
 
-function UI:SetGuideProviders(groupProvider, notesProvider)
-    if self.guideGroup == groupProvider and self.guideNotes == notesProvider then return end
+function UI:SetSandboxProviders(groupProvider, notesProvider)
+    if self.sandboxGroup == groupProvider and self.sandboxNotes == notesProvider then return end
     if self.whisperEditor then self.overlays:Close("autoWhisper", "provider") end
     local reopen = self.dockWidth
-    if groupProvider and not self.guideGroup then
+    if groupProvider and not self.sandboxGroup then
         self.restoreContacts = reopen
         reopen = nil
-    elseif self.guideGroup and not groupProvider then
+    elseif self.sandboxGroup and not groupProvider then
         reopen, self.restoreContacts = self.restoreContacts, nil
     end
     if self.dockWidth then self:CloseContacts() end
-    self.guideGroup = groupProvider
-    self.guideNotes = notesProvider
+    self.sandboxGroup = groupProvider
+    self.sandboxNotes = notesProvider
     if self.contactsButton and not self.hiding then
         self:BindContacts()
         if reopen then self:OpenContacts() end
@@ -81,40 +81,25 @@ function UI:SetGuideProviders(groupProvider, notesProvider)
     local current = self.current
     if current and current.controller and current.controller.active then
         current.controller:Leave()
+        if self.hiding then return end
         current.controller:Enter()
         self:LayoutPage(true)
     end
 end
 
-function UI:SetGuideGroup(provider)
-    return self:SetGuideProviders(provider, nil)
+function UI:ClearSandboxProviders()
+    self:SetSandboxProviders(nil, nil)
 end
 
 function UI:GetGroup()
-    return self.guideGroup or Registry:GetService("group")
+    return self.sandboxGroup or Registry:GetService("group")
 end
 
 function UI:GetNotes()
-    if self.guideNotes then return self.guideNotes end
+    if self.sandboxNotes then return self.sandboxNotes end
     local notes = Registry:GetService("notes")
     if notes then return notes end
     return Loader:EnsureModule("notes")
-end
-
-function UI:OpenGuide(opts)
-    if InCombatLockdown() then
-        local err = A:GetLocale() == "enUS" and "Start the guide after combat." or "请在战斗结束后开始引导。"
-        if not self:ShowNotice(err) then A:Print(err) end
-        return false, err
-    end
-    local guide, reason = Loader:EnsureModule("guide")
-    if guide and guide.Open then
-        local ok, err = guide:Open(opts)
-        if not ok and err and not self:ShowNotice(err) then A:Print(err) end
-        return ok, err
-    end
-    if reason and not self:ShowNotice(reason) then A:Print(reason) end
-    return false, reason
 end
 
 local function CreateNav(host, parent, entry, primary)
@@ -378,10 +363,6 @@ function UI:HandleEscape()
     if self:GetContext():IsMenuOpen() then self:CloseMenu(); return end
     if self.overlays:CloseTop("escape") then return end
     if self.dockWidth and self.overlays:CloseDock(self) then return end
-    if self.activeGuide and self.activeGuide.active then
-        self.activeGuide:Stop()
-        return
-    end
     if controller and controller.OnEscape and controller:OnEscape() then return end
     self:Hide()
 end
@@ -557,16 +538,6 @@ function UI:Open(pageId, params)
     if not shown or reopening then
         ctx.Motion:Presence(true, function() self:ClampPosition() end)
         self.brandMotion:Play()
-        if not self.guideGroup and not self.firstRunChecked and not InCombatLockdown()
-            and A:GetSetting("guideSeen") ~= true and not (params and params.skipFirstRunGuide) then
-            self.firstRunChecked = true
-            C_Timer.After(0.18, function()
-                if self:IsOpen() and not self.guideGroup and not (self.activeGuide and self.activeGuide.active)
-                    and not InCombatLockdown() and A:GetSetting("guideSeen") ~= true then
-                    self:OpenGuide({ firstRun = true })
-                end
-            end)
-        end
     end
     if A.Floating and A.Floating.Dismiss then A.Floating:Dismiss() end
     return true
@@ -582,6 +553,7 @@ function UI:Hide()
     self:GetContext():ClearFocus()
     self.Native:ClearFocus()
     self.hiding = true
+    if self.onSandboxHide then self:onSandboxHide() end
     self.blocker:SetFrameLevel(frame:GetFrameLevel() + 100)
     self.blocker:Show()
     self:GetMotion():Presence(false, function() frame:Hide() end)

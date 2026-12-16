@@ -67,7 +67,7 @@ local function Element(target, id, slots, key)
 end
 
 local function ActiveGroup()
-    return (A.UI and A.UI.guideGroup) or A.Registry:GetService("group")
+    return (A.UI and A.UI.sandboxGroup) or A.Registry:GetService("group")
 end
 
 local noApplications = {}
@@ -76,7 +76,7 @@ local function ActiveApplications(group)
 end
 
 local function ReadProviders()
-    local sg = A.UI and A.UI.guideGroup
+    local sg = A.UI and A.UI.sandboxGroup
     if sg then
         local zh = IsZH()
         local listing = sg:GetListing()

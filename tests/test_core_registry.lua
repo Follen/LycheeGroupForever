@@ -203,14 +203,15 @@ return function(eq, fixture)
     eq(L:EnsureModule("notes"), nil)
     eq(L:OnModuleReady("notes", function() error("should not run") end), nil)
     eq(nativeLoads.LycheeGroupForever_Notes, 1)
-    loading.LycheeGroupForever_Guide = true
-    eq(L:EnsureModule("guide"), nil)
-    eq(L:GetState("guide"), "unloaded")
-    eq(nativeLoads.LycheeGroupForever_Guide, nil)
-    loading.LycheeGroupForever_Guide = nil
-    eq(L:EnsureModule("guide"), nil)
-    eq(L:GetState("guide"), "failed")
-    eq(nativeLoads.LycheeGroupForever_Guide, 1)
+    eq(L:RegisterManifest("pending", "PendingAddon"), true)
+    loading.PendingAddon = true
+    eq(L:EnsureModule("pending"), nil)
+    eq(L:GetState("pending"), "unloaded")
+    eq(nativeLoads.PendingAddon, nil)
+    loading.PendingAddon = nil
+    eq(L:EnsureModule("pending"), nil)
+    eq(L:GetState("pending"), "failed")
+    eq(nativeLoads.PendingAddon, 1)
     eq(L:RegisterManifest("broken", "BrokenAddon"), true)
     eq(L:EnsureModule("broken"), nil)
     local broken, details = L:GetState("broken")

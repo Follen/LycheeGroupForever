@@ -11,7 +11,7 @@ assert(probe:Guard(Solo, { "GROUP_ROSTER_UPDATE", "LFG_LIST_ACTIVE_ENTRY_UPDATE"
 assert(not A:IsOpen(), "close the addon before running the probe")
 
 local packages = { "LycheeGroupForever", "LycheeGroupForever_Group", "LycheeGroupForever_Notes",
-    "LycheeGroupForever_UI", "LycheeGroupForever_Guide" }
+    "LycheeGroupForever_UI" }
 local evidence = { probe = "probe_e2e_features", memory = {}, peakMemoryBytes = 0, fontSizes = {} }
 local failures = {}
 local function Sample(stage)
@@ -35,11 +35,9 @@ local fixtures = {
 }
 local owned = {}
 local originalFont = A:GetSetting("fontScale")
-local originalGuideSeen = A:GetSetting("guideSeen")
 local originalWidth, originalHeight = A.Appearance:GetWindowSize()
 local ownedFavKey
 assert(probe:OnCleanup(function()
-    if A.UI and A.UI.activeGuide and A.UI.activeGuide.Stop then A.UI.activeGuide:Stop() end
     local host = ui or A.UI
     if host and host.frame and host.frame:IsShown() then host:FinishHide() end
 end))
@@ -49,7 +47,6 @@ assert(probe:OnCleanup(function()
     end
 end))
 assert(probe:OnCleanup(function()
-    if A:GetSetting("guideSeen") ~= originalGuideSeen then A:SetSetting("guideSeen", originalGuideSeen) end
 end))
 assert(probe:OnCleanup(function()
     if A:GetSetting("fontScale") ~= originalFont then assert(A:SetSetting("fontScale", originalFont)) end
@@ -263,7 +260,7 @@ Step(0.5, function()
         ownedFavKey = nil
     end
     evidence.favoritesAndPill = { lycheePillToggled = true, favoriteFlyoutVerified = not wasFav }
-    local filterBtn = find:GetGuideTarget("filterBtn")
+    local filterBtn = find.filterBtn
     assert(filterBtn, "Find filter button missing")
     Click(filterBtn)
     local filterOverlay = ui.overlays.entries["find.filters"]
@@ -498,41 +495,13 @@ Step(0.06, function()
     assert(A:GetSetting("fontScale") == originalFont and savedWidth == originalWidth and savedHeight == originalHeight,
         "original font scale or saved window size changed")
     Click(settings.buttons.general)
-    local guideButton, editorButton
+    local editorButton
     for _, row in ipairs(settings.panel.rows) do
-        if row.definition.id == "guide" then guideButton = row.control end
         if row.definition.id == "autoWhisper" then editorButton = row.control end
     end
     Click(editorButton)
     assert(ui.whisperEditor:IsVisible(), "settings did not open auto whisper editor")
     ui:HandleEscape()
-    Click(guideButton)
-    local guide = assert(ui.activeGuide, "Guide did not activate from Settings")
-    assert(guide.active == true and guide.view and guide.view.mode == "welcome", "Guide welcome did not open")
-    guide:Start()
-    assert(guide.sandbox and ui:GetGroup() == guide.sandbox and ui:GetGroup().isGuideSandbox == true,
-        "Guide sandbox did not mount on Host")
-    assert(guide.index == 1 and ui.pageID == "find", "Guide did not start at step 1 on Find")
-    guide:Start()
-    assert(guide.index == 1 and ui:GetGroup() == guide.sandbox, "Reentrant Guide:Start broke active sandbox")
-    guide:Move(1)
-    assert(guide.index == 2, "Guide:Move(1) did not advance to step 2")
-    guide:Move(4)
-    assert(guide.index == 6 and ui.pageID == "create", "Guide did not reach step 6 Create summary")
-    local createCtrl = ui.current and ui.current.controller
-    assert(createCtrl and createCtrl.incoming and createCtrl.incoming.frame:IsVisible(), "merged inbox not visible")
-    local applicant = assert(createCtrl:GetGuideTarget("applicantRow"), "demo applicant missing")
-    Click(applicant.reply)
-    assert(createCtrl.incoming.replyKey == applicant.key, "inline reply failed to select applicant")
-    Click(applicant.reply)
-    assert(not createCtrl.incoming.replyKey, "inline reply did not collapse")
-    guide:Stop()
-    assert(not guide.active and not guide.sandbox and ui.activeGuide == nil and not ui:GetGroup().isGuideSandbox,
-        "Guide:Stop did not cleanly restore real Host providers")
-    evidence.guideSandbox = {
-        opened = true, sandboxIsolated = true, stepped = true, mergedInbox = true, restored = true,
-    }
-    Sample("guide_sandbox_verified")
     Click(ui.closeButton)
     closeAt = GetTimePreciseSec()
     Sample("window_closing")

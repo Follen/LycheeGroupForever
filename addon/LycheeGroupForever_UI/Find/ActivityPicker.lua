@@ -175,7 +175,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         if not allLevelsCheck then return end
         local group = UI:GetGroup()
         local show = (picker.category == 2 or picker.category == 116)
-            and not (group and group.isGuideSandbox == true)
+            and not (group and group.isSandbox == true)
         allLevelsCheck:SetShown(show)
         allLevelsLabel:SetShown(show)
         if show then
@@ -222,7 +222,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
 
     local function LayoutRow(row)
         local left = 44
-        local starW = (not creating and not (UI:GetGroup() and UI:GetGroup().isGuideSandbox)) and 30 or 0
+        local starW = (not creating and not (UI:GetGroup() and UI:GetGroup().isSandbox)) and 30 or 0
         local right = (picker.multi and 44 or 12) + starW
         row.title:SetPoint("LEFT", left, 0)
         row.title:SetWidth(math.max(1, row:GetWidth() - left - right))
@@ -242,7 +242,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         if not creating then
             row.star = C.IconButton(row, nil, 26, function()
                 local option = picker.options[row.key]
-                if not option or (UI:GetGroup() and UI:GetGroup().isGuideSandbox) then return end
+                if not option or (UI:GetGroup() and UI:GetGroup().isSandbox) then return end
                 local acts, grps = FavoriteSelection(option, picker.multi)
                 local added = A.FindPreferences:ToggleFavorite({
                     category = picker.category,
@@ -280,7 +280,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         ctx:SetText(row.title, option.name)
         LayoutRow(row)
         if row.star then
-            local showStar = not (UI:GetGroup() and UI:GetGroup().isGuideSandbox)
+            local showStar = not (UI:GetGroup() and UI:GetGroup().isSandbox)
             row.star:SetShown(showStar)
             if showStar then
                 row.star:ClearAllPoints()

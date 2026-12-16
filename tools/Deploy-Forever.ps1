@@ -4,7 +4,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$sourceRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'addon'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$sourceRoot = Join-Path $repoRoot 'addon'
 $installationRoot = Get-Item -LiteralPath $Installation
 if ($installationRoot.Name -ne '_forever_' -or
     -not (Test-Path -LiteralPath (Join-Path $installationRoot.FullName 'Wow.exe') -PathType Leaf) -or
@@ -12,8 +13,8 @@ if ($installationRoot.Name -ne '_forever_' -or
     throw "Expected a WoW Forever installation at $Installation"
 }
 $targetRoot = Join-Path $installationRoot.FullName 'Interface\AddOns'
-$packages = @('LycheeGroupForever', 'LycheeGroupForever_Group', 'LycheeGroupForever_Notes',
-    'LycheeGroupForever_UI', 'LycheeGroupForever_Guide')
+$manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $repoRoot 'AddonPackages.psd1')
+$packages = $manifest.Release
 
 function Assert-PlainDirectory([string]$Path) {
     $item = Get-Item -LiteralPath $Path -Force
@@ -71,4 +72,16 @@ foreach ($package in $packages) {
     $code = $LASTEXITCODE
     if ($code -ge 8) { throw "Robocopy failed for $package with exit $code`n$($output -join "`n")" }
     [pscustomobject]@{ package = $package; destination = $target; robocopyExit = $code }
+}
+
+foreach ($package in $manifest.Retired) {
+    if ($package -notmatch '^LycheeGroupForever_[a-zA-Z0-9]+$' -or $package -in $packages) {
+        throw "Invalid retired package: $package"
+    }
+    $target = Join-Path $targetRoot $package
+    if (-not (Test-Path -LiteralPath $target)) { continue }
+    Assert-PlainDirectory $target
+    $link = Get-ChildItem -LiteralPath $target -Recurse -Force -Attributes ReparsePoint | Select-Object -First 1
+    if ($link) { throw "Unexpected link in retired package at $($link.FullName)" }
+    Remove-Item -LiteralPath $target -Recurse -Force
 }

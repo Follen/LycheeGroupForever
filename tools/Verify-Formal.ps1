@@ -101,17 +101,6 @@ $mutations = [ordered]@{
         'reuse-solo-roster' = 'NoSoloRosterReuse'
         'notify-before-publish' = 'PublishedRowsOwned'
     }
-    GuideSandboxFsm = [ordered]@{
-        'live-contact-action' = 'NoSandboxLeakToLive'
-        'leak-sandbox-write' = 'NoSandboxLeakToLive'
-        'omit-timer-cancel-on-stop' = 'InactiveCleanResources'
-        'omit-event-cleanup-on-stop' = 'InactiveCleanResources'
-        'omit-provider-restore-on-stop' = 'InactiveCleanResources'
-        'omit-finish-provider-restore' = 'ProvidersMatchSandbox'
-        'skip-start-reentry-guard' = 'NoDoubleStartCorruption'
-        'ignore-combat-stop' = 'CombatTerminatesGuide'
-        'skip-host-onhide-stop' = 'ClosedHostTerminatesSandbox'
-    }
     WhisperMonitorFsm = [ordered]@{
         'keep-whisper-events-when-inactive' = 'WhisperSubscriptionsExact'
         'omit-authority-watch' = 'AuthorityWatchedWhenUnmanagedActive'

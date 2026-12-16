@@ -226,10 +226,10 @@ return function(eq, fixture)
     inviteItem = FindMenuItem(openedMenu, "invite")
     eq(inviteItem ~= nil and inviteItem.disabled == true, true, "solo listing disables invite without permission")
 
-    group.isGuideSandbox = true
+    group.isSandbox = true
     page:Select(17, "RightButton", row)
-    eq(FindMenuItem(openedMenu, "invite"), nil, "guide sandbox omits invite action")
-    group.isGuideSandbox = nil
+    eq(FindMenuItem(openedMenu, "invite"), nil, "sandbox omits invite action")
+    group.isSandbox = nil
 
     local whispered = 0
     function host:ContactResult() whispered = whispered + 1; return true end

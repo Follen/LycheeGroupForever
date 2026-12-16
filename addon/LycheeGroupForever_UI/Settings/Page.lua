@@ -72,24 +72,6 @@ local function OpenThemeTransfer(mode)
     return UI:OpenTransferModal({ kind = "theme", mode = mode, activate = true })
 end
 
-local function OpenGuide()
-    if InCombatLockdown() then
-        local err = S("Start the guide after combat.", "请在战斗结束后开始引导。")
-        if not UI:ShowNotice(err) then A:Print(err) end
-        return false, err
-    end
-    local guide, reason = A:EnsureModule("guide")
-    if guide then
-        local ok, err = guide:Open()
-        if not ok and err and not UI:ShowNotice(err) then A:Print(err) end
-        return ok, err
-    end
-    if not UI:ShowNotice(reason) then A:Print(reason) end
-    return false, reason
-end
-
-Registry:RegisterSlashCommand("guide", { run = OpenGuide })
-
 local function IntegrationStatus()
     local api, adapters = A.API.Floating, A.Adapters
     local broker = adapters and adapters.DataBroker
@@ -140,7 +122,6 @@ local function EnsureBuiltInSections()
                 { value = "zhCN", label = "简体中文" }, { value = "zhTW", label = "繁體中文" }, { value = "enUS", label = "English" } } end },
         { kind = "binding", label = Local("Toggle Lychee LFG", "开关荔枝组队") },
         Action("autoWhisper", "Auto whispers", "自动私聊", "Edit messages and triggers.", "编辑私聊模板和发送条件。", function() UI:OpenAutoWhisper() end),
-        Action("guide", "Start guide", "开始引导", "Walk through the main controls in game.", "在游戏中跟随引导操作主要控件。", OpenGuide),
     })
 
     Register("display", 20, Local("Appearance and Scale", "外观与缩放"), {
@@ -1027,11 +1008,6 @@ function Page:Leave()
     end
     self.ctx:CloseMenu()
     UI:HideTooltip()
-end
-
-function Page:GetGuideTarget(target)
-    if target == "floating" then return self.buttons.floating end
-    return self.rail
 end
 
 function Page:GetMinSize()

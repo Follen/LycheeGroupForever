@@ -4,7 +4,7 @@ CONSTANT Mutation
 VARIABLE s
 
 EmptyTip == [party |-> 0, pinned |-> 0, roster |-> 0, member |-> 0]
-Idle == [drag |-> FALSE, changed |-> FALSE, guide |-> FALSE]
+Idle == [drag |-> FALSE, changed |-> FALSE, sandbox |-> FALSE]
 Init ==
     s = [window |-> "closed", blocker |-> FALSE, entered |-> FALSE, reclick |-> FALSE,
          dock |-> FALSE, modals |-> {}, menu |-> FALSE, escape |-> "none", top |-> "none",
@@ -18,7 +18,7 @@ Open(params) ==
                       !.entered = enter, !.reclick = reclick]
 
 Stop(state, save) ==
-    LET changed == state.resize.drag /\ state.resize.changed /\ ~state.resize.guide
+    LET changed == state.resize.drag /\ state.resize.changed /\ ~state.resize.sandbox
     IN [state EXCEPT !.resize = Idle,
                      !.saved = changed /\ (save \/ Mutation = "save-cancelled-size"),
                      !.expectedSave = changed /\ save]
@@ -48,9 +48,9 @@ Escape ==
                    [] OTHER -> Hide(s)
     IN s' = [after EXCEPT !.escape = target, !.top = top]
 
-StartResize(guide) ==
+StartResize(sandbox) ==
     /\ ~s.resize.drag /\ s.modals = {}
-    /\ s' = [s EXCEPT !.resize = [drag |-> TRUE, changed |-> FALSE, guide |-> guide],
+    /\ s' = [s EXCEPT !.resize = [drag |-> TRUE, changed |-> FALSE, sandbox |-> sandbox],
                       !.menu = FALSE, !.tip = EmptyTip]
 
 ShowListing(party) ==

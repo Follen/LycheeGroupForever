@@ -185,18 +185,18 @@ local function TestDraft(eq, UI, host, ctx, group)
     page:Leave()
 
     local sandbox = setmetatable({
-        isGuideSandbox = true, GetCategories = function() return { { id = 116 } } end,
-        GetSandboxActivities = function() return { 903 } end, GetSandboxComment = function() return "Guide" end,
+        isSandbox = true, GetCategories = function() return { { id = 116 } } end,
+        GetSandboxActivities = function() return { 903 } end, GetSandboxComment = function() return "Preview" end,
     }, { __index = group })
     UI.GetGroup = function() return sandbox end
     page:Enter()
-    eq(page.draft.categoryID, 116, "guide entry starts a sandbox draft")
+    eq(page.draft.categoryID, 116, "entering the sandbox starts a new draft")
     eq(page.draft.activityIDs[1], 903)
     page:Leave()
     UI.GetGroup = function() return group end
     local clearsBeforeReturn = clears
     page:Enter()
-    eq(page.draft.categoryID, 114, "returning from the guide starts a real draft")
+    eq(page.draft.categoryID, 114, "returning from the sandbox starts a real draft")
     eq(#page.draft.activityIDs, 0)
     eq(clears, clearsBeforeReturn + 1, "new real draft clears the native comment once")
     page:Leave()
