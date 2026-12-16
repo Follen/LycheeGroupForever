@@ -175,6 +175,7 @@ $mutations = [ordered]@{
         'click-after-drag' = 'DragSuppressesClick'
     }
     ConfigPrefsFsm = [ordered]@{
+        'allow-empty-template' = 'EnabledHasTemplate'
         'partial-invalid-batch' = 'BatchAtomic'
         'persist-session-filter' = 'SessionIsolated'
         'ignore-reload-sort' = 'SessionDefaultSort'

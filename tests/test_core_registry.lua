@@ -523,6 +523,16 @@ return function(eq, fixture)
     eq(api:GetStatus().active, theme.id)
     eq(addon.Appearance:GetTheme("floating").size, 12)
     eq(addon.Appearance:GetTheme("main").broken, nil)
+    local auto = config:GetSetting("autoWhisper")
+    for _, k in ipairs({"find", "solo", "recAsk", "recFull", "selfReply"}) do eq(auto[k .. "On"], false) end
+    auto.findOn, auto.findTpl = true, " "
+    eq(config:SetSetting("autoWhisper", auto), false)
+    eq(config:GetSetting("autoWhisper").findOn, false)
+    auto.findTpl = "你好"
+    eq(config:SetSetting("autoWhisper", auto), true)
+    auto.invalid = true
+    eq(config:SetSetting("autoWhisper", auto), false)
+    eq(config:GetSetting("autoWhisper").findTpl, "你好")
     local status = api:GetStatus()
     eq(status.active, addon.ThemeDefaults.id, "main scope reports actual fallback")
     eq(status.revision, addon.ThemeDefaults.revision)

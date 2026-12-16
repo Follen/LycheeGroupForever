@@ -15,6 +15,7 @@ Domain\Preferences.lua
 Domain\FilterSort.lua
 Domain\ApplyProtocol.lua
 Domain\WhisperInbox.lua
+Domain\WhisperTemplates.lua
 Catalog.lua
 Voice.lua
 Relations.lua

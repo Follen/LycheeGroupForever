@@ -5,6 +5,7 @@ CONSTANT Mutation
 VARIABLES mode, s
 
 Init ==
+    \/ mode = "whisper" /\ s = [enabled |-> FALSE, text |-> TRUE]
     \/ mode = "batch" /\ s = [store |-> <<0,0>>, expected |-> <<0,0>>]
     \/ mode = "prefs" /\ s = [remember |-> TRUE, saved |-> FALSE, session |-> FALSE,
                               persistent |-> FALSE, defaultSort |-> "default", sort |-> "default", explicit |-> FALSE]
@@ -55,7 +56,10 @@ CompileMain ==
 
 Next ==
     /\ UNCHANGED mode
-    /\ CASE mode = "prefs" -> Preferences
+    /\ CASE mode = "whisper" -> \E enabled, text \in BOOLEAN :
+                IF ~enabled \/ text \/ Mutation = "allow-empty-template"
+                THEN s' = [enabled |-> enabled, text |-> text] ELSE s' = s
+         [] mode = "prefs" -> Preferences
          [] mode = "batch" -> Batch
          [] mode = "favorites" -> Toggle
          [] mode = "theme" -> Import \/ Load \/ CompileMain
@@ -69,4 +73,5 @@ RevisionIncreases == mode = "theme" => (s.rev = 0 \/ s.rev > s.prior)
 MainFallbackReported ==
     mode = "theme" => (s.main = "builtin" =>
         s.active = 0 /\ s.selected > 0 /\ s.floating = s.selected /\ s.pending /\ s.error = "invalid main token")
+EnabledHasTemplate == mode = "whisper" => (~s.enabled \/ s.text)
 ====
