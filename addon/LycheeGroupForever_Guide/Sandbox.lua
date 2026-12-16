@@ -18,7 +18,7 @@ local function DefaultFilters(cat)
     return {
         category = tostring(cat or 2),
         minLevel = false, maxLevel = false, minMembers = false, maxMembers = false,
-        onlySelectedDungeons = false, lycheeOnly = false, intent = "team", soloRole = false,
+        onlySelectedDungeons = false, lycheeOnly = false, intent = "team", soloRole = {},
         friendsOnly = false, guildOnly = false,
         tank = false, healer = false, dps = false, rolesMode = "any",
         bloodlust = false, sameClass = false, sameClassRole = false, sameClassRoleTarget = false, sameSpec = false,
@@ -732,7 +732,18 @@ function Sandbox:GetIncomingView(role, uninvited)
         for _, app in ipairs(self.demoApplicants) do
             view.total = view.total + 1
             if app.status == "pending" then view.uninvited = view.uninvited + 1 end
-            if (not flags[role] or app.roles[flags[role]]) and (not uninvited or app.status == "pending") then
+            local roleOk = true
+            if type(role) == "table" then
+                if next(role) ~= nil then
+                    roleOk = false
+                    for token, enabled in pairs(role) do
+                        if enabled and flags[token] and app.roles[flags[token]] then roleOk = true; break end
+                    end
+                end
+            elseif flags[role] then
+                roleOk = app.roles[flags[role]] == true
+            end
+            if roleOk and (not uninvited or app.status == "pending") then
                 view.keys[#view.keys + 1] = app.key
                 view.byKey[app.key] = setmetatable({ applicant = app, messages = app.messages or {}, messageCount = app.messages and #app.messages or 0,
                     lastAt = app.lastAt or GetTime(), lastText = app.lastText or app.note, lastDir = app.lastText and "out" }, { __index = app })

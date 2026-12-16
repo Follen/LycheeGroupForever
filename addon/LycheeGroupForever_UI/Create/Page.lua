@@ -316,27 +316,55 @@ UI.Pages.create = function(host, container, ctx)
 
     local incomingTitle = Label(ctx, summary, UI:T("incoming"), "font16", "text")
     incomingTitle:SetPoint("TOPLEFT", 24, -84)
-    local roleFilter = C.Segmented(summary, 208, {
-        { "all", UI:T("all") }, { "TANK", "" }, { "HEALER", "" }, { "DAMAGER", "" },
-    }, function(value)
-        page.roleFilter = value
-        page:SyncWhispers()
-    end, { height = 36, textInset = 4 })
-    local filterRoleTokens = { nil, "TANK", "HEALER", "DAMAGER" }
-    for index, button in ipairs(roleFilter.buttons or {}) do
-        local token = filterRoleTokens[index]
+    page.roleFilter = {}
+    local roleFilter = CreateFrame("Frame", nil, summary)
+    roleFilter:SetSize(208, 36)
+    C.Panel(roleFilter, "surfaceContainer", 8)
+    roleFilter.buttons = {}
+    local filterRoleEntries = {
+        { false, UI:T("all") },
+        { "TANK", nil },
+        { "HEALER", nil },
+        { "DAMAGER", nil },
+    }
+    local function SyncRoleFilter()
+        local anySelected = type(page.roleFilter) == "table" and next(page.roleFilter) ~= nil
+        for _, button in ipairs(roleFilter.buttons) do
+            if button.value then
+                button:SetActive(anySelected and page.roleFilter[button.value] == true)
+            else
+                button:SetActive(not anySelected)
+            end
+        end
+    end
+    for index, entry in ipairs(filterRoleEntries) do
+        local token, label = entry[1], entry[2]
+        local button = C.Button(roleFilter, label or "", 47, function()
+            if not token then
+                page.roleFilter = {}
+            else
+                if type(page.roleFilter) ~= "table" then page.roleFilter = {} end
+                page.roleFilter[token] = not page.roleFilter[token] or nil
+            end
+            SyncRoleFilter()
+            page:SyncWhispers()
+        end, { variant = "compact", height = 28, radius = 6, selectionFill = true })
+        button.value = token
+        button:SetPoint("LEFT", 4 + (index - 1) * 51, 0)
         if token then
             if button.label then button.label:Hide() end
             local icon = C.Icon(button, 18)
             UI:SetRoleIcon(icon, token)
             icon:SetPoint("CENTER")
             button.icon = icon
-        elseif button.label and button.label.SetJustifyH then
-            button.label:SetJustifyH("CENTER")
+        elseif button.label then
+            button.label:SetWidth(42)
+            if button.label.SetJustifyH then button.label:SetJustifyH("CENTER") end
         end
+        roleFilter.buttons[index] = button
     end
     roleFilter:SetPoint("TOPRIGHT", -24, -76)
-    roleFilter:SetValue("all")
+    SyncRoleFilter()
     local whispersView
 
     local summaryNotice = Label(ctx, summary, "", "font14", "muted")

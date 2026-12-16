@@ -135,11 +135,23 @@ local function Matches(row, filters, player, keyword, included, blockedLeaders)
     local solo = row.numMembers == 1 and not row.isLychee
     if filters.intent == "solo" then
         if not solo then return false end
-        if filters.soloRole then
-            local key = advertisedRoles[filters.soloRole]
-            local advertised = row[key]
-            if advertised == nil and row.rosterCounts then advertised = row.rosterCounts[key] end
+        local soloRole = filters.soloRole
+        if type(soloRole) == "string" then
+            local key = advertisedRoles[soloRole]
+            local advertised = key and row[key]
+            if advertised == nil and key and row.rosterCounts then advertised = row.rosterCounts[key] end
             if not advertised then return false end
+        elseif type(soloRole) == "table" and next(soloRole) ~= nil then
+            local matched = false
+            for token, enabled in pairs(soloRole) do
+                if enabled then
+                    local key = advertisedRoles[token]
+                    local advertised = key and row[key]
+                    if advertised == nil and key and row.rosterCounts then advertised = row.rosterCounts[key] end
+                    if advertised then matched = true; break end
+                end
+            end
+            if not matched then return false end
         end
     elseif solo or filters.intent == "lychee" and not row.isLychee then return false end
     local level = row.leaderLevel

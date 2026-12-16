@@ -14,16 +14,16 @@ local booleans = {
     "onlySelectedDungeons", "lycheeOnly", "tank", "healer", "dps", "friendsOnly", "guildOnly",
     "bloodlust", "sameClass", "sameSpec", "sameClassRole", "sortDescending",
 }
+local roleTokens = { TANK = true, HEALER = true, DAMAGER = true }
 local choices = {
     intent = { team = true, solo = true, lychee = true },
-    soloRole = { [false] = true, TANK = true, HEALER = true, DAMAGER = true },
     rolesMode = { any = true, all = true },
     sort = { default = true, oldest = true, newest = true, level = true, activity = true, leader = true, members = true },
     searchMode = { activity = true, leader = true },
     sameClassRoleTarget = { [false] = true, TANK = true, HEALER = true, DAMAGER = true },
 }
 local defaults = {
-    intent = "team", soloRole = false,
+    intent = "team", soloRole = {},
     minLevel = false, maxLevel = false, rolesMode = "any", sort = "default",
     searchMode = "activity", selectedActivities = {}, selectedGroups = {},
     minMembers = false, maxMembers = false, includedClasses = {}, sameClassRoleTarget = false,
@@ -185,12 +185,26 @@ local function ClassSelection(source)
     return result
 end
 
+local function RoleSelection(source)
+    local result = {}
+    if type(source) == "string" then
+        if roleTokens[source] then result[source] = true end
+        return result
+    end
+    if type(source) ~= "table" then return result end
+    for token, selected in pairs(source) do
+        if roleTokens[token] and selected == true then result[token] = true end
+    end
+    return result
+end
+
 function F:NormalizeFilters(source, category)
     if type(source) ~= "table" then source = {} end
     local memberLimit = self:MemberLimit(category)
     local filters = {
         minLevel = Bound(source.minLevel, 999), maxLevel = Bound(source.maxLevel, 999),
         minMembers = Bound(source.minMembers, memberLimit), maxMembers = Bound(source.maxMembers, memberLimit),
+        soloRole = RoleSelection(source.soloRole),
         includedClasses = ClassSelection(source.includedClasses),
         selectedActivities = Selection(source.selectedActivities), selectedGroups = Selection(source.selectedGroups),
     }
@@ -233,6 +247,10 @@ function F:ValidateFilters(filters, category)
         elseif key == "includedClasses" then
             for classFile, selected in pairs(value) do
                 if not W.ClassIDs[classFile] or selected ~= true then return false end
+            end
+        elseif key == "soloRole" then
+            for token, selected in pairs(value) do
+                if not roleTokens[token] or selected ~= true then return false end
             end
         end
     end

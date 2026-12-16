@@ -291,12 +291,29 @@ function Monitor:ContactsView(tab)
 end
 
 local roleFlags = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
-local function Include(thread, applicant, role, uninvited)
-    local status = applicant and applicant.status or thread.status
-    if uninvited and (status == "invited" or status == "joined") then return false end
+local function MatchesRole(thread, applicant, role)
+    if type(role) == "table" then
+        if next(role) == nil then return true end
+        for token, enabled in pairs(role) do
+            if enabled and roleFlags[token] then
+                if applicant and applicant.roles then
+                    if applicant.roles[roleFlags[token]] then return true end
+                elseif thread and thread.role == token then
+                    return true
+                end
+            end
+        end
+        return false
+    end
     if not roleFlags[role] then return true end
     if applicant and applicant.roles then return applicant.roles[roleFlags[role]] end
     return thread and thread.role == role
+end
+
+local function Include(thread, applicant, role, uninvited)
+    local status = applicant and applicant.status or thread.status
+    if uninvited and (status == "invited" or status == "joined") then return false end
+    return MatchesRole(thread, applicant, role)
 end
 
 function Monitor:IncomingView(role, uninvited, floating)

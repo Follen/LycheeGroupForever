@@ -539,23 +539,54 @@ UI.Pages.find = function(host, container, ctx)
     local template = C.Button(intentBar, UI:T("inviteTemplate"), 98, function() host:OpenAutoWhisper("solo") end,
         { variant = "text", height = 32 })
     template:SetPoint("RIGHT", -8, 0)
-    local soloRole = C.Segmented(intentBar, 208, {
-        { false, UI:T("anyRole") }, { "TANK", "" }, { "HEALER", "" }, { "DAMAGER", "" },
-    }, function(value) page:Apply({ soloRole = value }) end, { height = 36, textInset = 4 })
-    if type(soloRole.fill) == "table" and soloRole.fill.SetColor and theme.surfaceLow then
-        soloRole.fill:SetColor(theme.surfaceLow)
-    end
-    local soloRoleTokens = { nil, "TANK", "HEALER", "DAMAGER" }
-    for index, button in ipairs(soloRole.buttons or {}) do
-        local token = soloRoleTokens[index]
+    local soloRole = CreateFrame("Frame", nil, intentBar)
+    soloRole:SetSize(208, 36)
+    C.Panel(soloRole, "surfaceLow", 8)
+    soloRole.buttons = {}
+    local soloRoleEntries = {
+        { false, UI:T("anyRole") },
+        { "TANK", nil },
+        { "HEALER", nil },
+        { "DAMAGER", nil },
+    }
+    for index, entry in ipairs(soloRoleEntries) do
+        local token, label = entry[1], entry[2]
+        local button = C.Button(soloRole, label or "", 47, function()
+            local nextSet = {}
+            if token then
+                local current = page.group:GetFilters().soloRole
+                if type(current) == "table" then
+                    for k, v in pairs(current) do if v then nextSet[k] = true end end
+                elseif type(current) == "string" then
+                    nextSet[current] = true
+                end
+                nextSet[token] = not nextSet[token] or nil
+            end
+            page:Apply({ soloRole = nextSet })
+        end, { variant = "compact", height = 28, radius = 6, selectionFill = true })
+        button.value = token
+        button:SetPoint("LEFT", 4 + (index - 1) * 51, 0)
         if token then
             if button.label then button.label:Hide() end
             local icon = C.Icon(button, 18)
             UI:SetRoleIcon(icon, token)
             icon:SetPoint("CENTER")
             button.icon = icon
-        elseif button.label and button.label.SetJustifyH then
-            button.label:SetJustifyH("CENTER")
+        elseif button.label then
+            button.label:SetWidth(42)
+            if button.label.SetJustifyH then button.label:SetJustifyH("CENTER") end
+        end
+        soloRole.buttons[index] = button
+    end
+    function soloRole:SetValue(selection)
+        local active = type(selection) == "table" and selection or (type(selection) == "string" and { [selection] = true } or nil)
+        local anySelected = active and next(active) ~= nil
+        for _, button in ipairs(self.buttons) do
+            if button.value then
+                button:SetActive(anySelected and active[button.value] == true)
+            else
+                button:SetActive(not anySelected)
+            end
         end
     end
     soloRole:SetPoint("RIGHT", template, "LEFT", -4, 0)
@@ -1339,7 +1370,7 @@ UI.Pages.find = function(host, container, ctx)
         clear:SetShown(current.keyword ~= "" or input.box:GetText() ~= "")
         local solo = current.intent == "solo"
         intent:SetValue(current.intent or "team")
-        soloRole:SetValue(current.soloRole or false)
+        soloRole:SetValue(current.soloRole)
         FitIntent(self.intentAvailable)
         soloRole:SetShown(solo)
         template:SetShown(solo)
