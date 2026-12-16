@@ -226,6 +226,7 @@ function App:InviteApplicant(applicantKey)
     if not applicant then return false, A:T("inviteFailed") end
     local target = I.BuildWhisperTarget(applicant.name)
     if not target or not C.InviteUnit(target) then return false, A:T("inviteFailed") end
+    G.AutoWhisper:Cancel(applicant.key)
     Proto.MarkApplicantInvited(state, applicant.key)
     G:Notify("applicants")
     if A.Floating and A.Floating.initialized then A.Floating:Update() end
@@ -237,6 +238,7 @@ function App:DeclineApplicant(applicantKey)
     local applicant = Proto.RemoveApplicant(state, C.CleanValue(applicantKey))
     if not applicant then return false, A:T("declineApplicantFailed") end
     local target = I.BuildWhisperTarget(applicant.name)
+    G.AutoWhisper:Cancel(applicant.key)
     local payload = Proto.EncodeDecline(applicant.partyGUID)
     if target and payload then EnqueueOutbound(target, payload) end
     G:Notify("applicants")
@@ -253,11 +255,13 @@ function App:OnAddonMessage(prefix, payload, channel, sender)
     if not senderKey then return end
     if message.kind == "APPLY" then
         if Proto.ReceiveApply(state, senderKey, sender, message, GetTime()) then
+            G.AutoWhisper:Incoming(senderKey)
             G:Notify("applicants")
             if A.Floating and A.Floating.initialized then A.Floating:Update() end
         end
     elseif message.kind == "CANCEL" then
         if Proto.ReceiveCancel(state, senderKey, message.partyGUID) then
+            G.AutoWhisper:Cancel(senderKey)
             G:Notify("applicants")
             if A.Floating and A.Floating.initialized then A.Floating:Update() end
         end
@@ -290,6 +294,7 @@ function App:ClearInvite(joined)
     pendingInvite = nil
     if app and app.status == "invited" then app.status = "applied" end
     if joined then
+        G.AutoWhisper:CancelAll()
         for guid in pairs(state.applications) do Proto.RecordCancel(state, guid) end
         CancelPrune()
         G.Game:RefreshSubscriptions()

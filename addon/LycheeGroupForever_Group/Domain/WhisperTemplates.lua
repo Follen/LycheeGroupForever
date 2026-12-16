@@ -33,5 +33,6 @@ function T.Render(parts, ...)
         text = text .. part
     end
     text = text:gsub("^%s*%[荔枝组队%]%s*", ""):gsub("^%s*%[LycheeGroupForever%]%s*", "")
+        :gsub("^%s*【荔枝组队】%s*", ""):gsub("^%s*%[荔枝組隊%]%s*", "")
     return T.TruncateUTF8(text)
 end

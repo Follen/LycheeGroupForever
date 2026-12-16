@@ -182,9 +182,11 @@ function Game:RefreshSubscriptions()
     SetEvent("CHAT_MSG_ADDON", watchApply)
     SetEvent("CHAT_MSG_WHISPER", watchWhispers)
     SetEvent("CHAT_MSG_WHISPER_INFORM", watchWhispers)
-    SetEvent("PARTY_INVITE_REQUEST", watchApps)
-    SetEvent("PARTY_INVITE_CANCEL", watchApps)
-    SetEvent("GROUP_JOINED", watchApps)
+    local listing = G.Listing:GetView()
+    local watchInvite = watchApps or listing and listing.mode == "self"
+    SetEvent("PARTY_INVITE_REQUEST", watchInvite)
+    SetEvent("PARTY_INVITE_CANCEL", watchInvite)
+    SetEvent("GROUP_JOINED", watchInvite or watchCreate)
     SetEvent("CHAT_MSG_SYSTEM", watchApps)
     if not searching and not creating and not watchResults then self:Cancel("groupRestriction") end
     for event in pairs(G.Relations.events) do SetEvent(event, G.Relations.count > 0) end

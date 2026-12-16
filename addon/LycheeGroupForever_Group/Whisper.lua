@@ -38,7 +38,7 @@ function W:Invite(id, guid, leader)
     if row.isLychee or G.ApplyProtocol.IsLycheeBeacon(C.CleanValue(info.voiceMode), C.CleanValue(info.newPlayerFriendly), C.CleanValue(info.generalPlaystyle))
         or (tonumber(C.CleanValue(info.numMembers)) or 0) ~= 1 then return false, G:T("inviteSoloOnly") end
     if not C.InviteUnit(target) then return false, A:T("inviteFailed") end
-    G.WhisperMonitor:Track(row, target)
+    G.AutoWhisper:Solo(G.WhisperMonitor:Track(row, target))
     return true
 end
 

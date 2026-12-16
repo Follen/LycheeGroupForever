@@ -63,6 +63,7 @@ end
 
 function UI:SetGuideProviders(groupProvider, notesProvider)
     if self.guideGroup == groupProvider and self.guideNotes == notesProvider then return end
+    if self.whisperEditor then self.overlays:Close("autoWhisper", "provider") end
     local reopen = self.dockWidth
     if reopen then self:CloseContacts() end
     self.guideGroup = groupProvider

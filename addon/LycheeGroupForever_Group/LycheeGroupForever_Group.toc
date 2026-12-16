@@ -25,6 +25,7 @@ Listing.lua
 CreationPresets.lua
 Whisper.lua
 Apply.lua
+AutoWhisper.lua
 WhisperMonitor.lua
 Game.lua
 Group.lua

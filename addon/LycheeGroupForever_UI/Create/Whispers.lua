@@ -357,8 +357,7 @@ function UI:NewWhispersView(parent, page, ctx)
     function view:Hide()
         self:CloseReply()
         list:Clear()
-        wipe(byKey)
-        wipe(keys)
+        byKey, keys = nil, nil
         root:Hide()
     end
     return view

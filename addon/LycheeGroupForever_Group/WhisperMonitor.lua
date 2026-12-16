@@ -28,6 +28,7 @@ function Monitor:SyncListing()
     local replaced = listing and state.epoch ~= listing.listingEpoch
     if replaced then Inbox.Clear(state); state.epoch = listing.listingEpoch end
     if Inbox.SetListingState(state, active, active and G.Listing:CanManage()) or replaced then
+        G.AutoWhisper:CancelAll()
         G.Game:RefreshSubscriptions()
         Notify(true)
     end
@@ -57,6 +58,7 @@ function Monitor:OnWhisperIncoming(text, sender, _, _, _, specialFlags, _, _, _,
     incoming.classFile = C.GetPlayerClassByGUID(guid) or G.Results:ClassForLeader(key)
     Notify(Inbox.ReceiveIncoming(box, incoming, GetTime()))
     incoming.text = nil
+    if box == state then G.AutoWhisper:Incoming(key) end
 end
 
 function Monitor:OnWhisperOutgoing(text, target)
@@ -68,19 +70,31 @@ function Monitor:OnWhisperOutgoing(text, target)
     local box = contact and contacts or state
     if sender and (sender.sending == text or G.Apply:HasApplicant(key) and not (contact and contact.sending == text)) then box = state end
     local entry = box.byKey[key]
+    if not entry and G.Apply:HasApplicant(key) then
+        G.AutoWhisper:Cancel(key)
+        local applicant = G.Apply:GetApplicantIndex()[key]
+        applicant.manual = true
+        entry = Inbox.Track(state, key, applicant.name, I.BuildWhisperTarget(applicant.name))
+        box = state
+    end
     if not entry then return end
+    if box == state then
+        if entry.sending ~= text then entry.manual = true end
+        G.AutoWhisper:Cancel(key)
+    end
     entry.sending = nil
     Notify(Inbox.RecordOutgoing(box, key, text, GetTime()))
 end
 
 function Monitor:OnRosterChanged()
     self:SyncListing()
-    if not self:IsActive() or #state.order == 0 then return end
+    if not self:IsActive() then return end
     local keys = rosterKeys
     for key in pairs(keys) do keys[key] = nil end
     for _, member in ipairs(roster:Get()) do
         if member.nameKey then keys[member.nameKey] = true end
     end
+    for key in pairs(keys) do G.AutoWhisper:Cancel(key) end
     Notify(Inbox.SyncRoster(state, keys))
 end
 
@@ -89,11 +103,14 @@ function Monitor:InviteSender(key)
     local entry = state.byKey[key]
     if not entry or entry.status == "joined" or entry.status == "invited"
         or not C.InviteUnit(entry.whisperTarget) then return false, A:T("inviteFailed") end
+    G.AutoWhisper:Cancel(key)
     Notify(Inbox.MarkInvited(state, key))
     return true
 end
 
-function Monitor:ReplySender(key, text)
+function Monitor:Sender(key) return state.byKey[key] end
+
+function Monitor:ReplySender(key, text, automatic)
     if not self:IsActive() or not G.Listing:CanManage() then return false, G:T("listingPermission") end
     local entry = state.byKey[key]
     local applicant = G.Apply:GetApplicantIndex()[key]
@@ -105,7 +122,10 @@ function Monitor:ReplySender(key, text)
     entry.sending = text:match("^%s*(.-)%s*$")
     local ok, err = C.SendWhisper(entry.whisperTarget, entry.sending)
     if not ok then entry.sending = nil end
-    if ok then Notify(Inbox.MarkRead(state, key)) end
+    if ok then
+        if not automatic then entry.manual = true; G.AutoWhisper:Cancel(key) end
+        Notify(Inbox.MarkRead(state, key))
+    end
     return ok, err
 end
 
@@ -114,8 +134,8 @@ function Monitor:MarkRead(key)
     return Notify(Inbox.MarkRead(state, key))
 end
 
-function Monitor:DismissSender(key) return Notify(Inbox.RemoveSender(state, key)) end
-function Monitor:Clear() return Notify(Inbox.Clear(state)) end
+function Monitor:DismissSender(key) G.AutoWhisper:Cancel(key); return Notify(Inbox.RemoveSender(state, key)) end
+function Monitor:Clear() G.AutoWhisper:CancelAll(); return Notify(Inbox.Clear(state)) end
 function Monitor:GetCounts() return Inbox.GetCounts(state) end
 
 local noDecorators = {}
@@ -151,6 +171,7 @@ function Monitor:Track(row, target)
     local key = I.CanonicalKey(row.leaderName)
     local entry = Inbox.Track(contacts, key, row.leaderName, target, ActiveFor)
     entry.resultID, entry.partyGUID, entry.activityID = row.id, row.partyGUID, row.activityID
+    entry.role = row.LEADER_ROLE_TANK and "TANK" or row.LEADER_ROLE_HEALER and "HEALER" or row.LEADER_ROLE_DAMAGER and "DAMAGER" or nil
     entry.activityName, entry.classFile, entry.isSolo = row.activityName, row.leaderClass, row.isSolo
     G.Game:RefreshSubscriptions()
     Notify(true)

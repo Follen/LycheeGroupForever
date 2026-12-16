@@ -19,6 +19,7 @@ Tooltip.lua
 OverlayHost.lua
 Host.lua
 Contacts.lua
+AutoWhisper.lua
 Find\ActivityPicker.lua
 Find\FilterDrawer.lua
 Find\Page.lua

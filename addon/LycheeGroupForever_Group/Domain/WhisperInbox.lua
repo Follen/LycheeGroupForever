@@ -129,6 +129,7 @@ function W.ReceiveIncoming(state, incoming, now)
     entry.classFile = incoming.classFile or entry.classFile
     Append(state, entry, "in", incoming.text, now)
     local level, role = W.ParseHints(entry.lastText, entry.classFile)
+    entry.ilvl = tonumber(entry.lastText:match("装等%s*(%d+)") or entry.lastText:lower():match("ilvl%s*(%d+)") or entry.lastText:match("(%d+)%s*装等")) or entry.ilvl
     entry.level, entry.role = level or entry.level, role or entry.role
     if entry.status ~= "invited" and entry.status ~= "joined" then SetStatus(state, entry, "unread") end
     return true

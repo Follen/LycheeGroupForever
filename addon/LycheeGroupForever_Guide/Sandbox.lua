@@ -728,3 +728,18 @@ function Sandbox:GetIncomingView(role, uninvited)
     end
     return view
 end
+
+function Sandbox:GetAutoWhisperSettings()
+    if not self.whisperSettings then self.whisperSettings = A:GetSetting("autoWhisper") end
+    return self.whisperSettings
+end
+
+function Sandbox:SetAutoWhisperSettings(values)
+    self.whisperSettings = values
+    return true
+end
+
+function Sandbox:PreviewAutoWhisper(kind, context)
+    if self.realGroup then return self.realGroup:PreviewAutoWhisper(kind, context) end
+    return context.template
+end

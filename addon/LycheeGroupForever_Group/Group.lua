@@ -208,6 +208,7 @@ function G:Initialize()
     self.Game:Initialize()
     self.Apply:Initialize()
     self.playerDecorators = registry:GetPlayerDecorators()
+    self.AutoWhisper:Configure(self:GetAutoWhisperSettings())
     self.WhisperMonitor:Initialize()
     E:On(E.CONTRIBUTION_REGISTERED, function(kind)
         if kind == "playerDecorator" then
@@ -224,6 +225,7 @@ function G:Initialize()
         if self:HasViews("search") then self.Results:QueueRebuild() end
     end, self)
     E:On(E.CONFIGURATION_CHANGED, function(changes)
+        if changes["settings.autoWhisper"] then self.AutoWhisper:Configure(changes["settings.autoWhisper"].new) end
         Wipe(filterCache)
         if self:HasViews("search") then
             if changes["settings.notesEnabled"] or changes["settings.notesHasRecords"] then

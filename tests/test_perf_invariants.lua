@@ -20,10 +20,11 @@ local function LoadGroup(env, group, ...)
     return group
 end
 
-local function MeasureKB(fn)
+local function MeasureKB(fn, warm)
     collectgarbage("collect")
     collectgarbage("collect")
     collectgarbage("stop")
+    if warm then warm() end
     local before = collectgarbage("count")
     fn()
     local after = collectgarbage("count")
@@ -408,7 +409,17 @@ local function TestGroupZeroCopyGetters(eq)
     A.Loader:RegisterManifest("group", "LycheeGroupForever_Group")
     A.Configuration:Bind()
     local g = {}
-    LoadGroup(env, g, "Locale", "Domain/Preferences", "Domain/FilterSort", "Domain/ApplyProtocol", "Domain/WhisperInbox", "Catalog", "Relations", "Results", "Search", "Voice", "Listing", "Whisper", "Apply", "WhisperMonitor", "CreationPresets", "Game", "Group")
+    LoadGroup(env, g, "Locale", "Domain/Preferences", "Domain/FilterSort", "Domain/ApplyProtocol", "Domain/WhisperInbox", "Domain/WhisperTemplates", "AutoWhisper", "Catalog", "Relations", "Results", "Search", "Voice", "Listing", "Whisper", "Apply", "WhisperMonitor", "CreationPresets", "Game", "Group")
+    local function RefreshContacts()
+        for i = 1, 200 do
+            g:GetContactsView("all")
+            g:GetIncomingView()
+            g.AutoWhisper:Incoming("A")
+        end
+    end
+    RefreshContacts()
+    local kb = MeasureKB(RefreshContacts, RefreshContacts)
+    eq(kb < 1, true, "cached views and disabled triggers, KB " .. kb)
     eq(g:GetCategories() == g:GetCategories(), true, "GetCategories returns cached table")
     eq(g:GetActivityGroups(2) == g:GetActivityGroups(2), true, "GetActivityGroups returns cached table")
     eq(g:GetActivities(2) == g:GetActivities(2), true, "GetActivities returns cached table")
@@ -480,9 +491,12 @@ return function(eq)
     local first = entry.messages[1]
     W.RecordOutgoing(box, "A", "hello", 11)
     eq(entry.messages[10], first)
-    eq(MeasureKB(function()
+    local function AppendMessages()
         for i = 1, 500 do W.RecordOutgoing(box, "A", "hello", i) end
-    end) < 1, true, "steady contact history reuses messages")
+    end
+    AppendMessages()
+    local allocated = MeasureKB(AppendMessages, AppendMessages)
+    eq(allocated < 1, true, "steady contact history reuses messages, KB " .. allocated)
     W.Clear(box)
     eq(W.Track(box, "B", "B", "B"), entry)
     eq(#entry.messages, 0)

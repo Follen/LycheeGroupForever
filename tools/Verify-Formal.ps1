@@ -17,6 +17,14 @@ $java = (Get-Command java -CommandType Application).Source | Select-Object -Firs
 $formal = Join-Path (Split-Path -Parent $PSScriptRoot) 'formal'
 
 $mutations = [ordered]@{
+    AutoWhisperFsm = [ordered]@{
+        'send-locked' = 'SafeSend'
+        'skip-cooldown' = 'OncePerKindAndCooldown'
+        'repeat-kind' = 'OncePerKindAndCooldown'
+        'ask-when-full' = 'FullTakesPriority'
+        'leak-timer' = 'SingleDeadline'
+        'ignore-manual' = 'Cancelled'
+    }
     LoaderLifecycle = [ordered]@{
         'skip-loading-guard' = 'NoDuplicateLoad'
         'skip-ready-emit' = 'NoStrandedWaiters'
