@@ -31,7 +31,8 @@ local function AssertClosed()
     assert(not ui.frame:IsShown() and not ui.current and ui.Native:GetLeaseState() == "idle", "window must be closed and lease idle")
     local group = ui:GetGroup()
     assert(not ui.dockWidth and not group:HasViews("contacts") and not group.AutoWhisper:HasDeadline(), "contact work after close")
-    assert(not ui.noticeTimer and not A.Floating.hideTask and not group.Search.inFlight and not group:IsListingPending(),
+    assert(not ui.noticeTimer and not A.Floating.hideTask and not group.Search.inFlight
+        and not group.Search.retryTimer and not group:IsListingPending(),
         "addon owns an outstanding timer or request")
     for _, owner in ipairs({ ui, A.Floating, A.Minimap }) do
         local context = owner.context

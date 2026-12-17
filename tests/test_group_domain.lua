@@ -785,6 +785,37 @@ local function TestAdapters(eq, fixture)
         eq(#group:GetResultsView().rows, 1, "foreign-category background refresh keeps visible rows")
         nativeRows[88] = nil
         nativeLeaders[88] = nil
+        local callsBeforeEmpty = #calls
+        nativeIDs = {}
+        eq(group:SearchFromClick(2, { 805 }), true)
+        eq(#calls, callsBeforeEmpty + 1)
+        Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        Advance(0.21)
+        eq(group:GetSearchState(), "searching", "empty full search schedules retry 1 instead of flashing empty")
+        eq(#calls, callsBeforeEmpty + 1)
+        Advance(2.01)
+        eq(#calls, callsBeforeEmpty + 2, "empty retry 1 fires after 2s")
+        Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        Advance(0.21)
+        eq(group:GetSearchState(), "searching", "empty retry 1 schedules retry 2")
+        Advance(2.01)
+        eq(#calls, callsBeforeEmpty + 3, "empty retry 2 fires after 2s")
+        Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        Advance(0.21)
+        eq(group:GetSearchState(), "done", "after max empty retries settles to done")
+        eq(#group:GetResultsView().rows, 0)
+        local callsBeforeDetachRetry = #calls
+        eq(group:SearchFromClick(2, { 805 }), true)
+        Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        Advance(0.21)
+        eq(group:GetSearchState(), "searching")
+        local pendingRetryTimer = timers[#timers]
+        group:Detach(searchView)
+        eq(pendingRetryTimer.cancelled, true, "detaching cancels pending empty retry timer")
+        eq(group:GetSearchState(), "idle")
+        Advance(3)
+        eq(#calls, callsBeforeDetachRetry + 1, "detached search never fires retry")
+        group:Attach(searchView, "search")
         nativeIDs = savedIDs
     end
     eq(group:SetCategory(2), true)

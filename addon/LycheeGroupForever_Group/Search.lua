@@ -7,6 +7,8 @@ G.Search = S
 
 local delays = { 5, 10, 20, 40, 60 }
 local requestTimeout = 25
+local maxEmptyRetries = 2
+local emptyRetryDelay = 2
 
 local function IsThrottle(reason)
     reason = C.CleanValue(reason)
@@ -46,6 +48,13 @@ function S:SelectCategory(category)
     return true
 end
 
+function S:ClearRetryTimer()
+    if self.retryTimer then
+        self.retryTimer:Cancel()
+        self.retryTimer = nil
+    end
+end
+
 function S:ClearInFlight()
     local request = self.inFlight
     self.inFlight = nil
@@ -54,6 +63,7 @@ function S:ClearInFlight()
 end
 
 function S:EndBrowse()
+    self:ClearRetryTimer()
     self:ClearInFlight()
     self.drainUntil = nil
     self.lastRequest = nil
@@ -64,6 +74,7 @@ function S:EndBrowse()
 end
 
 function S:SuspendBrowse()
+    self:ClearRetryTimer()
     if self.state ~= "done" or self.inFlight then return self:EndBrowse() end
     self.pending, self.errorKey, self.failures, self.retryAt = nil, nil, 0, nil
     G.Results:Suspend()
@@ -87,6 +98,7 @@ function S:StartFromClick(category, activities)
         return false, self:GetSearchError()
     end
 
+    self:ClearRetryTimer()
     self:ClearInFlight()
     self.pending, self.errorKey, self.state = nil, nil, "searching"
     request.expires = now + requestTimeout
@@ -129,12 +141,40 @@ end
 
 function S:RetryIfHijacked()
     local request = self.lastRequest
-    if not request or request.hijackRetried or self.inFlight or not G:HasViews("search") then return false end
+    if not request or request.hijackRetried or self.inFlight or self.retryTimer or not G:HasViews("search") then return false end
     if request.category ~= self.category or self:GetRetryDelay() > 0 then return false end
     request.hijackRetried = true
+    local emptyRetries = request.emptyRetries
     local ok = self:StartFromClick(request.category, request.activities)
-    if ok and self.lastRequest then self.lastRequest.hijackRetried = true end
+    if ok and self.lastRequest then
+        self.lastRequest.hijackRetried = true
+        self.lastRequest.emptyRetries = emptyRetries
+    end
     return ok == true
+end
+
+function S:RetryIfEmpty()
+    local request = self.lastRequest
+    if not request or self.inFlight or self.retryTimer or not G:HasViews("search") then return false end
+    if request.category ~= self.category or self:GetRetryDelay() > 0 then return false end
+    local attempt = request.emptyRetries or 0
+    if attempt >= maxEmptyRetries then return false end
+    local nextAttempt = attempt + 1
+    request.emptyRetries = nextAttempt
+    self.state, self.errorKey = "searching", nil
+    local category, activities, hijackRetried = request.category, request.activities, request.hijackRetried
+    self.retryTimer = C_Timer.NewTimer(emptyRetryDelay, function()
+        self.retryTimer = nil
+        if not G:HasViews("search") or self.category ~= category or self.inFlight then return end
+        local ok = self:StartFromClick(category, activities)
+        if ok and self.lastRequest then
+            self.lastRequest.emptyRetries = nextAttempt
+            self.lastRequest.hijackRetried = hijackRetried
+        end
+    end)
+    G.Game:RefreshSubscriptions()
+    G:Notify("search")
+    return true
 end
 
 function S:Complete()
@@ -151,6 +191,7 @@ function S:Complete()
 end
 
 function S:Fail(errorKey, throttled)
+    self:ClearRetryTimer()
     local request = self:ClearInFlight()
     if not request then return end
     if throttled then

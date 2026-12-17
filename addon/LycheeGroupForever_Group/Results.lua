@@ -800,11 +800,15 @@ local function SyncResults(mode, pending)
             end
         end
     end
-    if not matchedAny and sawForeign then
-        if mode == "full" and G.Search and G.Search.RetryIfHijacked and G.Search:RetryIfHijacked() then
-            return false
-        end
-        if mode == "background" and next(records) ~= nil then
+    if not matchedAny then
+        if sawForeign then
+            if mode == "full" and G.Search and G.Search.RetryIfHijacked and G.Search:RetryIfHijacked() then
+                return false
+            end
+            if mode == "background" and next(records) ~= nil then
+                return false
+            end
+        elseif mode == "full" and G.Search and G.Search.RetryIfEmpty and G.Search:RetryIfEmpty() then
             return false
         end
     end
