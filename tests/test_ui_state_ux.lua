@@ -2,7 +2,7 @@ local function Noop() end
 local function Empty() return {} end
 
 local widget = {
-    SetAllPoints = Noop, SetPoint = Noop, ClearAllPoints = Noop, SetSize = Noop, SetHeight = Noop, SetWidth = Noop,
+    SetAllPoints = Noop, ClearAllPoints = Noop, SetHeight = Noop,
     SetFrameStrata = Noop, SetFrameLevel = Noop, EnableMouse = Noop, RegisterForClicks = Noop, SetHitRectInsets = Noop,
     SetWordWrap = Noop, SetMaxLines = Noop, SetTexture = Noop, SetRotation = Noop, SetVertexColor = Noop, SetJustifyH = Noop, SetColorTexture = Noop,
     SetGutter = Noop, SetStyle = Noop, SetViewport = Noop, SetPixelOffset = Noop,
@@ -17,6 +17,12 @@ local widget = {
     GetHeight = function() return 600 end, GetTop = Noop, IsMouseOver = Noop,
 }
 widget.__index = widget
+function widget:SetPoint(point, relative)
+    if point == "RIGHT" then self.rightAnchor = relative end
+end
+function widget:GetStringWidth() return #(self.text or "") * 9 end
+function widget:SetWidth(width) self.width = width end
+function widget:SetSize(width, height) self.width, self.height = width, height end
 function widget:CreateTexture() return setmetatable({ scripts = {}, shown = true }, widget) end
 function widget:SetScript(name, action) self.scripts[name] = action end
 function widget:HookScript(name, action)
@@ -163,7 +169,7 @@ end
 local function TestDraft(eq, UI, host, ctx, group)
     local clears, comment = 0, Widget()
     UI.Native = {
-        AcquireComment = function() return comment end, ReleaseComment = Noop,
+        IsAuthenticated = function() return true end, AcquireComment = function() return comment end, ReleaseComment = Noop,
         ClearText = function() clears = clears + 1 end,
     }
     UI.NewWhispersView = function() return { frame = Widget(), Resize = Noop, Sync = Noop, Hide = Noop } end
@@ -231,7 +237,10 @@ local function TestWhispers(eq, env, group, host, ctx)
     function group:GetIncomingView(_, uninvited)
         local total, _, pending = W.GetCounts(state)
         local view = { keys = {}, byKey = state.byKey, total = total, uninvited = pending }
-        for i, entry in ipairs(W.GetEntries(state, uninvited and "uninvited")) do view.keys[i] = entry.key end
+        for i, entry in ipairs(W.GetEntries(state, uninvited and "uninvited")) do
+            entry.canInvite = entry.status == "read" or entry.status == "unread"
+            view.keys[i] = entry.key
+        end
         return view
     end
     function group:GetWhisperCount() return W.GetCounts(state) end
@@ -290,14 +299,14 @@ local function TestWhispers(eq, env, group, host, ctx)
     end
     local geometry = 0
     function ctx.C.List(_, _, _, height, selectRow, hover)
-        if height ~= 100 then return Widget() end
+        if not hover then return Widget() end
         list = Widget()
         list.row = Widget()
         list.row.title, list.row.meta = Widget(), Widget()
         list.row.CreateTexture = function() local t = Widget(); t.SetColorTexture = Noop; return t end
         list.rows = { list.row }
         list.selectRow, list.hover = selectRow, hover
-        list.SetRowHeight = Noop
+        list.SetRowHeight = function(self, stride, body) self.gap = stride - body end
         list.SetRowHeightResolver = function(self, resolve) self.resolveHeight = resolve end
         list.RefreshGeometry = function(self)
             if self.resolveHeight and self.row.key then self.rowHeight = self.resolveHeight(self.row.key) end
@@ -326,10 +335,12 @@ local function TestWhispers(eq, env, group, host, ctx)
     eq(list ~= nil, true, "active listing opens merged inbox")
     list.selectRow("Mae")
     eq(state.unreadCount, 0)
-    eq(list.row.level.text, "Lv.39")
-    eq(list.rowHeight, 92, "collapsed whisper card height")
+    eq(list.row.level.text, UI:T("levelValue", 39))
+    local ageWidth = list.row.history.width
+    eq(list.gap, 12, "separation between applicant cards")
+    eq(list.rowHeight, 100, "collapsed whisper card height")
     list.row.reply.scripts.OnClick()
-    eq(list.rowHeight, 144, "expanded whisper card height")
+    eq(list.rowHeight, 154, "expanded whisper card height")
     input:SetText("come along")
     Receive("Ana", "hi")
     eq(list.row.name.text, "Ana", "incoming rebinds the visible row")
@@ -341,10 +352,25 @@ local function TestWhispers(eq, env, group, host, ctx)
     eq(replied[2], "come along")
     eq(input:GetText(), "")
     eq(input.focused, false, "reply box closes after send")
-    eq(list.rowHeight, 92, "card collapses back after send")
+    eq(list.rowHeight, 100, "card collapses back after send")
     list.selectRow("Ana")
     eq(state.unreadCount, 0)
     for i = 1, 7 do Receive("Ana", "line " .. i) end
+    local ana = state.byKey.Ana
+    ana.name, ana.level, ana.role, ana.noteType = "Ana Sun", 60, "HEALER", "good"
+    notify("whispers")
+    local inlineWidth = list.row.history.width
+    eq(inlineWidth >= list.row.count:GetStringWidth() + list.row.age:GetStringWidth() + 40, true, "message count and time have padding on both sides")
+    eq(list.row.history.width > ageWidth, true, "history expands for multiple messages")
+    list.row.scripts.OnSizeChanged(list.row, 454)
+    eq(list.row.arrow:IsShown(), false, "narrow cards stack the count and time")
+    eq(list.row.history.width < inlineWidth, true)
+    eq(list.row.history.width >= list.row.count:GetStringWidth() + 20, true)
+    local noteRight = 62 + list.row.name:GetStringWidth() + 8 + list.row.levelChip.width + 24 + 8 + list.row.ratingChip.width
+    eq(noteRight + 6 + list.row.history.width + 6 <= 454, true, "the history button clears the note on a narrow card")
+    list.row.scripts.OnSizeChanged(list.row, 800)
+    eq(list.row.arrow:IsShown(), true)
+    eq(list.row.history.width, inlineWidth, "wide cards recover the inline history control")
     list.hover(list.row, "Ana")
     eq(tooltip:find("line 1", 1, true), nil)
     eq(tooltip:find("line 2", 1, true) ~= nil, true)
@@ -356,6 +382,9 @@ local function TestWhispers(eq, env, group, host, ctx)
     eq(list.row.status.text, "Invited")
     Click("Uninvited (1)")
     eq(list.row.name.text, "Mae")
+    eq(list.row.count:IsShown(), false)
+    eq(list.row.arrow:IsShown(), false)
+    eq(list.row.history.width, ageWidth, "reusing a row for a single message restores the smaller button")
     list.row.dismiss.scripts.OnClick()
     eq(input.focused, false)
     Click("All (1)")
@@ -428,7 +457,7 @@ local function TestCreateRoles(eq, env, A, host, ctx)
 
     local openedMenu, menuCallback, labelTexts = nil, nil, {}
     local roleCtx = setmetatable({
-        SetText = function(_, region, text) labelTexts[region] = text end,
+        SetText = function(_, region, text) labelTexts[region], region.text = text, text end,
         OpenMenu = function(_, anchor, items, callback)
             openedMenu = { anchor = anchor, items = items }
             menuCallback = callback
@@ -453,7 +482,7 @@ local function TestCreateRoles(eq, env, A, host, ctx)
         ClassColor = function() return 1, 1, 1 end,
         SetActivityIcon = Noop,
         SetMemberIcon = Noop,
-        Members = { CreateRoster = Widget },
+        Members = { NoteIcon = Widget, CreateRoster = Widget },
         NewPresetsDrawer = function() return { frame = Widget(), Enter = Noop, Leave = Noop, SetEnabled = Noop, GetHeight = function() return 56 end } end,
         Native = { AcquireComment = Noop, ReleaseComment = Noop, SyncFont = Noop, ClearText = Noop, CopyActiveEntryToFields = Noop },
     }
@@ -492,6 +521,7 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     eq(page.roleButtons.healer.enabled, false, "pure DPS disables healer toggle")
     eq(page.rosterList.rendered[1].roleIcon:IsShown(), true, "solo roster shows self role icon")
     eq(page.rosterList.rendered[1].roleIcon.roleToken, "DAMAGER", "solo Mage roster shows DAMAGER icon")
+    eq(page.rosterList.rendered[1].roleToken, "DAMAGER", "solo roster row reports its displayed role")
     eq(page:Payload().roles.dps, true, "solo payload includes resolved DPS role")
     eq(page:Payload().roles.tank, false)
     eq(page:Payload().roles.healer, false)
@@ -552,6 +582,10 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     eq(page.rosterList.rendered[2].roleIcon.roleToken, "TANK")
     eq(page.rosterList.rendered[3].roleIcon:IsShown(), false)
     eq(page.rosterList.rendered[3].unsetText:IsShown(), true, "unassigned party member shows roleUnset label")
+    local unset = page.rosterList.rendered[3]
+    eq(unset.roleBtn.width >= unset.unsetText:GetStringWidth() + 20, true, "unassigned role has room on both sides")
+    eq(unset.nameText.rightAnchor, unset.roleBtn, "roster name stops before the role badge")
+    eq(unset.subText.rightAnchor, unset.roleBtn, "roster subtitle stops before the role badge")
     eq(page.rolePollButton:IsShown(), true, "leader sees role poll button when grouped")
     eq(page.rosterRoleWarn:IsShown(), true, "unassigned member triggers rosterRoleWarn")
     eq(labelTexts[page.submitButton.label], A:T("publish"), "grouped Create uses publish label")
@@ -560,6 +594,7 @@ local function TestCreateRoles(eq, env, A, host, ctx)
     canTank, canHealer = false, false
     A.Events:Emit(A.Events.ROSTER_CHANGED)
     eq(page.roleButtons.dps.active, false, "unassigned grouped player has no highlighted solo role")
+    eq(page.rosterList.rendered[1].roleToken, nil, "unassigned roster row clears its previous role")
     eq(page.rosterList.rendered[1].unsetText:IsShown(), true)
     page:OpenMemberRoleMenu(page.rosterList.rendered[1].roleBtn, "self")
     eq(openedMenu.items[1].disabled, true)
@@ -661,7 +696,7 @@ return function(eq, fixture)
     A.Platform.Roster = { Get = Empty, GetAuthority = Empty, Acquire = Noop, Release = Noop }
     A.UI = {
         GetGroup = function() return group end, T = function(_, key) return A:T(key) end,
-        Members = { CreateRoster = Widget }, SetActivityIcon = Noop, SetRoleIcon = Noop,
+        Members = { NoteIcon = Widget, CreateRoster = Widget }, SetActivityIcon = Noop, SetRoleIcon = Noop,
         NewPresetsDrawer = function() return { frame = Widget(), Enter = Noop, Leave = Noop, SetEnabled = Noop } end,
     }
     local components = {

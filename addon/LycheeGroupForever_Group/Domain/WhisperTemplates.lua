@@ -11,7 +11,7 @@ function T.TruncateUTF8(text, limit)
     return text:sub(1, limit)
 end
 
-local tokens = { ["活动"] = 1, ["职责"] = 2, ["信息"] = 3, ["装等"] = 4 }
+local tokens = { ["活动"] = 1, ["职责"] = 2, ["信息"] = 3, ["等级职业"] = 5, ["装等"] = 4 }
 
 function T.Compile(text)
     local parts, offset = {}, 1

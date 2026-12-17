@@ -301,6 +301,26 @@ function UI:SetMemberIcon(icon, member)
     end
 end
 
+Components.savedActivityRowHeight = 56
+
+function Components.LayoutSavedActivity(C, row, left, action)
+    local title, meta = row.title, row.meta
+    title:ClearAllPoints()
+    meta:ClearAllPoints()
+    C.SetFont(title, "font14")
+    C.SetFont(meta, "font12")
+    title:SetSize(0, 20)
+    title:SetWordWrap(false)
+    title:SetJustifyH("LEFT")
+    title:SetPoint("TOPLEFT", left, -8)
+    title:SetPoint("RIGHT", action, "LEFT", -8, 0)
+    meta:SetSize(0, 18)
+    meta:SetWordWrap(false)
+    meta:SetJustifyH("LEFT")
+    meta:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+    meta:SetPoint("TOPRIGHT", title, "BOTTOMRIGHT", 0, -4)
+end
+
 local lycheeChipBg = { 0.84, 0.24, 0.29, 0.22 }
 local lycheeChipText = { 0.98, 0.48, 0.52, 1 }
 

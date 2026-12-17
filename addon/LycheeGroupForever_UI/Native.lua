@@ -182,7 +182,7 @@ end
 local function BindScripts(lease)
     local box, comment = lease.box, lease.comment
     local function MouseDown(_, _, button)
-        if button ~= "LeftButton" then return end
+        if button ~= "LeftButton" or lease.opts.owner and lease.opts.owner.readOnly then return end
         if not Native:IsAuthenticated(lease.categoryID) then Native:ShowAuthenticatorPopup()
         elseif lease.authorized then box:SetFocus() end
     end

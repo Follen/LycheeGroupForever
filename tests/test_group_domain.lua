@@ -536,7 +536,7 @@ local function TestAdapters(eq, fixture)
     Advance(0)
     eq(#group:GetResultsView().rows, 1)
     eq(group:GetResult(7).noteType, "neutral")
-    note = { note = "Good" }
+    note = { note = "Good", classFile = "MAGE" }
     A.Events:Emit("notes:changed", { [raid.leaderName] = true })
     Advance(0)
     eq(group:GetResult(7).noteType, "neutral")
@@ -544,6 +544,7 @@ local function TestAdapters(eq, fixture)
 
     local id, guid, leader = 7, raid.partyGUID, raid.leaderName
     eq(group:WhisperResult(id, guid, leader), true)
+    eq(group:GetContact(leader).classFile, "MAGE", "saved note supplies a missing leader class")
     eq(tells[1], "Jaina-Proudmoore")
     eq(#chatSent, 0)
     eq(group:WhisperResult(id, guid, leader, "   "), true)
@@ -1015,9 +1016,11 @@ local function TestAdapters(eq, fixture)
     eq(group:SetFilters({ minLevel = 1 }), true)
     Advance(0)
 
+    local priorModeTotal = group:GetResultsView().modeTotal
     nativeRows[74].isDelisted = true
     Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 74)
     Advance(0)
+    eq(group:GetResultsView().modeTotal, priorModeTotal - 1, "single delist updates filtered denominator")
     Visible("72", "delisted row is removed immediately without leaving a zombie placeholder")
     eq(group:GetResult(74), nil, "delisted row removed from cache")
     eq(group:GetChangedResults()[74], true, "delisted row removal emits change")
@@ -1231,9 +1234,21 @@ local function TestAdapters(eq, fixture)
         eq(Apply(), false)
         eq(sends, 1, "no transmission above the cap")
         group.ApplyProtocol.MAX_APPLICATIONS = cap
+        nativeLeaders[72].classFilename = nil
+        RefreshListing()
         eq(Apply(), true)
         local previous = group:GetApplicationForGUID(renamed.partyGUID)
         eq(recordedAtSend, previous, "application is recorded before transmission")
+        eq(previous.leaderClass, nil)
+        env.GetPlayerInfoByGUID = function(guid)
+            if guid == "leader-guid" then return "Warrior", "WARRIOR" end
+        end
+        Emit("CHAT_MSG_WHISPER", "hello", renamed.leaderName, nil, nil, nil, "", nil, nil, nil, nil, nil, "leader-guid")
+        eq(group:GetContact(renamed.leaderKey).classFile, "WARRIOR", "reply identifies the contact")
+        eq(previous.leaderClass, "WARRIOR", "reply identifies the application leader")
+        eq(group:TrackContact(72, renamed.partyGUID, renamed.leaderName).classFile, "WARRIOR", "tracking again preserves the known class")
+        nativeLeaders[72].classFilename = "WARRIOR"
+        RefreshListing()
         code = 12
         eq(Apply(), false)
         eq(group:GetApplicationForGUID(renamed.partyGUID), previous, "failed retry restores the active application")
@@ -1252,6 +1267,7 @@ local function TestAdapters(eq, fixture)
     end
     eq(group:ApplyToResult(72, renamed.partyGUID, renamed.leaderName, { dps = true }, ""), true)
     local application = group:GetApplicationForGUID(renamed.partyGUID)
+    eq(application.leaderClass, "WARRIOR", "application carries the Find leader class")
     eq(application.activityName, "A +3")
     eq(application.fullActivityName, "A / B / E / F", "ApplyToResult full activity name")
     eq(application.name, "A/B/C", "ApplyToResult listing name")
@@ -1273,6 +1289,15 @@ local function TestAdapters(eq, fixture)
     eq(group:AcceptApplicationInvite(renamed.partyGUID), false)
     eq(accepted, 1)
     eq(group:CancelApplication(renamed.partyGUID), true)
+    eq(group:ApplyToResult(72, renamed.partyGUID, renamed.leaderName, { dps = true }, ""), true)
+    local declined = 0
+    env.DeclineGroup = function() declined = declined + 1 end
+    Emit("PARTY_INVITE_REQUEST", renamed.leaderName)
+    eq(group:DeclineApplicationInvite("unrelated"), false)
+    eq(group:DeclineApplicationInvite(renamed.partyGUID), true)
+    eq(group:DeclineApplicationInvite(renamed.partyGUID), false)
+    eq(declined, 1)
+    eq(group:GetActiveApplicationCount(), 0)
     eq(group:ApplyToResult(72, renamed.partyGUID, renamed.leaderName, { dps = true }, ""), true)
     Advance(group.ApplyProtocol.APPLICATION_TTL)
     eq(group:GetActiveApplicationCount(), 0)

@@ -10,7 +10,7 @@ local Wipe = wipe or function(t)
     return t
 end
 
-local records = {}
+local records, modeIDs = {}, {}
 local visible, visibleAlt = {}, {}
 local visibleByID, visibleByIDAlt = {}, {}
 local prevPos, nextPos = {}, {}
@@ -31,7 +31,7 @@ local rowPool, memberPool, countsPool, setPool = {}, {}, {}, {}
 local MAX_ROW_POOL, MAX_MEMBER_POOL, MAX_SET_POOL = 256, 1024, 768
 local scratchSeen, scratchNames, scratchPlayer, scratchLiveIDs = {}, {}, {}, {}
 local appendRows, delistedGUIDs, removedVisible = {}, {}, {}
-local viewCache = { rows = visible, byID = visibleByID, changedKeys = changed, total = 0 }
+local viewCache = { rows = visible, byID = visibleByID, changedKeys = changed, total = 0, modeTotal = 0 }
 
 local function Pop(pool)
     local n = #pool
@@ -447,6 +447,10 @@ local function TrackLeader(id, key, add)
 end
 
 local function RemoveRecord(id, row)
+    if modeIDs[id] then
+        modeIDs[id] = nil
+        viewCache.modeTotal = viewCache.modeTotal - 1
+    end
     TrackLeader(id, row.leaderKey, false)
     ReleasePartyFacts(id)
     RecycleRow(row)
@@ -606,7 +610,8 @@ local function Rebuild()
     end
 
     local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
-    visible, visibleAlt = F.Select(records, filters, scratchPlayer, visibleAlt, blockedSet), visible
+    visibleAlt, viewCache.modeTotal = F.Select(records, filters, scratchPlayer, visibleAlt, blockedSet, Wipe(modeIDs))
+    visible, visibleAlt = visibleAlt, visible
     visibleByID, visibleByIDAlt = Wipe(visibleByIDAlt), visibleByID
     Wipe(nextPos)
     Wipe(nextRev)
@@ -645,7 +650,9 @@ function R:Resume()
 end
 
 function R:Reset(nextCategory)
-    total, category = 0, nextCategory
+    local previousTotal = viewCache.modeTotal
+    Wipe(modeIDs)
+    total, category, viewCache.modeTotal = 0, nextCategory, 0
     if nextCategory then filters = P.Normalize(filters, nextCategory) end
     for id, row in pairs(records) do
         ReleasePartyFacts(id)
@@ -664,7 +671,7 @@ function R:Reset(nextCategory)
     Wipe(removedVisible)
     changed, nextChanged = nextChanged, changed
     viewCache.rows, viewCache.byID, viewCache.changedKeys, viewCache.total = visible, visibleByID, changed, total
-    if next(changed) then G:Notify("results", changed) end
+    if next(changed) or viewCache.modeTotal ~= previousTotal then G:Notify("results", changed) end
 end
 
 function R:SetFilters(source)
@@ -802,7 +809,7 @@ local function ByID(left, right)
     return left.id < right.id
 end
 
-local function PublishStableUpdates(onlyIDs)
+local function PublishStableUpdates(onlyIDs, previousTotal)
     local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
     local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
     Wipe(nextChanged)
@@ -832,7 +839,11 @@ local function PublishStableUpdates(onlyIDs)
         local row = records[id]
         if row then
             DecorateRow(row, needRoles, needParty, needClassRoles, notes)
-            local matches = F.Matches(row, filters, scratchPlayer, blockedSet)
+            local matches, eligible = F.Matches(row, filters, scratchPlayer, blockedSet)
+            if modeIDs[id] ~= (eligible or nil) then
+                modeIDs[id] = eligible or nil
+                viewCache.modeTotal = viewCache.modeTotal + (eligible and 1 or -1)
+            end
             if visibleByID[id] then
                 SetMismatch(row, not matches or nil)
             elseif matches then
@@ -852,7 +863,7 @@ local function PublishStableUpdates(onlyIDs)
     end
     changed, nextChanged = nextChanged, changed
     viewCache.rows, viewCache.byID, viewCache.changedKeys, viewCache.total = visible, visibleByID, changed, total
-    if next(changed) then G:Notify("results", changed) end
+    if next(changed) or viewCache.modeTotal ~= previousTotal then G:Notify("results", changed) end
 end
 
 function R:IsSyncing()
@@ -869,12 +880,13 @@ function R:Flush()
         if mode == "full" or mode == "resume" then G:Notify("search") end
         return
     end
+    local previousTotal = viewCache.modeTotal
     SyncResults(mode, pending)
     if publish == "rebuild" then
         PurgeDelistedRecords()
         Rebuild()
     else
-        PublishStableUpdates(not mode and not publish and pending or nil)
+        PublishStableUpdates(not mode and not publish and pending or nil, previousTotal)
     end
     while #delistedGUIDs > 0 do
         local index = #delistedGUIDs

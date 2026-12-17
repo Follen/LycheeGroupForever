@@ -6,11 +6,11 @@ local function Forbidden() error("Preview attempted a live action") end
 
 local widget = {
     GetWidth = function() return 1040 end, GetHeight = function() return 620 end, GetFrameLevel = One,
-    GetAlpha = One, GetEffectiveScale = One, GetStringWidth = function() return 64 end,
+    GetAlpha = One, GetEffectiveScale = One, GetStringWidth = function() return 64 end, GetUnboundedStringWidth = function() return 64 end,
     GetStringHeight = function() return 16 end, GetTextHeight = function() return 16 end,
     GetValue = One, GetVerticalScroll = One, GetVerticalScrollRange = One, IsMouseEnabled = True, IsEnabled = True,
     DoesClipChildren = Noop, RegisterEvent = Noop, UnregisterEvent = Noop, UnregisterAllEvents = Noop,
-    ClearAllPoints = Noop, ClearFocus = Noop, Select = Noop, Update = Noop, Layout = Noop, HasFocus = Noop,
+    ClearAllPoints = Noop, ClearFocus = Noop, HighlightText = Noop, Select = Noop, Update = Noop, Layout = Noop, HasFocus = Noop,
     IsDragging = Noop, IsMouseOver = Noop, RegisterForClicks = Noop, GetLeft = Noop, GetTop = Noop,
 }
 widget.__index = function(_, key)
@@ -43,6 +43,13 @@ function widget:HookScript(key, fn)
     self.scripts[key] = function(...) if old then old(...) end; fn(...) end
 end
 function widget:Click() self.scripts.OnClick(self) end
+function widget:SetPoint(point, relative)
+    self.lastPoint = point
+    self.relativeTo = type(relative) == "table" and relative or nil
+end
+function widget:SetEnabled(enabled) self.enabled = enabled end
+widget.SetAvailable = widget.SetEnabled
+function widget:SetPlaceholder(text) self.placeholder:SetText(text) end
 function widget:SetText(text) self.text = text end
 function widget:GetText() return self.text or "" end
 function widget:SetRowInitializer(init) self.init = init end
@@ -52,6 +59,7 @@ function widget:SetItems(keys, render)
     for i, key in ipairs(keys) do
         local row = Widget("Button")
         row.title, row.meta = Widget(), Widget()
+        row.alternate, row.hover = Widget(), Widget()
         if self.init then self.init(row) end
         row.key, row._hitVisible = key, true
         self.rows[i] = row
@@ -64,15 +72,21 @@ local function Control()
     w.icon, w.label, w.box, w.track, w.mark = Widget(), Widget(), Widget(), Widget(), Widget()
     return w
 end
-local function Button(_, _, _, fn)
+local function Edit()
     local w = Control()
+    w.placeholder = Widget()
+    return w
+end
+local function Button(_, text, _, fn)
+    local w = Control()
+    w.label:SetText(text)
     w:SetScript("OnClick", fn)
     return w
 end
 local function Host(env, A)
     local C = { Notice = Control, Text = Control, Button = Button, Navigation = Button, IconButton = Button, Shadow = Noop, Panel = Control,
-        Check = Control, Checkbox = Control, Edit = Control, Icon = Control, GameIcon = Control, Glyph = Control,
-        Number = Control, Choice = Control, ChoiceTrigger = Control, Slider = Control, Selection = Control,
+        Check = Control, Checkbox = Control, Edit = Edit, Icon = Control, GameIcon = Control, Glyph = Control,
+        Number = Edit, Choice = Control, ChoiceTrigger = Control, Slider = Control, Selection = Control,
         Field = Control, ScrollBar = Control, Element = Noop, Fill = Noop, SetFont = Noop, SetLineHeight = Noop,
         MeasureTextWidth = widget.GetStringWidth }
     function C.List(_, _, _, _, _, _, options)
@@ -117,7 +131,7 @@ local function Host(env, A)
     A.Fonts = { GetScale = One, Choices = Empty }
     A.Appearance = { GetTableState = Empty, GetRailCollapsed = True, SaveRailCollapsed = Forbidden }
     A.UI = { Resize = { Stop = Noop }, Native = { ReleaseComment = Noop, ClearFocus = Noop, AcquireComment = Forbidden },
-        productMedia = A.Media, Members = { BindMemberMarks = One, CreateRoster = Control, CreateMarks = Control, BindGroupMarks = Noop, ClearMarks = Noop },
+        productMedia = A.Media, Members = { NoteIcon = Widget, BindMemberMarks = One, CreateRoster = Control, CreateMarks = Control, BindGroupMarks = Noop, ClearMarks = Noop },
         GetTheme = function() return ctx.Theme end, GetContext = function() return ctx end, GetMotion = function() return ctx.Motion end, RevealPage = Noop,
         Theme = ctx.Theme, C = C, Element = Noop, controllers = {}, frame = Widget(), content = Widget(), blocker = Widget(),
         contactsButton = Widget(), contactsDot = Widget(), drag = { Stop = Noop }, brandMotion = { Play = Noop, Stop = Noop } }
@@ -138,7 +152,9 @@ local function Providers(eq, sandbox)
     local g = sandbox:New()
     eq(g.isSandbox, true)
     eq(g.notes.isSandbox, true)
-    eq(#g:GetResultsView().rows, 10)
+    eq(#g:GetResultsView().rows, 8)
+    for _, row in ipairs(g.view.rows) do eq(row.categoryID, 2) end
+    eq(g.view.modeTotal, 8)
     eq(#g:GetFavorites(), 2)
     eq(#g:GetCreationPresets(), 2)
     eq(#g:GetContactsView("all").keys, 5)
@@ -154,7 +170,7 @@ local function Providers(eq, sandbox)
     eq(g:ReplyContact(g.invitedKey, "ok"), true)
     eq(g:GetContact(g.invitedKey).lastText, "ok")
     g:SetFilters({ intent = "lychee" })
-    eq(#g.view.rows, 6)
+    eq(#g.view.rows, 5)
     for _, row in ipairs(g.view.rows) do eq(row.isLychee, true) end
     g:SetFilters({ intent = "solo" })
     eq(#g.view.rows, 9)
@@ -167,6 +183,7 @@ local function Providers(eq, sandbox)
     eq(g:CanInviteResult(g.view.rows[2]), false)
     g:SetFilters({ soloRole = { TANK = true } })
     eq(#g.view.rows, 3)
+    eq(g.view.modeTotal, 9)
     g:SetFilters({ includedClasses = { DRUID = true } })
     eq(#g.view.rows, 1)
     g:SetFilters({ intent = "team", includedClasses = {}, selectedActivities = { [902] = true } })
@@ -194,9 +211,11 @@ local function Providers(eq, sandbox)
     eq(inbox:GetWhisperCount(), 0)
     local apps = sandbox:New({ create = "active_applicants" })
     eq(#apps:GetApplicants(), 4)
+    eq(apps:GetIncomingView().uninvited, 3)
+    eq(#apps:GetIncomingView(nil, true).keys, 3)
     eq(#apps:GetIncomingView({ TANK = true }, true).keys, 1)
     eq(apps:InviteApplicant(apps.applicants[1].key), true)
-    eq(apps:GetIncomingView().uninvited, 1)
+    eq(apps:GetIncomingView().uninvited, 2)
     eq(apps:RemoveListing(), true)
     eq(apps:GetIncomingView().total, 0)
     eq(sandbox:New({ create = "draft_member" }):Publish({}), false)
@@ -302,9 +321,18 @@ return function(eq, fixture)
         elseif state.id == "create_draft_party" then
             eq(page.rolePollButton:IsShown(), true)
             eq(page.rosterRoleWarn:IsShown(), true)
-        elseif state.id == "create_draft_member" then eq(page.rolePollButton:IsShown(), false)
-        elseif state.id == "notes_new" then eq(page.key, nil)
-        elseif state.id == "notes_empty" then eq(#page.list.ids, 0)
+            eq(page.readOnly, false)
+            eq(page.submitButton.enabled, true)
+        elseif state.id == "create_draft_member" then
+            eq(page.rolePollButton:IsShown(), false)
+            eq(page.readOnly, true)
+            eq(page.submitButton.enabled, false)
+            eq(page.rosterRoleWarn:IsShown(), true)
+        elseif state.id == "notes_new" or state.id == "notes_empty" then
+            eq(page.key, nil)
+            if state.id == "notes_empty" then eq(#page.list.ids, 0) end
+            eq(page.readTarget:IsShown(), true, "the target action remains visible in preview")
+            eq(page.readTarget.enabled, false, "the sandbox cannot read a live target")
         elseif state.id == "host_sidebar_collapsed" then eq(page.collapsed, true) end
     end
     Geometry(eq, suite, host)
@@ -334,8 +362,73 @@ return function(eq, fixture)
     A.GetLocale = function() return "zhCN" end
     eq(suite:Open("find_team", { headless = true }), true)
     eq(host:GetGroup().view.rows[1].leaderName, "苏野 星河")
+    eq(suite:ShowState("contacts_all"), true)
+    local contacts = host.dock.view.byKey
+    for name, class in pairs({ ["霜叶 寒江"] = "MAGE", ["清风 拂柳"] = "PRIEST", ["暮雪 青衫"] = "HUNTER",
+        ["赤焰 狂澜"] = "WARLOCK", ["月影 灵歌"] = "DRUID" }) do
+        local item = contacts[name]
+        eq(item.thread.classFile, class, name)
+        if item.application then eq(item.application.leaderClass, class, name) end
+    end
+    eq(suite:ShowState("create_draft_member"), true)
+    eq(host.current.controller.rosterRoleWarn:GetText(), "1 人未设职责，发布按输出显示")
+    eq(suite:ShowState("notes_empty"), true)
+    local notes = host.current.controller
+    eq(notes.empty:GetText(), "暂无笔记")
+    eq(notes.nameLabel:GetText(), "玩家")
+    eq(notes.name.placeholder:GetText(), "名字 姓氏")
+    eq(notes.status:GetText(), "")
+    notes.name.box:SetText("苏野 星河")
+    notes.note.box:SetText("准时")
+    notes:Save()
+    eq(notes.heading:GetText(), "苏野 星河")
+    eq(notes.details:GetText():match("^更新于 %d%d%d%d%-%d%d%-%d%d$") ~= nil, true)
+    eq(notes.status:GetText(), "笔记已保存。")
+    eq(notes.note.relativeTo, notes.status, "a save message has space below the note")
+    notes:Edit(nil, true)
+    eq(notes.status:GetText(), "")
+    eq(notes.note.relativeTo, nil, "a fresh note releases the status space")
+    env.GetBindingKey = function() return ";" end
+    eq(suite:ShowState("settings_general"), true)
+    local general = host.current.controller.panel.rows
+    eq(general[1].label.lastPoint, "LEFT", "a single-line label is vertically centered")
+    eq(general[2].label.lastPoint, "TOPLEFT", "the binding label leaves room for its current key")
+    eq(general[2].help:GetText(), "当前按键：[ ; ]")
+    eq(general[3].label.lastPoint, "LEFT")
     eq(suite:ShowState("settings_blocked"), true)
     eq(A.BlockedLeaders:Count(), 3)
+    eq(host.current.controller.panel.search.placeholder:GetText(), "搜索队长")
+    eq(host.current.controller.panel.addInput.placeholder:GetText(), "名字 姓氏（空格分隔）")
+    local theme = { id = "lycheegroupforever.default" }
+    A.API.Theme.List = function() return { theme } end
+    A.API.Theme.GetStatus = function() return { selected = theme.id } end
+    eq(suite:ShowState("settings_transfer"), true)
+    local transfer = host.current.controller.panel.rows
+    eq(transfer[1].help:GetText(), "导入后自动切换，需重载界面")
+    eq(transfer[2].help:GetText(), "当前主题 · 默认深色")
+    local metadata = { Version = "1.1.3", Author = "FollenFang" }
+    env.C_AddOns.GetAddOnMetadata = function(_, key) return metadata[key] end
+    eq(suite:ShowState("settings_about"), true)
+    local about = host.current.controller.panel.rows[1]
+    eq(about.label:GetText(), "荔枝组队")
+    eq(about.meta:GetText(), "版本 1.1.3 · FollenFang")
+    eq(about.help:GetText(), "无限服 (16001) · /lgf")
+    eq(suite:ShowState("settings_credits"), true)
+    local rows = host.current.controller.panel.rows
+    eq(#rows, 2)
+    eq(rows[1].label:GetText(), "@露露缇娅")
+    eq(rows[2].label:GetText(), "@灵魂复苏")
+    for _, row in ipairs(rows) do
+        eq(row.section, nil)
+        eq(row.links[1].label:IsShown(), true)
+        eq(row.links[1].label:GetText(), "哔哩哔哩")
+        eq(row.links[2].label:IsShown(), true)
+        eq(row.links[2].label:GetText(), "抖音")
+    end
+    rows[1].links[1]:Click()
+    eq(rows[1].copy.edit.box:GetText(), "https://space.bilibili.com/455259")
+    rows[2].links[2]:Click()
+    eq(rows[2].copy.edit.box:GetText(), "https://v.douyin.com/UD4dIzYrhao/")
     eq(host:Hide(), true)
     host:FinishHide()
     eq(host:GetGroup(), realGroup)

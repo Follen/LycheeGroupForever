@@ -38,6 +38,20 @@ function Monitor:Initialize()
     self:SyncListing()
 end
 
+local function UpdateContactClass(entry, classFile)
+    classFile = classFile or entry.classFile
+    if not classFile and A:GetSetting("notesEnabled") then
+        local notes = A.Registry:GetService("notes")
+        local record = notes and notes:Find(entry.key)
+        classFile = record and record.classFile
+    end
+    if not classFile then return end
+    entry.classFile = classFile
+    for _, app in pairs(G.Apply:GetApplicationIndex()) do
+        if app.leaderKey == entry.key then app.leaderClass = classFile end
+    end
+end
+
 function Monitor:OnWhisperIncoming(text, sender, _, _, _, specialFlags, _, _, _, _, _, guid)
     if C.InChatLockdown() then return end
     specialFlags = C.CleanValue(specialFlags, "")
@@ -46,7 +60,8 @@ function Monitor:OnWhisperIncoming(text, sender, _, _, _, specialFlags, _, _, _,
     if type(text) ~= "string" or text == "" then return end
     local key = I.CanonicalKey(sender)
     if not key or I.IsPlayerMe(sender) or (A.BlockedLeaders and A.BlockedLeaders:IsBlocked(key)) then return end
-    local box = contacts.byKey[key] and not G.Apply:HasApplicant(key) and contacts or state
+    local contact = contacts.byKey[key]
+    local box = contact and not G.Apply:HasApplicant(key) and contacts or state
     if box == state and not self:IsActive() then return end
     for _, member in ipairs(roster:Get()) do
         if member.nameKey == key then return end
@@ -56,6 +71,9 @@ function Monitor:OnWhisperIncoming(text, sender, _, _, _, specialFlags, _, _, _,
     incoming.key, incoming.name, incoming.whisperTarget = key, key, target
     incoming.text, incoming.guid = text, guid
     incoming.classFile = C.GetPlayerClassByGUID(guid) or G.Results:ClassForLeader(key)
+    if contact and incoming.classFile and contact.classFile ~= incoming.classFile then
+        UpdateContactClass(contact, incoming.classFile)
+    end
     Notify(Inbox.ReceiveIncoming(box, incoming, GetTime()))
     incoming.text = nil
     if box == state then G.AutoWhisper:Incoming(key) end
@@ -179,7 +197,8 @@ function Monitor:Track(row, target)
         if dps == nil then dps = counts.LEADER_ROLE_DAMAGER end
     end
     entry.role = tank and "TANK" or healer and "HEALER" or dps and "DAMAGER" or nil
-    entry.activityName, entry.classFile, entry.isSolo = row.activityName, row.leaderClass, row.isSolo
+    entry.activityName, entry.isSolo = row.activityName, row.isSolo
+    UpdateContactClass(entry, row.leaderClass or G.Results:ClassForLeader(key))
     G.Game:RefreshSubscriptions()
     Notify(true)
     return entry
@@ -191,6 +210,10 @@ end
 
 function Monitor:Contact(key)
     return contacts.byKey[key]
+end
+
+function Monitor:ReadAllContacts()
+    return Notify(Inbox.MarkAllRead(contacts))
 end
 
 function Monitor:ReadContact(key)
@@ -265,7 +288,7 @@ local function Insert(view, key, thread, applicant, application)
     end
     if item.prevLevel ~= item.level or item.prevIlvl ~= item.ilvl then
         item.prevLevel, item.prevIlvl = item.level, item.ilvl
-        item.levelText = item.level and ("Lv.%d"):format(item.level) or nil
+        item.levelText = item.level and A:T("levelValue", item.level) or nil
         if item.levelText and item.ilvl and item.ilvl > 0 then item.levelText = item.levelText .. " · " .. item.ilvl end
     end
     item.lastAt = thread and thread.lastAt or applicant and applicant.receivedAt or 0
@@ -310,10 +333,8 @@ local function MatchesRole(thread, applicant, role)
     return thread and thread.role == role
 end
 
-local function Include(thread, applicant, role, uninvited)
-    local status = applicant and applicant.status or thread.status
-    if uninvited and (status == "invited" or status == "joined") then return false end
-    return MatchesRole(thread, applicant, role)
+local function CanInvite(status)
+    return status == "pending" or status == "read" or status == "unread"
 end
 
 function Monitor:IncomingView(role, uninvited, floating)
@@ -323,16 +344,24 @@ function Monitor:IncomingView(role, uninvited, floating)
     view.total, view.uninvited = #order, 0
     for _, key in ipairs(order) do
         local entry, applicant = state.byKey[key], applicants[key]
-        if applicant.status == "pending" then view.uninvited = view.uninvited + 1 end
-        if Include(entry, applicant, role, uninvited) then Insert(view, key, entry, applicant) end
+        local pending = CanInvite(applicant.status)
+        if pending then view.uninvited = view.uninvited + 1 end
+        if (not uninvited or pending) and MatchesRole(entry, applicant, role) then
+            Insert(view, key, entry, applicant)
+            view.byKey[key].canInvite = pending
+        end
     end
     for _, key in ipairs(state.order) do
         local entry = state.byKey[key]
         if not applicants[key] then
             view.total = view.total + 1
-            if entry.status == "unread" or entry.status == "read" then view.uninvited = view.uninvited + 1 end
+            local pending = CanInvite(entry.status)
+            if pending then view.uninvited = view.uninvited + 1 end
+            if (not uninvited or pending) and MatchesRole(entry, nil, role) then
+                Insert(view, key, entry)
+                view.byKey[key].canInvite = pending
+            end
         end
-        if not applicants[key] and Include(entry, nil, role, uninvited) then Insert(view, key, entry) end
     end
     local notes = A.Registry:GetService("notes")
     for _, key in ipairs(view.keys) do

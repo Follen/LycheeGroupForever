@@ -250,7 +250,7 @@ function UI:LayoutHeader()
         gap = 8
         first = math.min(baseX, right - self.primaryWidth - math.max(0, #self.primaryPages - 1) * gap)
     end
-    local brandVisible = first >= brandRight + 8
+    local brandVisible = not self.compactBrand and first >= brandRight + 8
     self.brandTitle:SetShown(brandVisible)
     first = math.max(brandVisible and brandRight + 8 or (theme.pageInset + theme.logoSize + 12), first)
     nav:ClearAllPoints()
@@ -391,7 +391,7 @@ function UI:Build()
 
     local logo = CreateFrame("Button", nil, frame)
     logo:SetSize(theme.logoSize, theme.logoSize)
-    logo:SetPoint("TOPLEFT", theme.pageInset + 8, -(theme.headerHeight - theme.logoSize) / 2)
+    logo:SetPoint("TOPLEFT", theme.pageInset + (48 - theme.logoSize) / 2, -(theme.headerHeight - theme.logoSize) / 2)
     local texture = C.Icon(logo, theme.logoSize)
     texture:SetTexture(self.productMedia("brand-logo.tga"), nil, nil, "TRILINEAR")
     texture:SetPoint("CENTER")
@@ -526,6 +526,10 @@ function UI:Open(pageId, params)
         end
         page.container:Show()
         self.current, self.pageID = page, pageId
+        if pageId ~= "find" and self.compactBrand then
+            self.compactBrand = nil
+            self:LayoutHeader()
+        end
         self:UpdateNavigation(previous ~= nil)
     end
     page.controller:Enter(params)

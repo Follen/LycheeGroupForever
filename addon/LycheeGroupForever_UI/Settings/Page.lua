@@ -9,6 +9,7 @@ local Theme = A.API.Theme
 local Page = {}
 Page.__index = Page
 local bindingAction = "LYCHEEGROUPFOREVER_TOGGLE"
+local linkPadding, linkIconSize, linkIconGap = 16, 18, 8
 
 local function S(en, zh)
     return A:GetLocale() == "enUS" and en or zh
@@ -72,13 +73,23 @@ local function OpenThemeTransfer(mode)
     return UI:OpenTransferModal({ kind = "theme", mode = mode, activate = true })
 end
 
+local function ExportThemeHelp()
+    local status = Theme:GetStatus()
+    for _, theme in ipairs(Theme:List()) do
+        if theme.id == status.selected then
+            local label = status.pending and S("Pending theme", "待生效主题") or S("Current theme", "当前主题")
+            return label .. " · " .. ThemeName(theme)
+        end
+    end
+end
+
 local function IntegrationStatus()
     local api, adapters = A.API.Floating, A.Adapters
     local broker = adapters and adapters.DataBroker
     if not api:IsAvailable() then return S("Disabled", "已关闭") end
-    if api.IsAttached and api:IsAttached() then return S("Connected to external bar", "已接入外部工具栏") end
-    if broker and broker.object then return S("Data Broker available", "Data Broker 已就绪") end
-    return S("Ready for a compatible bar", "等待兼容的工具栏")
+    if api.IsAttached and api:IsAttached() then return S("Connected to external bar", "已接入外部信息条") end
+    if broker and broker.object then return S("External bar interface ready", "信息条接口已就绪") end
+    return S("Ready for a compatible bar", "等待兼容的信息条插件")
 end
 
 local function Register(id, order, title, rows, extra)
@@ -89,18 +100,19 @@ local function Register(id, order, title, rows, extra)
     Registry:RegisterSettingsSection(id, section)
 end
 
-local function Toggle(key, en, zh, help, helpZH)
-    return { kind = "toggle", key = key, label = Local(en, zh), help = Local(help, helpZH) }
+local function Toggle(key, en, zh, help)
+    return { kind = "toggle", key = key, label = Local(en, zh), help = help }
 end
 
-local function Slider(key, min, max, en, zh, help, helpZH, commitOnRelease)
+local function Slider(key, min, max, en, zh, help, commitOnRelease)
     return { kind = "slider", key = key, min = min, max = max, step = 5,
-        label = Local(en, zh), help = Local(help, helpZH), commitOnRelease = commitOnRelease }
+        label = Local(en, zh), help = help, commitOnRelease = commitOnRelease }
 end
 
-local function Action(id, en, zh, help, helpZH, action)
-    return { kind = "action", id = id, label = Local(en, zh), help = Local(help, helpZH),
-        button = Local(en, zh), action = action }
+local function Action(id, en, zh, action, help)
+    return { kind = "action", id = id, label = Local(en, zh), help = help,
+        button = id == "autoWhisper" and Local("Edit templates", "编辑模板")
+            or id == "themeImport" and Local("Paste code", "粘贴导入") or Local("Copy code", "复制导出码"), action = action }
 end
 
 local definitions = {}
@@ -116,34 +128,34 @@ local builtInRegistered
 local function EnsureBuiltInSections()
     if builtInRegistered then return end
     builtInRegistered = true
-    Register("general", 10, Local("General", "常规与入口"), {
-        { kind = "choice", key = "language", label = Local("Language", "语言"), help = Local("Choose the addon language.", "选择插件使用的语言。"),
+    Register("general", 10, Local("General", "常规"), {
+        { kind = "choice", key = "language", label = Local("Language", "语言"),
             choices = function() return { Choice("auto", "Game language", "跟随游戏"),
                 { value = "zhCN", label = "简体中文" }, { value = "zhTW", label = "繁體中文" }, { value = "enUS", label = "English" } } end },
         { kind = "binding", label = Local("Toggle Lychee LFG", "开关荔枝组队") },
-        Action("autoWhisper", "Auto whispers", "自动私聊", "Edit messages and triggers.", "编辑私聊模板和发送条件。", function() UI:OpenAutoWhisper() end),
+        Action("autoWhisper", "Whisper templates", "私聊模板", function() UI:OpenAutoWhisper() end),
     })
 
+    local defaultScale = Local("Default 100%", "默认 100%")
     Register("display", 20, Local("Appearance and Scale", "外观与缩放"), {
-        { kind = "choice", label = Local("Theme", "主题"), help = Local("Choose a built-in or imported theme.", "选择内置主题或已导入的主题。"),
+        { kind = "choice", label = Local("Theme", "主题"), help = Local("Reload required", "需重载界面"),
             choices = ThemeChoices, get = function() return Theme:GetStatus().selected end, set = function(value) return Theme:Activate(value) end },
-        { kind = "action", label = Local("Theme ready to apply", "主题等待生效"), help = Local("Reload the interface to apply the selected theme.", "重载界面后应用选中的主题。"),
+        { kind = "action", label = Local("Theme pending", "主题待生效"),
             button = Local("Reload interface", "重载界面"), action = ReloadUI, visible = function() return Theme:GetStatus().pending end },
-        { kind = "choice", key = "font", label = Local("UI font", "界面字体"), help = Local("Choose a font for the main and floating windows.", "选择主窗口与悬浮窗使用的字体。"),
+        { kind = "choice", key = "font", label = Local("UI font", "界面字体"),
             choices = FontChoices, valueLabel = FontName },
-        Slider("fontScale", 70, 130, "Font size", "字体大小", "Resize text throughout the addon.", "调节插件全局文字大小。"),
-        Slider("uiScale", 75, 125, "Window scale", "主窗口缩放", "Resize the main window independently.", "单独调节主窗口的缩放比例。", true),
-        Toggle("reduceMotion", "Reduced motion", "减少动态效果", "Reduce window and control animations.", "减少窗口与控件的动效。"),
+        Slider("fontScale", 70, 130, "Font size", "字体大小", defaultScale),
+        Slider("uiScale", 75, 125, "Window scale", "主窗口缩放", Local("Applies on release", "松开滑块生效"), true),
+        Toggle("reduceMotion", "Reduced motion", "减少动态效果", Local("Disable window and button transitions", "关闭窗口与按钮过渡动画")),
     })
 
     Register("browse", 30, Local("Find a Group", "寻队偏好"), {
-        Slider("memberIconScale", 75, 175, "Member icon size", "成员图标大小", "Resize member icons in group results.", "调整队伍结果中的成员图标。"),
+        Slider("memberIconScale", 75, 175, "Member icon size", "成员图标大小", defaultScale),
         { kind = "choice", key = "memberIconShape", label = Local("Member icon shape", "成员图标形状"),
-            help = Local("Choose square or circular member icons.", "选择成员图标为圆角方形或圆形。"),
-            choices = function() return { Choice("square", "Square", "方形"), Choice("circle", "Circle", "圆形") } end },
-        Toggle("memberClassBorder", "Class color border", "职业颜色边框", "Show class-colored borders on member icons.", "在成员图标外圈显示职业颜色边框。"),
-        Toggle("memberLeaderMark", "Leader crown", "队长皇冠标记", "Show a crown above the group leader's icon.", "在队长图标上方显示皇冠标记。"),
-        { kind = "choice", key = "defaultSort", label = Local("Default sort", "默认排序"), help = Local("Set the default order of search results.", "选择寻队结果的默认顺序。"),
+            choices = function() return { Choice("square", "Square", "圆角方形"), Choice("circle", "Circle", "圆形") } end },
+        Toggle("memberClassBorder", "Class color border", "职业颜色边框"),
+        Toggle("memberLeaderMark", "Leader crown", "队长皇冠"),
+        { kind = "choice", key = "defaultSort", label = Local("Default sort", "默认排序"),
             choices = function() return { Choice("default", "Game order", "游戏默认"), Choice("oldest", "Oldest listings", "最早发布"),
                 Choice("newest", "Newest listings", "最近发布"), Choice("level", "Level", "等级"),
                 Choice("activity", "Activity", "活动"), Choice("leader", "Leader", "队长") } end,
@@ -159,43 +171,44 @@ local function EnsureBuiltInSections()
                 end
                 return ok, err
             end },
-        Toggle("autoAcceptInvite", "Auto-accept invite", "自动进组", "Automatically accept invites from leaders you applied to.", "收到已申请队长的组队邀请时自动接受进组。"),
+        Toggle("autoAcceptInvite", "Auto-accept invite", "自动进组", function() return UI:T("acceptScope") end),
     })
 
     Register("blockedLeaders", 35, Local("Blocked Leaders", "屏蔽列表"), {}, { kind = "blockedLeaders" })
 
-    Register("floating", 40, Local("Floating Window", "悬浮窗"), {
-        Toggle("floating", "Floating window", "悬浮窗", "Show a quick entry point to Lychee LFG.", "显示荔枝组队的快捷入口。"),
-        Toggle("minimap", "Minimap button", "小地图按钮", "Show the Lychee button on the minimap.", "是否显示小地图按钮。"),
-        Toggle("nativeLFGEntry", "Native queue eye", "原生组队眼睛", "Open your active listing from the game's queue eye when available.", "有可用招募时，从游戏的组队眼睛打开招募。"),
-        Toggle("floatingCompatibility", "External bar integration", "外部工具栏接入", "Allow compatible launchers to display the floating window.", "允许兼容的工具栏显示悬浮窗。"),
+    Register("floating", 40, Local("Floating Window", "悬浮窗与入口"), {
+        Toggle("floating", "Floating window", "悬浮窗"),
+        Toggle("minimap", "Minimap button", "小地图按钮"),
+        Toggle("nativeLFGEntry", "Native queue eye", "接管小地图组队眼睛",
+            Local("Opens Lychee while recruiting or applying", "招募或申请期间，点击打开荔枝组队")),
+        Toggle("floatingCompatibility", "External bar integration", "外部信息条接入"),
         { kind = "status", label = Local("Integration status", "接入状态"), get = IntegrationStatus },
     })
 
     Register("notes", 50, Local("Lychee Notes", "荔枝笔记"), {
-        Toggle("notesEnabled", "Lychee notes", "荔枝笔记", "Display Lychee note marks while grouping.", "组队时显示荔枝笔记标记。"),
-        Toggle("notesRemindOnInvite", "Invite reminder", "邀请提醒", "Show a Lychee note chat reminder when a noted player invites you.", "收到有荔枝笔记的玩家邀请时，在聊天框提醒。"),
-        Toggle("notesRemindOnParty", "Party join reminder", "入队提醒", "Show a Lychee note chat reminder when a noted player joins your group.", "有荔枝笔记的玩家加入队伍时，在聊天框提醒。"),
+        Toggle("notesEnabled", "Player notes", "启用玩家笔记", Local("Mark players in results and applications", "在寻队和申请列表标记有笔记的玩家")),
+        Toggle("notesRemindOnInvite", "Invite reminder", "邀请提醒", Local("Show the inviter's note in chat", "在聊天框显示邀请人的备注")),
+        Toggle("notesRemindOnParty", "Party join reminder", "入队提醒", Local("Show party members' notes in chat", "在聊天框显示队友的备注")),
     })
 
-    Register("transfer", 60, Local("Import and Export", "导入与导出"), {
-        Action("themeImport", "Import theme", "导入主题", "Paste a theme export to install it.", "粘贴主题导出文本。", function() OpenThemeTransfer("import") end),
-        Action("themeExport", "Export theme", "导出主题", "Copy the selected theme.", "复制所选主题。", function() OpenThemeTransfer("export") end),
+    Register("transfer", 60, Local("Import / Export", "主题导入与导出"), {
+        Action("themeImport", "Import theme", "导入主题", function() OpenThemeTransfer("import") end,
+            Local("Selected on import. Reload required.", "导入后自动切换，需重载界面")),
+        Action("themeExport", "Export theme", "导出主题", function() OpenThemeTransfer("export") end, ExportThemeHelp),
     })
 
     Register("about", 70, Local("About", "关于"), {
-        { kind = "aboutHeader",
-            help = Local("Group finder and player notes for Forever.", "无限服寻队、招募与玩家记录。") },
+        { kind = "aboutHeader", help = Local("Forever (16001) · /lgf", "无限服 (16001) · /lgf") },
     })
 
     Register("credits", 80, Local("Credits", "鸣谢"), {
         { kind = "links", portrait = true, label = "@露露缇娅", icon = "credits-rurutia.tga", links = {
-            { "Bilibili", "https://space.bilibili.com/455259", "credits-bilibili.tga" },
-            { S("Douyin", "抖音"), "https://v.douyin.com/U6Jk7GPitmk/", "credits-douyin.tga" },
+            { "bilibili", "https://space.bilibili.com/455259", "credits-bilibili.tga" },
+            { "douyin", "https://v.douyin.com/U6Jk7GPitmk/", "credits-douyin.tga" },
         } },
         { kind = "links", portrait = true, label = "@灵魂复苏", icon = "credits-soul-revival.tga", links = {
-            { "Bilibili", "https://space.bilibili.com/10420749", "credits-bilibili.tga" },
-            { S("Douyin", "抖音"), "https://v.douyin.com/UD4dIzYrhao/", "credits-douyin.tga" },
+            { "bilibili", "https://space.bilibili.com/10420749", "credits-bilibili.tga" },
+            { "douyin", "https://v.douyin.com/UD4dIzYrhao/", "credits-douyin.tga" },
         } },
     })
 end
@@ -284,7 +297,7 @@ end
 
 function Page:SyncBinding(row)
     local key = GetBindingKey(bindingAction, nil, BindingContext())
-    local detail = A:T("bindingCurrent", key and GetBindingText(key) or A:T("bindingUnbound"))
+    local detail = key and A:T("bindingCurrent", "[ " .. GetBindingText(key) .. " ]") or A:T("bindingUnbound")
     local button = A:T("bindingChange")
     if self.capturing then
         detail, button = A:T("bindingListen"), A:T("cancel")
@@ -296,7 +309,9 @@ function Page:SyncBinding(row)
         button = S("Replace binding", "覆盖按键")
         row.cancel:Show()
     end
-    row.cancel:SetShown(self.bindingConflict ~= nil)
+    row.cancel:SetShown(self.bindingConflict ~= nil or key ~= nil and not self.capturing and not self.deferred)
+    self.ctx:SetText(row.cancel.label, self.bindingConflict and A:T("cancel") or S("Unbind", "解除绑定"))
+    row.cancel:SetTextColors(self.bindingConflict and "muted" or "brand", "text", "text")
     self.ctx:SetText(row.help, detail)
     self.ctx:SetText(row.control.label, button)
 end
@@ -323,18 +338,26 @@ local function RowLabel(definition, value)
     return tostring(value or "")
 end
 
-function Page:BuildRow(panel, definition, index)
+function Page:BuildRow(panel, definition)
     local C = self.ctx.C
     local row = CreateFrame("Frame", nil, panel.canvas)
     row.definition = definition
-    if index % 2 == 0 then C.Fill(row, self.ctx.Theme.rowAlternate) end
+    C.Panel(row, "surfaceContainer", 12)
+    if definition.key == "memberIconScale" or definition.key == "defaultSort" then
+        local text = definition.key == "memberIconScale" and S("Member icons", "成员图标") or S("Results and invites", "列表与邀请")
+        row.section = C.Text(panel.canvas, text, "font14", "muted")
+        row.section:SetPoint("BOTTOMLEFT", row, "TOPLEFT", 6, 8)
+    end
     row.label = C.Text(row, "", "font16", "text")
     row.label:SetWordWrap(true)
-    row.help = C.Text(row, "", "font14", "muted")
-    row.help:SetWordWrap(true)
     local kind = definition.kind or "status"
+    if definition.help or kind == "binding" then
+        row.help = C.Text(row, "", "font14", "muted")
+        row.help:SetWordWrap(true)
+    end
     if kind == "toggle" then
         row.control = C.Check(row, "", function(value) self:SetValue(definition, value) end)
+        row.control.label:Hide()
         row.control:SetWidth(self.ctx.Theme.switchWidth)
     elseif kind == "choice" then
         row.control = C.Choice(row, 200, function() return Resolve(definition.choices) end,
@@ -342,6 +365,7 @@ function Page:BuildRow(panel, definition, index)
     elseif kind == "slider" then
         row.value = C.Text(row, "", "font14", "text")
         row.value:SetPoint("RIGHT", -16, 0)
+        row.value:SetJustifyH("RIGHT")
         local function Preview(value)
             self.ctx:SetText(row.value, string.format("%d%%", value))
         end
@@ -352,11 +376,23 @@ function Page:BuildRow(panel, definition, index)
     elseif kind == "action" then
         row.control = C.Button(row, "", 200, function()
             if not UI.sandboxGroup or definition.id == "autoWhisper" then definition.action(self, row) end
-        end)
+        end, { variant = "tonal" })
     elseif kind == "binding" then
-        row.control = C.Button(row, "", 200, function() self:CaptureBinding() end)
-        row.cancel = C.Button(row, A:T("cancel"), 200, function() self:StopCapture(); self:Sync() end)
-        row.cancel:SetPoint("TOPRIGHT", row.control, "BOTTOMRIGHT", 0, -4)
+        row.control = C.Button(row, "", 200, function() self:CaptureBinding() end, { variant = "tonal" })
+        row.cancel = C.Button(row, A:T("cancel"), 200, function()
+            if self.bindingConflict then self:StopCapture(); self:Sync(); return end
+            if UI.sandboxGroup or InCombatLockdown() then return end
+            local context = BindingContext()
+            local key = GetBindingKey(bindingAction, nil, context)
+            if key and SetBinding(key, nil, context) then
+                if not A.Platform.Compat.SaveBindings() then
+                    SetBinding(key, bindingAction, context)
+                    UI:ShowNotice(A:T("bindingFailed"))
+                end
+            elseif key then UI:ShowNotice(A:T("bindingFailed")) end
+            self:Sync()
+        end, { height = 32, radius = 16, surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" } })
+        row.cancel:SetPoint("TOP", row.control, "BOTTOM", 0, -4)
         row.cancel:Hide()
     elseif kind == "aboutHeader" then
         self:BuildAboutHeader(row)
@@ -374,7 +410,7 @@ function Page:SyncRow(row)
     local def, ctx = row.definition, self.ctx
     row:SetShown(not def.visible or def.visible())
     ctx:SetText(row.label, Resolve(def.label) or "")
-    ctx:SetText(row.help, Resolve(def.help) or "")
+    if def.help then ctx:SetText(row.help, Resolve(def.help) or "") end
     if def.kind == "toggle" then
         row.control:SetValue(RowValue(def))
     elseif def.kind == "choice" then
@@ -392,12 +428,18 @@ function Page:SyncRow(row)
         self:SyncBinding(row)
     elseif def.kind == "aboutHeader" then
         local title = A:T("reminder")
-        local version = C_AddOns.GetAddOnMetadata("LycheeGroupForever", "Version") or "1.0.0"
+        local version = C_AddOns.GetAddOnMetadata("LycheeGroupForever", "Version") or UI:T("metadataMissing")
         local author = C_AddOns.GetAddOnMetadata("LycheeGroupForever", "Author") or "FollenFang"
         ctx:SetText(row.label, title)
-        ctx:SetText(row.meta, S("Version ", "版本 ") .. version .. "  ·  " .. S("Author ", "作者 ") .. author)
-        ctx:SetText(row.help, Resolve(def.help) or "")
-    elseif def.kind ~= "links" then
+        ctx:SetText(row.meta, S("Version ", "版本 ") .. version .. " · " .. author)
+    elseif def.kind == "links" then
+        for index, link in ipairs(def.links) do
+            local button = row.links[index]
+            ctx:SetText(button.label, UI:T(link[1]))
+            local iconWidth = link[3] and linkIconSize + linkIconGap or 0
+            button:SetWidth(math.ceil(ctx.C.MeasureTextWidth(button.label)) + 2 * linkPadding + iconWidth)
+        end
+    else
         ctx:SetText(row.control, tostring(RowValue(def) or ""))
     end
 end
@@ -405,10 +447,10 @@ end
 function Page:BuildAboutHeader(row)
     local C = self.ctx.C
     local brand = CreateFrame("Button", nil, row)
-    brand:SetSize(48, 48)
+    brand:SetSize(60, 60)
     brand:SetPoint("TOPLEFT", 16, -16)
     brand:RegisterForClicks("LeftButtonUp")
-    local logo = C.Icon(brand, 42)
+    local logo = C.Icon(brand, 56)
     logo:SetTexture(A.Media("brand-logo.tga"), nil, nil, "TRILINEAR")
     logo:SetPoint("CENTER")
     brand:SetScript("OnClick", function()
@@ -432,6 +474,10 @@ function Page:BuildLinks(row, definition)
     local icon = isPortrait and C.GameIcon(row, iconSize) or C.Icon(row, iconSize)
     icon:SetTexture(A.UIMedia(definition.icon))
     if isPortrait then
+        local border = C.Icon(row, iconSize + 2)
+        border:SetPoint("CENTER", icon, "CENTER")
+        border:SetTexture(A.UIMedia("member-square-border.tga"))
+        border:SetVertexColor(1, 1, 1, 0.36)
         icon:SetTexCoord(0, 1, 0, 1)
         self.ctx:RoundIcon(icon, self.ctx.Theme.media .. "icon-mask.tga")
     end
@@ -441,22 +487,17 @@ function Page:BuildLinks(row, definition)
     row.links = {}
     for index, link in ipairs(definition.links) do
         local function Open() self:OpenCopy(row, link) end
-        local button
+        local button = C.Button(row, "", 112, Open, { variant = "tonal", height = 36, radius = 18 })
         if link[3] then
-            button = C.Button(row, "", 40, Open, {
-                height = 40, radius = 10,
-                surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" },
-            })
-            local glyph = C.Icon(button, 22)
+            local glyph = C.Icon(button, linkIconSize)
             glyph:SetTexture(A.UIMedia(link[3]))
-            glyph:SetPoint("CENTER")
-        else
-            button = C.Button(row, link[1], 112, Open, {
-                height = 34, radius = 10,
-                surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" },
-            })
-            button:SetTextColors("text", "text", "onSecondaryContainer")
-            button:SetWidth(math.max(96, math.ceil(C.MeasureTextWidth(button.label)) + 28))
+            glyph:SetPoint("LEFT", linkPadding, 0)
+            button.label:ClearAllPoints()
+            button.label:SetPoint("LEFT", glyph, "RIGHT", linkIconGap, 0)
+            button:HookScript("OnEnter", function()
+                UI:ShowHintTooltip(button, button.label:GetText(), UI:T("copyProfileLink"))
+            end)
+            button:HookScript("OnLeave", function() UI:HideTooltip(true) end)
         end
         row.links[index] = button
         if index > 1 then button:SetPoint("LEFT", row.links[index - 1], "RIGHT", 10, 0) end
@@ -488,7 +529,7 @@ end
 function Page:OpenCopy(row, link)
     local copy = row.copy or self:BuildCopy(row)
     copy.value = link[2]
-    self.ctx:SetText(copy.hint, link[1] .. S(" · Press Ctrl+C to copy", " · 按 Ctrl+C 复制"))
+    self.ctx:SetText(copy.hint, UI:T(link[1]) .. S(" · Press Ctrl+C to copy", " · 按 Ctrl+C 复制"))
     copy.edit.box:SetText(copy.value)
     self:SetCopy(row)
 end
@@ -546,30 +587,33 @@ function Page:MeasureRows(panel, width)
     for _, row in ipairs(panel.rows) do
         if row:IsShown() then
             row:SetWidth(width)
-            local inset = row.aboutHeader and 80 or row.linkInset or 16
+            local inset = row.aboutHeader and 94 or row.linkInset or 16
             local measureWidth = (row.links or row.aboutHeader) and width - inset - 16 or textWidth
             row.label:SetWidth(measureWidth)
-            row.help:SetWidth(measureWidth)
+            local hasHelp = row.help and (row.help:GetText() or "") ~= ""
+            if row.help then
+                row.help:SetShown(hasHelp)
+                row.help:SetWidth(measureWidth)
+                row.help:ClearAllPoints()
+            end
             row.label:ClearAllPoints()
-            row.label:SetPoint("TOPLEFT", inset, -14)
+            if hasHelp or row.links or row.aboutHeader then
+                row.label:SetPoint("TOPLEFT", inset, -14)
+            else
+                row.label:SetPoint("LEFT", inset, 0)
+            end
+            local labelHeight = math.ceil(row.label:GetStringHeight())
+            local helpHeight = hasHelp and math.ceil(row.help:GetStringHeight()) or 0
             if row.aboutHeader then
                 row.meta:SetWidth(measureWidth)
                 row.meta:ClearAllPoints()
                 row.meta:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -4)
-                row.help:ClearAllPoints()
-                row.help:SetPoint("TOPLEFT", row.meta, "BOTTOMLEFT", 0, -6)
-                local labelHeight = math.ceil(row.label:GetStringHeight())
+                if hasHelp then row.help:SetPoint("TOPLEFT", row.meta, "BOTTOMLEFT", 0, -6) end
                 local metaHeight = math.ceil(row.meta:GetStringHeight())
-                local helpHeight = math.ceil(row.help:GetStringHeight())
                 row.baseHeight = math.max(92, labelHeight + metaHeight + helpHeight + 42)
             else
-                row.help:ClearAllPoints()
-                row.help:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -4)
-                local labelHeight = math.ceil(row.label:GetStringHeight())
-                local hasHelp = (row.help:GetText() or "") ~= ""
-                local helpHeight = hasHelp and math.ceil(row.help:GetStringHeight()) or 0
-                row.help:SetShown(hasHelp)
-                row.baseHeight = math.max(row.minCardHeight or 76, labelHeight + helpHeight + (hasHelp and 34 or 28))
+                if hasHelp then row.help:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -4) end
+                row.baseHeight = math.max(row.minCardHeight or (hasHelp and 76 or 64), labelHeight + helpHeight + (hasHelp and 34 or 28))
                 if row.links then
                     local y = 14 + labelHeight + (hasHelp and (4 + helpHeight + 12) or 10)
                     local button = row.links[1]
@@ -586,7 +630,7 @@ function Page:MeasureRows(panel, width)
                     elseif row.cancel and row.cancel:IsShown() then
                         control:SetPoint("TOPRIGHT", -16, -8)
                         control:SetWidth(actionWidth)
-                        row.cancel:SetWidth(actionWidth)
+                        row.cancel:SetWidth(math.ceil(self.ctx.C.MeasureTextWidth(row.cancel.label)) + 32)
                         row.baseHeight = math.max(row.baseHeight, control:GetHeight() + row.cancel:GetHeight() + 20)
                     else
                         control:SetPoint("RIGHT", -16, 0)
@@ -604,6 +648,7 @@ function Page:PlaceRows(panel)
     local y = 0
     for _, row in ipairs(panel.rows) do
         if row:IsShown() then
+            if row.section then y = y + 34 end
             if row.y ~= y then
                 row:SetPoint("TOPLEFT", 0, -y)
                 row.y = y
@@ -631,7 +676,7 @@ function Page:PlaceRows(panel)
             end
             local height = row.baseHeight + extra
             if row:GetHeight() ~= height then row:SetHeight(height) end
-            y = y + height
+            y = y + height + 8
         end
     end
     if panel.canvas:GetHeight() ~= y then panel.canvas:SetHeight(math.max(1, y)) end
@@ -646,19 +691,20 @@ function Page:BuildBlockedLeadersPanel(section)
 
     local panel = { frame = frame, isCustom = true, rows = {}, entries = {}, clearPending = false }
     local title = C.Text(frame, UI:T("blockedLeaders"), "font20", "text")
-    title:SetPoint("TOPLEFT", 0, 0)
+    title:SetPoint("LEFT", frame, "TOPLEFT", 0, -19)
 
     local countPill = CreateFrame("Frame", nil, frame)
-    countPill:SetHeight(24)
+    countPill:SetHeight(26)
     countPill:SetPoint("LEFT", title, "RIGHT", 10, 0)
-    C.Panel(countPill, "surfaceContainer", 10)
-    local countLabel = C.Text(countPill, "", "font12", "muted")
+    C.Panel(countPill, "secondaryContainer", 10)
+    local countLabel = C.Text(countPill, "", "font13", "text")
     countLabel:SetPoint("CENTER")
 
-    local clearBtn = C.Button(frame, S("Clear all", "清空全部"), 92, function()
+    local clearBtn = C.Button(frame, S("Clear all", "清空全部"), 96, function()
         if UI.sandboxGroup or not A.BlockedLeaders or A.BlockedLeaders:Count() == 0 then return end
         if not panel.clearPending then
             panel.clearPending = true
+            panel.cancelClear:Show()
             ctx:SetText(panel.clearBtn.label, S("Confirm clear", "确认清空"))
             return
         end
@@ -668,27 +714,25 @@ function Page:BuildBlockedLeadersPanel(section)
     end, { variant = "tonal", height = 34, radius = 10 })
     clearBtn:SetPoint("TOPRIGHT", 0, -2)
     panel.clearBtn = clearBtn
+    clearBtn:SetTextColors("brand", "accent", "accent")
+    panel.cancelClear = C.Button(frame, A:T("cancel"), 72, function() panel:ResetTransient() end, { variant = "tonal", height = 34 })
+    panel.cancelClear:SetPoint("RIGHT", clearBtn, "LEFT", -8, 0)
+    panel.cancelClear:Hide()
 
-    local subtitle = C.Text(frame, S("Blocked leaders and their groups are hidden from Find results. You can also right-click any group in Find to block its leader.",
-        "被屏蔽的队长及其发布的队伍会自动在寻队列表中隐藏；在寻队列表右键任意队伍也可快速屏蔽。"), "font13", "muted")
-    subtitle:SetWordWrap(true)
-    subtitle:SetPoint("TOPLEFT", 0, -32)
-    subtitle:SetPoint("TOPRIGHT", -108, -32)
-
+    local inputTop, cardTop = 50, 100
     local addBtn = C.Button(frame, S("Block", "添加屏蔽"), 96, function()
         panel:AddFromInput()
     end, { variant = "primary", height = 38, radius = 10 })
-    addBtn:SetPoint("TOPRIGHT", 0, -76)
+    addBtn:SetPoint("TOPRIGHT", 0, -inputTop)
     panel.addBtn = addBtn
 
     local addInput = C.Edit(frame, 260, 38)
-    addInput:SetPoint("TOPLEFT", 0, -76)
-    addInput:SetPlaceholder(S("Enter leader's first name and surname", "输入队长名字和姓氏（空格分隔）"))
+    addInput:SetPoint("TOPLEFT", 0, -inputTop)
     addInput.box:SetScript("OnEnterPressed", function() panel:AddFromInput() end)
     panel.addInput = addInput
 
     local card = CreateFrame("Frame", nil, frame)
-    card:SetPoint("TOPLEFT", 0, -124)
+    card:SetPoint("TOPLEFT", 0, -cardTop)
     card:SetPoint("BOTTOMRIGHT", 0, 0)
     C.Panel(card, "surfaceContainer", 16)
     panel.card = card
@@ -702,7 +746,6 @@ function Page:BuildBlockedLeadersPanel(section)
     search.box:SetPoint("TOPLEFT", search, "TOPLEFT", 34, -3)
     search.box:SetPoint("BOTTOMLEFT", search, "BOTTOMLEFT", 34, 3)
     search.box:SetPoint("RIGHT", search, "RIGHT", -10, 0)
-    search:SetPlaceholder(S("Filter blocked leaders…", "搜索已屏蔽的队长…"))
     search.box:HookScript("OnTextChanged", function(_, user)
         if user then panel:Sync() end
     end)
@@ -710,7 +753,7 @@ function Page:BuildBlockedLeadersPanel(section)
 
     local function FormatDate(ts)
         if type(ts) ~= "number" or ts <= 0 then return nil end
-        return date("%y/%m/%d", ts)
+        return date("%Y-%m-%d", ts)
     end
 
     local list = C.List(card, 400, 200, 56, function() end, nil, {
@@ -740,8 +783,8 @@ function Page:BuildBlockedLeadersPanel(section)
     panel.list = list
 
     local emptyWrap = CreateFrame("Frame", nil, card)
-    emptyWrap:SetPoint("CENTER", card, "CENTER", 0, 0)
-    emptyWrap:SetSize(320, 96)
+    emptyWrap:SetPoint("CENTER", list, "CENTER")
+    emptyWrap:SetSize(320, 60)
     local emptyIcon = C.Icon(emptyWrap, 28)
     emptyIcon:SetTexture(A.Media("friend.tga"))
     emptyIcon:SetVertexColor(unpack(T.dim))
@@ -749,10 +792,6 @@ function Page:BuildBlockedLeadersPanel(section)
     emptyIcon:SetPoint("TOP", 0, 0)
     local emptyTitle = C.Text(emptyWrap, "", "font16", "muted")
     emptyTitle:SetPoint("TOP", emptyIcon, "BOTTOM", 0, -10)
-    local emptyHint = C.Text(emptyWrap, "", "font13", "dim", 300)
-    emptyHint:SetJustifyH("CENTER")
-    emptyHint:SetWordWrap(true)
-    emptyHint:SetPoint("TOP", emptyTitle, "BOTTOM", 0, -6)
     panel.emptyWrap = emptyWrap
 
     local function RenderBlockedRow(row, key)
@@ -804,8 +843,11 @@ function Page:BuildBlockedLeadersPanel(section)
         local railW = settingsPage.rail and settingsPage.rail:GetWidth() or 190
         local cardW = rawW > 10 and rawW or math.max(200, (settingsPage.width or 820) - railW - 80)
         local fullH = rawH > 10 and rawH or math.max(240, (settingsPage.height or 500) - 64)
-        local cardH = math.max(120, fullH - 124)
-        addInput:SetWidth(math.max(160, cardW - 104))
+        local cardH = math.max(120, fullH - cardTop)
+        local inputWidth = math.max(160, cardW - addBtn:GetWidth() - 10)
+        addInput:SetWidth(inputWidth)
+        if addInput.placeholder then addInput.placeholder:SetWidth(inputWidth - 24) end
+        if search.placeholder then search.placeholder:SetWidth(math.max(1, cardW - 68)) end
         local listTop = search:IsShown() and 54 or 12
         list:ClearAllPoints()
         list:SetPoint("TOPLEFT", 12, -listTop)
@@ -815,6 +857,7 @@ function Page:BuildBlockedLeadersPanel(section)
 
     function panel:ResetTransient()
         self.clearPending = false
+        self.cancelClear:Hide()
         ctx:SetText(clearBtn.label, S("Clear all", "清空全部"))
         addInput.box:ClearFocus()
         search.box:ClearFocus()
@@ -823,18 +866,22 @@ function Page:BuildBlockedLeadersPanel(section)
     function panel:Sync()
         local total = A.BlockedLeaders and A.BlockedLeaders:Count() or 0
         ctx:SetText(title, UI:T("blockedLeaders"))
-        ctx:SetText(subtitle, S("Blocked leaders and their groups are hidden from Find results. You can also right-click any group in Find to block its leader.",
-            "被屏蔽的队长及其发布的队伍会自动在寻队列表中隐藏；在寻队列表右键任意队伍也可快速屏蔽。"))
         ctx:SetText(addBtn.label, S("Block", "添加屏蔽"))
-        addInput:SetPlaceholder(S("Enter leader's first name and surname", "输入队长名字和姓氏（空格分隔）"))
-        search:SetPlaceholder(S("Filter blocked leaders…", "搜索已屏蔽的队长…"))
+        addInput:SetPlaceholder(S("First name Surname", "名字 姓氏（空格分隔）"))
+        search:SetPlaceholder(UI:T("blockedSearch"))
         local countText = S("%d blocked", "%d 位队长"):format(total)
         ctx:SetText(countLabel, countText)
-        local pillW = math.max(54, math.ceil(C.MeasureTextWidth(countLabel)) + 16)
+        local pillW = math.max(54, math.ceil(C.MeasureTextWidth(countLabel)) + 20)
         countPill:SetWidth(pillW)
         if total == 0 then self.clearPending = false end
-        ctx:SetText(clearBtn.label, self.clearPending and S("Confirm clear", "确认清空") or S("Clear all", "清空全部"))
-        clearBtn:SetEnabled(total > 0)
+        local clearText, confirmText = S("Clear all", "清空全部"), S("Confirm clear", "确认清空")
+        ctx:SetText(clearBtn.label, self.clearPending and confirmText or clearText)
+        local actionWidth = math.max(96, math.ceil(math.max(C.MeasureTextWidth(addBtn.label),
+            C.MeasureTextWidth(clearBtn.label, clearText), C.MeasureTextWidth(clearBtn.label, confirmText))) + 28)
+        clearBtn:SetWidth(actionWidth)
+        addBtn:SetWidth(actionWidth)
+        clearBtn:SetAvailable(total > 0)
+        self.cancelClear:SetShown(self.clearPending)
         search:SetShown(total > 0)
         if total == 0 and search.box:GetText() ~= "" then search.box:SetText("") end
         local query = total > 0 and search.box:GetText() or ""
@@ -849,14 +896,7 @@ function Page:BuildBlockedLeadersPanel(section)
         local isEmpty = #keys == 0
         emptyWrap:SetShown(isEmpty)
         if isEmpty then
-            if total == 0 then
-                ctx:SetText(emptyTitle, S("No blocked leaders", "暂无已屏蔽的队长"))
-                ctx:SetText(emptyHint, S("Right-click any listing in Find and choose Block leader to hide their groups.",
-                    "在寻队列表中右键点击任意队伍，选择「屏蔽队长」即可快速屏蔽。"))
-            else
-                ctx:SetText(emptyTitle, S("No matching leaders", "没有匹配的队长"))
-                ctx:SetText(emptyHint, S("Try a different name or clear the search box.", "试试其他关键词，或清空搜索框。"))
-            end
+            ctx:SetText(emptyTitle, total == 0 and S("No blocked leaders", "暂无屏蔽记录") or S("No matching leaders", "没有匹配的队长"))
         end
     end
 
@@ -896,7 +936,7 @@ function Page:BuildPanel(section)
     end)
     local panel = { frame = frame, canvas = canvas, rows = {} }
     for i, definition in ipairs(Resolve(section.rows) or {}) do
-        panel.rows[i] = self:BuildRow(panel, definition, i)
+        panel.rows[i] = self:BuildRow(panel, definition)
     end
     self.panels[section.id] = panel
     return panel

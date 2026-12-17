@@ -227,13 +227,16 @@ Setting("searchAllLevels", false, "character")
 Setting("autoAcceptInvite", false, "character")
 Setting("autoApply", false, "character")
 local whisperDefaults = {
-    findOn = false, findTpl = "你好，{活动}还缺{职责}吗？{信息}。",
+    findOn = false, findTpl = "你好，{活动}还缺{职责}吗？{等级职业}。",
     soloOn = false, soloTpl = "{活动}现在能来吗？缺个{职责}。",
     recAskOn = false, recAskTpl = "老哥报下装等和职责哈~",
     recFullOn = false, recFullTpl = "不好意思老哥，人满了，下次一起~",
-    selfReplyOn = false, selfReplyTpl = "在的，{信息}，可以拉我。",
+    selfReplyOn = false, selfReplyTpl = "在的，{等级职业}，可以拉我。",
 }
 Setting("autoWhisper", whisperDefaults, "character")
+function C:GetWhisperDefaults()
+    return Copy(whisperDefaults)
+end
 definitions["settings.autoWhisper"].validate = function(values)
     for key in pairs(values) do if whisperDefaults[key] == nil then return false end end
     for key, default in pairs(whisperDefaults) do

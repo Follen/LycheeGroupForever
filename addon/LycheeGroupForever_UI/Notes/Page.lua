@@ -16,7 +16,7 @@ end
 
 local function DateText(ts)
     if type(ts) ~= "number" or ts <= 0 then return "" end
-    return date("%y/%m/%d", ts)
+    return date("%Y-%m-%d", ts)
 end
 
 local function ClassColor(classFile, fallback)
@@ -50,6 +50,11 @@ end
 function Page:RefreshList()
     local all = self.notes:List({ sort = "name" })
     local total = #all
+    self.total = total
+    self.search.box:SetEnabled(total > 0)
+    self.search:SetAlpha(total > 0 and 1 or 0.48)
+    if total == 0 then self.search.box:SetText("") end
+    self.cancel:SetShown(not self.key and total > 0)
     local countText = total > 0 and (S("%d notes", "共 %d 条"):format(total)) or ""
     self.ctx:SetText(self.pageCount, countText)
     local query = self.search.box:GetText()
@@ -62,12 +67,25 @@ function Page:RefreshList()
     self.list:SetItems(keys, self.renderRow)
     self.list:Select(self.key)
     self.empty:SetShown(#keys == 0)
+    self.ctx:SetText(self.empty, total == 0 and UI:T("notesEmptyTitle") or S("No matches", "没有匹配的玩家"))
 end
 
 function Page:SetStatus(message, kind)
     self.ctx:SetText(self.status, message or "")
+    if message then
+        self.note:SetPoint("BOTTOMLEFT", self.status, "TOPLEFT", 0, 8)
+    else
+        self.note:SetPoint("BOTTOMLEFT", 24, 76)
+    end
     local T = self.ctx.Theme
     self.ctx:Color(self.status, kind == "good" and T.good or kind == "warning" and T.warning or T.muted)
+end
+
+local function SyncTarget(button)
+    local identity = Identity.FromUnit("target")
+    local key = identity and Identity.CanonicalKey(identity)
+    button:SetAvailable(key ~= nil)
+    return identity, key
 end
 
 function Page:LayoutEditorFields()
@@ -77,18 +95,15 @@ function Page:LayoutEditorFields()
     self.details:SetShown(not isNew)
     self.nameLabel:SetShown(isNew)
     self.name:SetShown(isNew)
-    local top = isNew and 120 or 104
+    self.readTarget:SetShown(isNew)
+    local top = isNew and 106 or 80
     self.classLabel:ClearAllPoints()
     self.classLabel:SetPoint("TOPLEFT", 24, -top)
     self.classChoice:ClearAllPoints()
     self.classChoice:SetPoint("TOPLEFT", 24, -(top + 24))
     self.noteLabel:ClearAllPoints()
     self.noteLabel:SetPoint("TOPLEFT", 24, -(top + 78))
-    self.note:ClearAllPoints()
     self.note:SetPoint("TOPLEFT", 24, -(top + 102))
-    local editorHeight = self.editor:GetHeight()
-    local avail = math.max(120, math.min(280, editorHeight - (top + 102) - 96))
-    self.note:SetHeight(avail)
 end
 
 function Page:Edit(player, clearStatus)
@@ -105,7 +120,7 @@ function Page:Edit(player, clearStatus)
     self.name.box:SetText(name)
     self.name.box:SetCursorPosition(0)
     self.name.box:SetEnabled(key == nil)
-    self.ctx:SetText(self.heading, name ~= "" and name or S("New note", "添加笔记"))
+    self.ctx:SetText(self.heading, name)
     local color = ClassColor(self.selectedClass, self.ctx.Theme.text)
     self.ctx:Color(self.heading, color)
     local validClass = self.selectedClass and World.ClassIDs[self.selectedClass] ~= nil
@@ -123,7 +138,18 @@ function Page:Edit(player, clearStatus)
     self.classChoice:SetValue(self.selectedClass or false, ClassLabel(self.selectedClass))
     self.note.box:SetText(record and record.note or "")
     self.note.box:SetCursorPosition(0)
-    self.delete:SetAvailable(key ~= nil)
+    self.delete:SetShown(key ~= nil)
+    self.cancel:SetShown(not key and (self.total or 0) > 0)
+    if key or self.notes.isSandbox then
+        self.readTarget:UnregisterEvent("PLAYER_TARGET_CHANGED")
+        self.readTarget:SetAvailable(false)
+    else
+        self.readTarget:RegisterEvent("PLAYER_TARGET_CHANGED")
+        SyncTarget(self.readTarget)
+    end
+    self.actions[3]:SetAlpha(key and 1 or 0.58)
+    self.actions[1]:SetAvailable(key ~= nil or name:find("%S") ~= nil)
+    self.classChoice:SetTextColors(self.selectedClass and "text" or "muted", "text", "text")
     self.ctx:SetText(self.delete.label, S("Delete note", "删除笔记"))
     self.deletePending = nil
     self:LayoutEditorFields()
@@ -190,10 +216,9 @@ function Page:Enter(params)
         end, self)
     end
     self.ctx:SetText(self.pageTitle, UI:T("notes"))
-    self.search:SetPlaceholder(S("Search Lychee notes", "搜索荔枝笔记"))
-    self.name:SetPlaceholder(S("First name and surname", "名字 姓氏"))
-    self.note:SetPlaceholder(S("Write a note about this player…", "写下关于这位玩家的备注…"))
-    self.ctx:SetText(self.empty, self.notes:T("empty"))
+    self.ctx:SetText(self.nameLabel, UI:T("playerNameShort"))
+    self.search:SetPlaceholder(UI:T("noteSearch"))
+    self.name:SetPlaceholder(UI:T("notesIdentityHint"))
     self.ctx:SetText(self.actions[1].label, A:T("save"))
     self.ctx:SetText(self.actions[3].label, S("New note", "添加笔记"))
     local player = params and (params.identity or params.playerKey or params.player)
@@ -207,6 +232,7 @@ end
 
 function Page:Leave()
     self.active = nil
+    self.readTarget:UnregisterEvent("PLAYER_TARGET_CHANGED")
     A.Events:OffOwner(self)
     self.search.box:ClearFocus()
     self.name.box:ClearFocus()
@@ -235,7 +261,7 @@ function Page:Reflow(width, height)
     local bodyHeight = math.max(200, height - 96)
     self.listCol:SetSize(listWidth, bodyHeight)
     self.search:SetSize(listWidth - 14, 40)
-    local rowHeight = math.max(70, math.ceil(66 * scale))
+    local rowHeight = math.max(76, math.ceil(76 * scale))
     local listViewport = math.max(76, bodyHeight - 52)
     self.list:SetWidth(listWidth)
     if rowHeight ~= self.list.rowHeight then
@@ -253,6 +279,8 @@ function Page:Reflow(width, height)
     self.classChoice:SetWidth(fieldWidth)
     self.note:SetWidth(fieldWidth)
     self.status:SetWidth(fieldWidth)
+    if self.search.placeholder then self.search.placeholder:SetWidth(math.max(1, listWidth - 64)) end
+    if self.name.placeholder then self.name.placeholder:SetWidth(math.max(1, fieldWidth - 24)) end
     self:LayoutEditorFields()
 end
 
@@ -282,7 +310,7 @@ UI.Pages.notes = function(host, container, ctx)
     local addButton = C.Button(main, S("New note", "添加笔记"), 116, function()
         self:Edit(nil, true)
         self.name.box:SetFocus()
-    end, { variant = "primary", height = 36, radius = 18 })
+    end, { variant = "tonal", height = 36, radius = 18 })
     addButton:SetPoint("TOPRIGHT", -24, -20)
     addButton.icon = C.Glyph(addButton, "plus", 14)
     addButton.icon:SetPoint("LEFT", 14, 0)
@@ -303,7 +331,6 @@ UI.Pages.notes = function(host, container, ctx)
     self.search.box:SetPoint("TOPLEFT", self.search, "TOPLEFT", 38, -4)
     self.search.box:SetPoint("BOTTOMLEFT", self.search, "BOTTOMLEFT", 38, 4)
     self.search.box:SetPoint("RIGHT", self.search, "RIGHT", -12, 0)
-    self.search:SetPlaceholder(S("Search Lychee notes", "搜索荔枝笔记"))
     self.search.box:HookScript("OnTextChanged", function(_, user) if user then self:RefreshList() end end)
 
     self.list = C.List(listCol, 340, 320, 72, function(key) self:Edit(key, true) end, nil, {
@@ -318,13 +345,13 @@ UI.Pages.notes = function(host, container, ctx)
             C.SetLineHeight(row.title, "line22", true)
             row.title:SetWidth(0)
             row.title:SetPoint("TOPLEFT", 54, -12)
-            row.title:SetPoint("TOPRIGHT", row.date, "LEFT", -8, 0)
+            row.title:SetPoint("TOPRIGHT", row.date, "TOPLEFT", -8, 2)
             row.meta:ClearAllPoints()
             C.SetFont(row.meta, "font14")
             C.SetLineHeight(row.meta, "line20", true)
             row.meta:SetWidth(0)
-            row.meta:SetPoint("BOTTOMLEFT", 54, 12)
-            row.meta:SetPoint("BOTTOMRIGHT", -12, 12)
+            row.meta:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -6)
+            row.meta:SetPoint("RIGHT", -12, 0)
         end,
     })
     self.list:SetPoint("TOPLEFT", 0, -52)
@@ -350,8 +377,8 @@ UI.Pages.notes = function(host, container, ctx)
         ctx:Color(row.meta, preview and T.muted or T.dim)
         ctx:SetText(row.date, DateText(record.updatedAt or record.createdAt))
     end
-    self.empty = C.Text(listCol, notes:T("empty"), "font14", "dim")
-    self.empty:SetPoint("TOPLEFT", self.list, "TOPLEFT", 12, -20)
+    self.empty = C.Text(listCol, "", "font14", "dim")
+    self.empty:SetPoint("CENTER", self.list, "CENTER", -7, 0)
 
     local editor = CreateFrame("Frame", nil, main)
     editor:SetPoint("TOPLEFT", listCol, "TOPRIGHT", 20, 0)
@@ -359,37 +386,66 @@ UI.Pages.notes = function(host, container, ctx)
     C.Panel(editor, "surfaceContainer", 20)
     self.editor = editor
 
-    local caption = C.Text(editor, UI:T("notes"), "font12", "dim")
-    caption:SetPoint("TOPLEFT", 24, -18)
-
     self.avatar = C.GameIcon(editor, 40)
-    self.avatar:SetPoint("TOPLEFT", 24, -44)
+    self.avatar:SetPoint("TOPLEFT", 24, -20)
     self.heading = C.Text(editor, "", "font20", "text")
-    self.heading:SetPoint("TOPLEFT", 74, -44)
+    self.heading:SetPoint("TOPLEFT", 74, -20)
     self.heading:SetWordWrap(false)
     self.details = C.Text(editor, "", "font12", "muted")
-    self.details:SetPoint("TOPLEFT", 74, -70)
+    self.details:SetPoint("TOPLEFT", 74, -46)
     self.details:SetWordWrap(false)
 
-    self.nameLabel = C.Text(editor, S("Player (First Surname)", "玩家（名字 姓氏）"), "font14", "muted")
-    self.nameLabel:SetPoint("TOPLEFT", 24, -44)
+    self.nameLabel = C.Text(editor, "", "font14", "muted")
     self.name = C.Edit(editor, 294, 40)
-    self.name:SetPoint("TOPLEFT", 24, -68)
-    self.name:SetPlaceholder(S("First name and surname", "名字 姓氏"))
+    self.name:SetPoint("TOPLEFT", 24, -52)
+    self.nameLabel:SetPoint("BOTTOMLEFT", self.name, "TOPLEFT", 0, 8)
+    local targetHint = S("Target a player first.", "请先选中一名玩家目标")
+    self.readTarget = C.Button(editor, S("Use target", "读取目标"), 104, function()
+        if self.notes.isSandbox or self.key then return end
+        local identity, targetKey = SyncTarget(self.readTarget)
+        if not targetKey then self:SetStatus(targetHint, "warning"); return end
+        if self.notes:Find(targetKey) then
+            if self.note.box:GetText():find("%S") then
+                self:SetStatus(S("This player already has a note.", "这名玩家已有笔记。"), "warning")
+            else
+                self:Edit(targetKey, true)
+            end
+            return
+        end
+        local _, class = UnitClass("target")
+        self.player = { identity = identity, classFile = Clean(class) }
+        self.profileKey = targetKey:lower()
+        self.selectedClass, self.classPicked, self.guid = Clean(class), nil, Clean(UnitGUID("target"))
+        self.name.box:SetText(Identity.FormatDisplay(identity))
+        self.actions[1]:SetAvailable(true)
+        self.classChoice:SetValue(self.selectedClass, ClassLabel(self.selectedClass))
+        self.classChoice:SetTextColors("text", "text", "text")
+        self:SetStatus()
+    end, { variant = "tonal", height = 30, radius = 15 })
+    self.readTarget:SetPoint("BOTTOMRIGHT", self.name, "TOPRIGHT", 0, 6)
+    self.readTarget:SetScript("OnEvent", SyncTarget)
+    self.readTarget:SetMotionScriptsWhileDisabled(true)
+    self.readTarget:HookScript("OnEnter", function(button)
+        if not button:IsEnabled() then UI:ShowHintTooltip(button, button.label:GetText(), targetHint) end
+    end)
+    self.readTarget:HookScript("OnLeave", function() UI:HideTooltip(true) end)
     self.name.box:SetScript("OnEnterPressed", function() self.note.box:SetFocus() end)
     self.name.box:HookScript("OnTextChanged", function(box, user)
+        self.actions[1]:SetAvailable(self.key ~= nil or box:GetText():find("%S") ~= nil)
         if not user or self.key or self.classPicked or not self.profileKey then return end
         local key = Identity.CanonicalKey(box:GetText())
         local class = key and key:lower() == self.profileKey and Clean(self.player.classFile) or false
         if class ~= self.selectedClass then
             self.selectedClass = class
             self.classChoice:SetValue(class, ClassLabel(class))
+            self.classChoice:SetTextColors(class and "text" or "muted", "text", "text")
         end
     end)
 
     self.classLabel = C.Text(editor, S("Class", "职业"), "font14", "muted")
     self.classChoice = C.Choice(editor, 294, ClassChoices, function(value)
         self.classPicked = true
+        self.classChoice:SetTextColors(value and "text" or "muted", "text", "text")
         self.selectedClass = value or false
         if self.key then
             local color = ClassColor(self.selectedClass, T.text)
@@ -408,18 +464,24 @@ UI.Pages.notes = function(host, container, ctx)
 
     self.noteLabel = C.Text(editor, S("Note", "备注"), "font14", "muted")
     self.note = C.Edit(editor, 294, 160, true)
-    self.note:SetPlaceholder(S("Write a note about this player…", "写下关于这位玩家的备注…"))
 
     local save = C.Button(editor, A:T("save"), 104, function() self:Save() end,
         { variant = "primary", height = 40, radius = 20 })
     save:SetPoint("BOTTOMRIGHT", -24, 20)
     self.delete = C.Button(editor, S("Delete note", "删除笔记"), 104, function() self:Delete() end,
-        { variant = "text", selectionFill = false, height = 40 })
-    self.delete:SetTextColors("muted", "accent", "accent")
+        { variant = "tonal", selectionFill = false, height = 40 })
+    self.delete:SetTextColors("brand", "accent", "accent")
+    self.cancel = C.Button(editor, A:T("cancel"), 96, function()
+        self.search.box:SetText("")
+        self:RefreshList()
+        self:Edit(self.list.ids[1], true)
+    end, { variant = "tonal", height = 40 })
+    self.cancel:SetPoint("BOTTOMLEFT", 24, 20)
     self.delete:SetPoint("BOTTOMLEFT", 16, 20)
 
     self.status = C.Text(editor, "", "font12", "muted")
     self.status:SetPoint("BOTTOMLEFT", 24, 68)
+    self.status:SetWordWrap(true)
     self.actions = { save, self.delete, addButton }
     return self
 end

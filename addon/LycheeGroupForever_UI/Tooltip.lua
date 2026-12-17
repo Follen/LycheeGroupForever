@@ -61,7 +61,7 @@ local function Leader(data)
     if type(data.leader) == "table" then return data.leader end
     if not data.leaderName then return end
     local counts = type(data.rosterCounts) == "table" and data.rosterCounts or nil
-    local solo = data.numMembers == 1 and not data.isLychee
+    local solo = data.isSolo == true or data.numMembers == 1 and not data.isLychee
     return {
         name = data.leaderName, nameKey = data.leaderKey, class = data.leaderClass,
         specName = data.leaderSpecName, level = data.leaderLevel, factionGroup = data.leaderFactionGroup,
@@ -338,6 +338,8 @@ function Tooltip:AcquireRow()
         end)
         self.rows[self.rowCount] = row
     end
+    if row.noteTint then row.noteTint:Hide() end
+    if row.rule then row.rule:Hide() end
     return row
 end
 
@@ -380,7 +382,9 @@ function Tooltip:Row(text, options)
             end
         end
         local showFaction = UI:SetFactionIcon(row.faction, member)
-        local marksW = UI.Members:BindMemberMarks(row.marks, member)
+        local marksW = 0
+        if options.title then UI.Members:ClearMarks(row.marks)
+        else marksW = UI.Members:BindMemberMarks(row.marks, member) end
 
         local rightW = 0
         if shownRoles > 0 then rightW = rightW + shownRoles * 18 + (shownRoles - 1) * 3 end
@@ -399,7 +403,7 @@ function Tooltip:Row(text, options)
         if metaText and metaText ~= "" then
             ctx:SetText(row.meta, metaText)
             row.meta:ClearAllPoints()
-            row.meta:SetWidth(textW)
+            row.meta:SetWidth(self.width - textX - inset)
             row.meta:SetPoint("TOPLEFT", textX, -(y + 2))
             row.meta:Show()
             y = y + 2 + math.max(16, math.ceil(row.meta:GetStringHeight()))
@@ -410,12 +414,20 @@ function Tooltip:Row(text, options)
         local subText = options.sub
         if subText and subText ~= "" then
             ctx:SetText(row.sub, subText)
-            ctx:Color(row.sub, ctx.Theme.muted)
+            ctx:Color(row.sub, ctx.Theme.text)
             row.sub:ClearAllPoints()
-            row.sub:SetWidth(textW)
-            row.sub:SetPoint("TOPLEFT", textX, -(y + 2))
+            row.sub:SetWidth(self.width - 2 * inset - 16)
+            y = math.max(y, topY + 32) + 10
+            row.sub:SetPoint("TOPLEFT", inset + 8, -y)
+            if not row.noteTint then
+                row.noteTint = row:CreateTexture(nil, "BACKGROUND")
+                row.noteTint:SetColorTexture(0.94, 0.70, 0.29, 0.09)
+                row.noteTint:SetPoint("TOPLEFT", row.sub, "TOPLEFT", -8, 4)
+                row.noteTint:SetPoint("BOTTOMRIGHT", row.sub, "BOTTOMRIGHT", 8, -4)
+            end
+            row.noteTint:Show()
             row.sub:Show()
-            y = y + 2 + math.max(15, math.ceil(row.sub:GetStringHeight()))
+            y = y + 5 + math.max(15, math.ceil(row.sub:GetStringHeight()))
         else
             row.sub:Hide()
         end
@@ -426,9 +438,9 @@ function Tooltip:Row(text, options)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 0, -self.offset)
 
-        local centerY = -(topY + bodyH * 0.5)
+        local centerY = -(topY + 10)
         row.icon:ClearAllPoints()
-        row.icon:SetPoint("LEFT", row, "TOPLEFT", inset, centerY)
+        row.icon:SetPoint("TOPLEFT", row, "TOPLEFT", inset, -topY)
         UI:SetMemberIcon(row.icon, member)
         row.icon:Show()
         row.leaderIcon:SetShown(isLeader)
@@ -563,7 +575,7 @@ end
 
 function Tooltip:Player(member)
     local meta = Metadata(member)
-    self:Row(Name(member) or UI:T("unknown"), { title = true, member = member, isLeader = member.isLeader == true, meta = meta })
+    self:Row(Name(member) or UI:T("unknown"), { title = true, member = member, isLeader = not member.isSolo and member.isLeader == true, meta = meta })
     local _, summary, actions, badges = Decorate(member)
     self:Badges(badges)
     if summary then self:Row(summary) end
@@ -735,7 +747,7 @@ function Tooltip:Listing(roster, compact, cols)
     local title = Text(data.name) or Text(data.title) or description or fullActivity or UI:T("members")
     self:Row(title, { title = true })
     if fullActivity and fullActivity ~= title then
-        self:Row(UI:T("activity") .. "：" .. fullActivity, { muted = true })
+        self:Row(UI:T("activity") .. "：" .. fullActivity:gsub(" / ", "、"), { muted = true })
     end
     if data.isLychee then
         self:Badges({ { id = "lychee", label = UI:T("lycheePremade") } })
@@ -767,14 +779,24 @@ function Tooltip:Listing(roster, compact, cols)
         return
     end
 
-    local function AddMember(member, isLeader)
+    if #roster > 1 then
+        self.offset = self.offset + 6
+        self:Row(UI:T("groupMembers", #roster, data.maxNumPlayers or data.activity and data.activity.maxNumPlayers or math.max(5, #roster)), { muted = true })
+        local heading = self.rows[self.rowCount]
+        if not heading.rule then
+            heading.rule = heading:CreateTexture(nil, "BACKGROUND")
+            heading.rule:SetHeight(1)
+            heading.rule:SetPoint("TOPLEFT", 0, 4)
+            heading.rule:SetPoint("TOPRIGHT", 0, 4)
+            heading.rule:SetColorTexture(1, 1, 1, 0.15)
+        end
+        heading.rule:Show()
+    end
+    for index, member in ipairs(roster) do
+        local isLeader = not member.isSolo and ((index == 1 and self.leader ~= nil and self.leader.isLeader == true) or member.isLeader == true)
         local name = Name(member) or UI:T("unknown")
         local meta = Metadata(member)
-        local labels, summary = Decorate(member)
-        local sub = summary or labels
-        if labels and summary and summary ~= labels then
-            sub = labels .. " · " .. summary
-        end
+        local sub = A:GetSetting("noteMarks") ~= false and (Text(member.noteReason) or Text(member.note)) or nil
         self:Row(name, {
             member = member,
             memberData = member,
@@ -782,10 +804,6 @@ function Tooltip:Listing(roster, compact, cols)
             meta = meta,
             sub = sub,
         })
-    end
-    for index, member in ipairs(roster) do
-        local isLeader = not member.isSolo and ((index == 1 and self.leader ~= nil and self.leader.isLeader == true) or member.isLeader == true)
-        AddMember(member, isLeader)
     end
 end
 
@@ -804,7 +822,7 @@ function Tooltip:Layout(reset, refreshedRoster)
     local ratio = UIParent:GetEffectiveScale() / scale
     local preferred = self.options.width or (plain and 300 or hint and 268 or player and 440
         or (compact and (rosterCount > 20 and (theme.tooltipRaidExpandedWidth or 880) or (theme.tooltipRaidWidth or 624)))
-        or theme.tooltipGroupWidth)
+        or theme.tooltipGroupWidth + 40)
     local width = math.min(preferred, math.max(120, UIParent:GetWidth() * ratio - 16))
     local maximumHeight = math.min(theme.tooltipMaxHeight, math.max(80, UIParent:GetHeight() * ratio - 16))
     local offset = reset and 0 or self.scroll:GetVerticalScroll()

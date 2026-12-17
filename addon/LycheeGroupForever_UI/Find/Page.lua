@@ -8,12 +8,12 @@ local P = A.Presentation
 local E = A.Events
 local Compat = A.Platform.Compat
 local columns = {
-    { key = "title", labelKey = "groupTitle", width = 290, min = 140 },
-    { key = "activities", labelKey = "activity", width = 240, min = 132, sortable = true },
-    { key = "leader", width = 150, min = 108, sortable = true },
-    { key = "members", width = 146, min = 124, align = "CENTER", sortable = true },
+    { key = "title", labelKey = "groupTitle", width = 310, min = 140 },
+    { key = "activities", labelKey = "activity", width = 178, min = 126, sortable = true },
+    { key = "leader", width = 182, min = 145, sortable = true },
+    { key = "members", width = 146, min = 124, align = "LEFT", sortable = true },
     { key = "level", width = 52, min = 44, align = "CENTER", sortable = true },
-    { key = "age", width = 88, min = 72, align = "RIGHT", sortable = true },
+    { key = "age", labelKey = "statusAge", width = 104, min = 94, align = "RIGHT", sortable = true },
 }
 local colToSort = { activities = "activity", leader = "leader", members = "members", level = "level", age = "newest" }
 local sortToCol = { activity = "activities", leader = "leader", members = "members", level = "level", newest = "age", oldest = "age" }
@@ -98,16 +98,17 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
     scrim:SetAllPoints(parent)
     scrim:SetFrameStrata("HIGH")
     scrim:SetFrameLevel(parent:GetFrameLevel() + 60)
-    C.Fill(scrim, "modalScrim")
+    C.Fill(scrim, { 0, 0, 0, 0.5 })
     scrim:SetScript("OnClick", function() dialog:Close() end)
     scrim:Hide()
 
     local frame = CreateFrame("Frame", nil, scrim)
-    frame:SetSize(488, 280)
+    frame:SetSize(560, 280)
     frame:SetPoint("CENTER", parent, "CENTER")
     frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
     frame:EnableMouse(true)
     C.Shadow(frame, 24)
+    C.Panel(frame, "outlineVariant", 25, -1)
     C.Panel(frame, "surface", 24)
 
     local title = Text(ctx, frame, UI:PageText("applySubmit"), "font20", "text")
@@ -130,27 +131,32 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
             button:SetActive(active)
             button:SetPrimary(active)
             button:SetAlpha(avail and 1 or 0.35)
-            if button.roleIcon then button.roleIcon:SetAlpha(active and 1 or 0.65) end
+            button.roleIcon:SetAlpha(active and 1 or 0.83)
+            button.roleIcon:SetDesaturated(not avail)
         end
     end
     for index, entry in ipairs(roleSpecs) do
         local key, role = entry[1], entry[2]
-        local button = C.Button(frame, UI:T(key), 138, function()
+        local button = C.Button(frame, UI:T(key), 162, function()
             if not dialog.avail[key] then return end
             dialog.roles[key] = not dialog.roles[key]
             SyncRoleButtons()
         end, { variant = "compact", height = 38, radius = 10, surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" }, textColor = "muted" })
-        button:SetPoint("TOPLEFT", 24 + (index - 1) * 150, -92)
+        button:SetPoint("TOPLEFT", 24 + (index - 1) * 174, -92)
         button.label:ClearAllPoints()
         button.label:SetPoint("CENTER", 11, 0)
         local icon = C.Icon(button, 18)
         icon:SetPoint("RIGHT", button.label, "LEFT", -6, 0)
         UI:SetRoleIcon(icon, role)
         button.roleIcon = icon
+        button:HookScript("OnEnter", function()
+            if not dialog.avail[key] then host:ShowHintTooltip(button, UI:T(key), UI:T("unsupportedRole"), { allowModal = true }) end
+        end)
+        button:HookScript("OnLeave", function() host:HideTooltip(true) end)
         roleButtons[key] = button
     end
 
-    local noteEdit = C.Edit(frame, 440, 42, false, false)
+    local noteEdit = C.Edit(frame, 512, 42, false, false)
     noteEdit:SetPoint("TOPLEFT", 24, -146)
     noteEdit:SetPoint("TOPRIGHT", -24, -146)
     noteEdit:SetPlaceholder(UI:PageText("applyHint"))
@@ -167,8 +173,12 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
         A:SetSetting("autoApply", value == true)
         if onSaveSettings then onSaveSettings() end
     end, { size = 32, boxSize = 18, radius = 5 })
+    autoCheck:HookScript("OnEnter", function()
+        host:ShowHintTooltip(autoCheck, UI:T("autoSkip"), UI:T("autoSkipHint"), { allowModal = true })
+    end)
+    autoCheck:HookScript("OnLeave", function() host:HideTooltip(true) end)
     autoCheck:SetPoint("BOTTOMLEFT", 20, 22)
-    local autoLabel = Text(ctx, frame, UI:T("autoApply"), "font14", "text")
+    local autoLabel = Text(ctx, frame, UI:T("autoSkip"), "font14", "text")
     autoLabel:SetPoint("LEFT", autoCheck, "RIGHT", 4, 0)
     autoCheck:SetHitRectInsets(0, -math.max(60, math.ceil(C.MeasureTextWidth(autoLabel)) + 8), 0, 0)
 
@@ -183,8 +193,8 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
         local target = dialog.target
         dialog:Close()
         if target then host:ContactResult(target.id, target.partyGUID, target.leaderName) end
-    end, { variant = "text", height = 36 })
-    whisper:SetPoint("RIGHT", cancel, "LEFT", -4, 0)
+    end, { variant = "tonal", height = 36 })
+    whisper:SetPoint("RIGHT", cancel, "LEFT", -8, 0)
 
     function dialog:Confirm()
         local chosen = {
@@ -259,7 +269,7 @@ local function CreateApplyDialog(host, ctx, onSubmit, onSaveSettings)
     return dialog
 end
 
-local function CreateFavoritesPicker(host, ctx, onPick, onRemove)
+local function CreateFavoritesPicker(host, ctx, onPick, onRemove, onToggle)
     local C, theme = ctx.C, ctx.Theme
     local parent, overlays = host.frame, host.overlays
     local overlayKey = "find.favoritesPicker"
@@ -268,7 +278,7 @@ local function CreateFavoritesPicker(host, ctx, onPick, onRemove)
     scrim:SetAllPoints(parent)
     scrim:SetFrameStrata("HIGH")
     scrim:SetFrameLevel(parent:GetFrameLevel() + 60)
-    C.Fill(scrim, "modalScrim")
+    C.Fill(scrim, { 0, 0, 0, 0.5 })
     scrim:SetScript("OnClick", function() fp:Close() end)
     scrim:Hide()
     local frame = CreateFrame("Frame", nil, scrim)
@@ -277,6 +287,7 @@ local function CreateFavoritesPicker(host, ctx, onPick, onRemove)
     frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
     frame:EnableMouse(true)
     C.Shadow(frame, 28)
+    C.Panel(frame, "outlineVariant", 29, -1)
     C.Panel(frame, "surface", 28)
     frame.title = C.Text(frame, UI:T("favorites"), "font24", "text")
     frame.title:SetPoint("TOPLEFT", 20, -20)
@@ -287,7 +298,9 @@ local function CreateFavoritesPicker(host, ctx, onPick, onRemove)
     panel:SetPoint("TOPLEFT", 20, -64)
     panel:SetPoint("BOTTOMRIGHT", -20, 20)
     C.Panel(panel, "surfaceLow", 12)
-    local list = C.List(panel, 316, 340, 44, function(key, button)
+    local rowHeight = UI.Components.savedActivityRowHeight
+    local listInsets = 64 + 20 + 8
+    local list = C.List(panel, 376, 2 * rowHeight, rowHeight, function(key, button)
         local fav = fp.byKey[key]
         if not fav then return end
         if button == "RightButton" then
@@ -298,31 +311,24 @@ local function CreateFavoritesPicker(host, ctx, onPick, onRemove)
         onPick(fav)
     end)
     list:SetPoint("TOPLEFT", 4, -4)
-    list:SetStyle({ singleLine = true, selectionFill = false, selectionMark = false, alternateRows = false, radius = 8 })
+    list:SetStyle({ selectionFill = false, selectionMark = false, alternateRows = false, radius = 8 })
     local emptyText = C.Text(panel, UI:T("favoritesEmpty"), "font14", "muted")
     emptyText:SetPoint("CENTER", panel, "CENTER", 0, 0)
     emptyText:SetJustifyH("CENTER")
     emptyText:SetWordWrap(true)
 
-    local function LayoutRow(row)
-        row.title:SetPoint("LEFT", 44, 0)
-        row.title:SetWidth(math.max(1, row:GetWidth() - 44 - 110))
-    end
-
     list:SetRowInitializer(function(row)
         row.art = C.GameIcon(row, 24)
         row.art:SetPoint("LEFT", 12, 0)
-        row.catText = C.Text(row, "", "font12", "dim")
-        row.catText:SetJustifyH("RIGHT")
-        row.catText:SetWidth(64)
         row.star = C.IconButton(row, nil, 26, function()
             local fav = fp.byKey[row.key]
             if fav then onRemove(fav.key) end
         end, { variant = "text", selectionFill = false, iconSize = 16, radius = 13 })
         row.star.icon:SetTexture(A.UIMedia("favorite-on.tga"))
         row.star:SetPoint("RIGHT", -6, 0)
-        row.catText:SetPoint("RIGHT", row.star, "LEFT", -6, 0)
-        row:HookScript("OnSizeChanged", LayoutRow)
+        UI.Components.LayoutSavedActivity(C, row, 46, row.star)
+        row.star:HookScript("OnEnter", function(button) host:ShowHintTooltip(button, UI:T("favoriteRemove"), "", { allowModal = true }) end)
+        row.star:HookScript("OnLeave", function() host:HideTooltip(true) end)
     end)
 
     local function Render(row, key)
@@ -338,8 +344,7 @@ local function CreateFavoritesPicker(host, ctx, onPick, onRemove)
             row.art:SetTexCoord(0, 1, 0, 1)
         end
         ctx:SetText(row.title, fav.label)
-        ctx:SetText(row.catText, UI:PageCategory(fav.category))
-        LayoutRow(row)
+        ctx:SetText(row.meta, UI:PageCategory(fav.category))
     end
 
     function fp:Refresh()
@@ -348,26 +353,28 @@ local function CreateFavoritesPicker(host, ctx, onPick, onRemove)
         for index, fav in ipairs(items) do
             keys[index], byKey[fav.key] = fav.key, fav
         end
-        self.byKey = byKey
+        self.byKey, self.itemCount = byKey, #keys
+        self:Reflow()
         list:SetItems(keys, Render)
         emptyText:SetShown(#keys == 0)
     end
 
     function fp:Reflow(animate)
         if not self:IsOpen() then return end
-        local width = math.min(364, math.max(240, parent:GetWidth() - 24))
-        local height = math.min(464, math.max(220, parent:GetHeight() - 16))
+        local width = math.min(424, math.max(240, parent:GetWidth() - 24))
+        local rows = math.max(2, math.min(7, self.itemCount))
+        local height = math.min(listInsets + rows * rowHeight, math.max(listInsets + rowHeight, parent:GetHeight() - 16))
         if self.width ~= width or self.height ~= height then
             self.width, self.height = width, height
             frame:SetSize(width, height)
             frame.title:SetWidth(width - 80)
             emptyText:SetWidth(width - 72)
             list:SetWidth(width - 48)
-            list:SetViewport(math.max(48, height - 92))
+            list:SetViewport(height - listInsets)
         end
         local x, y
         if self.anchor and parent:GetTop() and parent:GetLeft() and self.anchor:GetTop() and self.anchor:GetLeft() then
-            y = math.min(math.max(parent:GetTop() - self.anchor:GetTop(), 12), math.max(12, parent:GetHeight() - height - 12))
+            y = math.min(math.max(theme.headerHeight or 60, 12), math.max(12, parent:GetHeight() - height - 12))
             x = math.min(math.max(self.anchor:GetRight() - parent:GetLeft() + 8, 12), math.max(12, parent:GetWidth() - width - 12))
         else
             x = math.floor((parent:GetWidth() - width) * 0.5)
@@ -392,6 +399,7 @@ local function CreateFavoritesPicker(host, ctx, onPick, onRemove)
         self:Refresh()
         list:SetPixelOffset(0, false)
         overlays:Show(overlayKey)
+        onToggle(true)
         self:Reflow(true)
     end
 
@@ -410,6 +418,7 @@ local function CreateFavoritesPicker(host, ctx, onPick, onRemove)
             ctx.Motion:FinishPlacement(frame)
             list:Clear()
             fp.anchor = nil
+            onToggle(false)
         end,
     })
 
@@ -433,7 +442,13 @@ UI.Pages.find = function(host, container, ctx)
             A.Appearance:SaveRailCollapsed(page.collapsed)
         end
     end, { variant = "text", selectionFill = false, radius = 8 })
-    toggle.icon:SetTexture(A.UIMedia("sidebar-toggle.tga"))
+    local sidebarIcon, expandIcon = A.UIMedia("sidebar-toggle.tga"), theme.media .. "chevron.tga"
+    toggle.icon:SetTexture(sidebarIcon)
+    toggle.icon:SetSize(22, 22)
+    toggle:HookScript("OnEnter", function(button)
+        host:ShowHintTooltip(button, page.railWidth == 48 and UI:T("expandRail") or UI:PageText("collapse"), "")
+    end)
+    toggle:HookScript("OnLeave", function() host:HideTooltip(true) end)
     toggle:SetPoint("BOTTOMLEFT", 4, 8)
     toggle.label:ClearAllPoints()
     toggle.label:SetPoint("LEFT", 44, 0)
@@ -463,13 +478,13 @@ UI.Pages.find = function(host, container, ctx)
         if drawer:IsOpen() then
             drawer:Close()
         else
-            drawer:Open(page.category, page.group:GetFilters(), page.visible)
+            drawer:Open(page.category, page.group:GetFilters(), page.matched)
         end
     end, { variant = "text", selectionFill = false, height = 32 })
     page.filterBtn = filters
     filters:SetTextColors("muted", "text", "brand")
     filters.label:ClearAllPoints()
-    filters.label:SetPoint("LEFT", filters, "LEFT", 12, 0)
+    filters.label:SetPoint("LEFT", filters, "LEFT", 0, 0)
     filterChevron = C.Icon(filters, 12)
     filterChevron:SetTexture(theme.media .. "chevron.tga")
     filterChevron:SetVertexColor(unpack(theme.muted))
@@ -479,9 +494,13 @@ UI.Pages.find = function(host, container, ctx)
     local mode = C.Button(input, UI:T("searchModeTitle"), 64, function()
         local current = page.group:GetFilters()
         page:Apply({ searchMode = current.searchMode == "leader" and "activity" or "leader" })
-    end, { variant = "text", selectionFill = false, height = 32 })
-    mode:SetTextColors("muted", "text", "onSecondaryContainer")
-    mode:SetPoint("RIGHT", filters, "LEFT", -2, 0)
+    end, { variant = "tonal", selectionFill = false, height = 28 })
+    mode:SetTextColors("text", "text", "onSecondaryContainer")
+    local separator = input:CreateTexture(nil, "ARTWORK")
+    separator:SetSize(1, 16)
+    separator:SetColorTexture(1, 1, 1, 0.16)
+    separator:SetPoint("RIGHT", filters, "LEFT", -10, 0)
+    mode:SetPoint("RIGHT", separator, "LEFT", -10, 0)
 
     local clear = C.IconButton(input, "close", 24, function()
         input.box:SetText("")
@@ -535,11 +554,11 @@ UI.Pages.find = function(host, container, ctx)
     end
     intent:SetPoint("LEFT", 4, 0)
     page.intentBar, page.intentTeam, page.intentSolo, page.intentLychee = intentBar, unpack(intent.buttons)
-    local template = C.Button(intentBar, UI:T("whisperTemplate"), 98, function()
+    local template = C.Button(intentBar, UI:T("whisperTemplate"), 96, function()
         local isSolo = page.cachedFilters and page.cachedFilters.intent == "solo"
         host:OpenAutoWhisper(isSolo and "solo" or "find")
-    end, { variant = "text", height = 32 })
-    template:SetPoint("RIGHT", -8, 0)
+    end, { variant = "tonal", height = 32 })
+    template:SetPoint("RIGHT", -10, 0)
     local function HideBarTip()
         if host.HideTooltip then host:HideTooltip(true) end
     end
@@ -597,13 +616,14 @@ UI.Pages.find = function(host, container, ctx)
             if button.SetActive then
                 if button.value then
                     button:SetActive(anySelected and active[button.value] == true)
+                    button.icon:SetAlpha(anySelected and active[button.value] and 1 or 0.56)
                 else
                     button:SetActive(not anySelected)
                 end
             end
         end
     end
-    soloRole:SetPoint("RIGHT", template, "LEFT", -4, 0)
+    soloRole:SetPoint("RIGHT", template, "LEFT", -12, 0)
 
     local myRoles = CreateFrame("Frame", nil, intentBar)
     myRoles:SetSize(156, 36)
@@ -654,7 +674,9 @@ UI.Pages.find = function(host, container, ctx)
             end
         end
     end
-    myRoles:SetPoint("RIGHT", template, "LEFT", -4, 0)
+    myRoles:SetPoint("RIGHT", template, "LEFT", -12, 0)
+    local myPrefix = Text(ctx, intentBar, UI:T("yourRole"), "font13", "muted")
+    myPrefix:SetPoint("RIGHT", myRoles, "LEFT", -8, 0)
 
     local autoAccept = C.Check(intentBar, UI:T("autoAcceptInvite"), function(value)
         if page.group and page.group.isSandbox then
@@ -663,6 +685,9 @@ UI.Pages.find = function(host, container, ctx)
         end
         A:SetSetting("autoAcceptInvite", value == true)
     end)
+    autoAccept:HookScript("OnEnter", function(button) host:ShowHintTooltip(button, UI:T("autoAcceptInvite"), UI:T("acceptScope")) end)
+    autoAccept:HookScript("OnLeave", HideBarTip)
+    C.SetFont(autoAccept.label, "font13")
     autoAccept:SetHeight(26)
     autoAccept.label:ClearAllPoints()
     autoAccept.track:ClearAllPoints()
@@ -681,6 +706,7 @@ UI.Pages.find = function(host, container, ctx)
             page:OpenApplySettings()
         end
     end)
+    autoApply.label:Hide()
     autoApply:SetSize(ctx.Theme.switchWidth or 44, 26)
     autoApply.track:ClearAllPoints()
     autoApply.track:SetPoint("CENTER")
@@ -688,8 +714,9 @@ UI.Pages.find = function(host, container, ctx)
 
     local applyRoleButton = C.Button(intentBar, UI:T("autoApply"), 96, function()
         page:OpenApplySettings()
-    end, { variant = "text", selectionFill = false, height = 28 })
+    end, { variant = "tonal", selectionFill = false, height = 28 })
     applyRoleButton:SetTextColors("muted", "text", "brand")
+    C.SetFont(applyRoleButton.label, "font13")
     applyRoleButton.label:ClearAllPoints()
     applyRoleButton.label:SetPoint("RIGHT", applyRoleButton, "RIGHT", -4, 0)
     applyRoleButton:HookScript("OnEnter", function(btn)
@@ -711,8 +738,6 @@ UI.Pages.find = function(host, container, ctx)
     local count = Text(ctx, main, "", "font16", "dim")
     count:SetPoint("TOPRIGHT", -24, -148)
 
-    local hint = Text(ctx, main, UI:T("directApply"), "font13", "dim")
-    hint:SetPoint("RIGHT", count, "LEFT", -12, 0)
     local favButton
     favButton = C.IconButton(main, nil, 28, function()
         if page.group and page.group.isSandbox then return end
@@ -735,7 +760,7 @@ UI.Pages.find = function(host, container, ctx)
     favButton:HookScript("OnLeave", function(btn)
         if not page.currentFavorite then btn.icon:SetAlpha(0.55) end
     end)
-    activity:SetPoint("RIGHT", hint, "LEFT", -42, 0)
+    activity:SetPoint("RIGHT", count, "LEFT", -42, 0)
     page.favNav, page.favButton = favNav, favButton
 
     local function MemberColumnMin()
@@ -777,13 +802,35 @@ UI.Pages.find = function(host, container, ctx)
                 page:Apply({ sort = colToSort[key], sortDescending = descending })
             end
         end,
-        onLayout = function()
+        onLayout = function(control)
+            if control and type(control.buttons) == "table" then
+                local edge = (theme.tableHandleWidth or 10) / 2
+                for index, def in ipairs(control.definitions) do
+                    local button, cell = control.buttons[index], control.columns[def.key]
+                    local left = index == 1 and 0 or edge
+                    local right = index == #control.definitions and 0 or edge
+                    button:SetPoint("TOPLEFT", cell.x + left, 0)
+                    button:SetWidth(math.max(1, cell.width - left - right))
+                    button.label:SetPoint("LEFT", (theme.tablePadding or 6) - left, 0)
+                end
+            end
             if list then
                 for _, row in ipairs(list.rows) do page:LayoutRow(row) end
             end
         end,
     })
     header:SetPoint("TOPLEFT", 24, -184)
+    if type(header.buttons) == "table" then
+        for index, button in ipairs(header.buttons) do
+            if not columns[index].sortable then button:EnableMouse(false) end
+            if index < #columns then
+                local divider = header.handles[index]:CreateTexture(nil, "BACKGROUND")
+                divider:SetSize(1, 12)
+                divider:SetPoint("CENTER")
+                divider:SetColorTexture(1, 1, 1, .16)
+            end
+        end
+    end
     header:SetState(A.Appearance:GetTableState("findResults"))
     list = C.List(main, 640, 1, 53, function(id, button, row) page:Select(id, button, row) end)
     page.list = list
@@ -791,10 +838,22 @@ UI.Pages.find = function(host, container, ctx)
     list:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
     list:SetStyle({ singleLine = true, alternateRows = true, selectionFill = false, selectionMark = false, radius = 8 })
     local empty = Text(ctx, main, "", "font24", "muted")
-    empty:SetPoint("CENTER", list, "CENTER", 0, 32)
+    empty:SetPoint("CENTER", list, "CENTER", 0, 30)
     local search = C.Button(main, UI:T("search"), 144, function() page:Search() end,
         { variant = "primary", height = 40 })
-    search:SetPoint("TOP", empty, "BOTTOM", 0, -24)
+    local sideWidth, actionGap = 120, 10
+    local searchOffset
+    local create = C.Button(main, UI:T("create"), sideWidth, function() host:Open("create") end, { variant = "tonal", height = 40 })
+    create:SetPoint("LEFT", search, "RIGHT", actionGap, 0)
+    local reset = C.Button(main, UI:T("resetFind"), sideWidth, function()
+        input.box:ClearFocus()
+        page:Apply({ keyword = "", minLevel = false, maxLevel = false, minMembers = false, maxMembers = false,
+            tank = false, healer = false, dps = false, soloRole = {}, includedClasses = {}, onlySelectedDungeons = false,
+            friendsOnly = false, guildOnly = false, sameClass = false, sameClassRole = false, sameClassRoleTarget = false,
+            rolesMode = "any", selectedActivities = {}, selectedGroups = {} })
+        page:Search(nil, true)
+    end, { variant = "tonal", height = 40 })
+    reset:SetPoint("RIGHT", search, "LEFT", -actionGap, 0)
 
     local actOrdered, actMatched, actOthers, actSeen = {}, {}, {}, {}
 
@@ -904,11 +963,11 @@ UI.Pages.find = function(host, container, ctx)
         local show = isLychee == true
         if row._titleX == titleCell.x and row._titleW == titleCell.width and row._titleLychee == show then return end
         row._titleX, row._titleW, row._titleLychee = titleCell.x, titleCell.width, show
-        local inset = show and 38 or 12
+        local inset = 10
         if row.lycheeBadge then
             if show then
                 row.lycheeBadge:ClearAllPoints()
-                row.lycheeBadge:SetPoint("LEFT", row, "LEFT", titleCell.x + 8, 0)
+                row.lycheeBadge:SetPoint("LEFT", row, "LEFT", titleCell.x + titleCell.width - 32, 0)
                 row.lycheeBadge:Show()
             else
                 row.lycheeBadge:Hide()
@@ -916,7 +975,7 @@ UI.Pages.find = function(host, container, ctx)
         end
         label:ClearAllPoints()
         label:SetPoint("LEFT", row, "LEFT", titleCell.x + inset, 0)
-        label:SetWidth(math.max(1, titleCell.width - inset - 6))
+        label:SetWidth(math.max(1, titleCell.width - inset - (show and 36 or 6)))
     end
 
     function page:LayoutRow(row)
@@ -925,7 +984,13 @@ UI.Pages.find = function(host, container, ctx)
             if label and entry.key ~= "title" then
                 local inset, reserved = 6, 6
                 label:ClearAllPoints()
-                label:SetPoint("LEFT", row, "LEFT", cell.x + inset, 0)
+                if entry.key == "age" then
+                    row.action:SetPoint("LEFT", row, "LEFT", cell.x + inset, 0)
+                    row.action:SetWidth(math.max(1, cell.width - inset - reserved))
+                    label:SetPoint("CENTER", row.action)
+                else
+                    label:SetPoint("LEFT", row, "LEFT", cell.x + inset, 0)
+                end
                 if entry.key ~= "leader" then
                     label:SetWidth(math.max(1, cell.width - inset - reserved))
                 end
@@ -945,10 +1010,8 @@ UI.Pages.find = function(host, container, ctx)
             RenderActivityCell(row, current)
         end
         local memberCell = header.columns.members
-        local mScale = (A:GetSetting("memberIconScale") or 100) / 100
-        local squadY = A:GetSetting("memberLeaderMark") ~= false and -math.min(7, math.max(3, math.floor(3 + (mScale - 1) * 6 + 0.5))) or 0
         row.squad:ClearAllPoints()
-        row.squad:SetPoint("LEFT", row, "LEFT", memberCell.x + 5, squadY)
+        row.squad:SetPoint("LEFT", row, "LEFT", memberCell.x + 5, 0)
         row.squad:SetAvailableWidth(math.max(40, memberCell.width - 10))
     end
 
@@ -987,11 +1050,13 @@ UI.Pages.find = function(host, container, ctx)
     function page:InitRow(row)
         row.title:Hide()
         row.meta:Hide()
+        local action = CreateFrame("Button", nil, row)
+        row.action = action
         row.cells = {}
         for _, entry in ipairs(columns) do
             if entry.key ~= "activities" then
                 local color = entry.key == "age" and "muted" or "text"
-                local label = Text(ctx, row, "", "font16", color)
+                local label = Text(ctx, entry.key == "age" and action or row, "", entry.key == "leader" and "font14" or "font16", color)
                 C.SetLineHeight(label, "line22", true)
                 label:SetJustifyH(entry.align or "LEFT")
                 row.cells[entry.key] = label
@@ -1019,10 +1084,6 @@ UI.Pages.find = function(host, container, ctx)
             if self.tooltipRow == row then UI:HideTooltip(false) end
         end)
         row.titleHit = titleHit
-        local action = CreateFrame("Button", nil, row)
-        row.action = action
-        action:SetPoint("LEFT", row.cells.age)
-        action:SetPoint("RIGHT", row.cells.age)
         action:SetHeight(36)
         action:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         action:SetScript("OnEnter", function()
@@ -1173,8 +1234,8 @@ UI.Pages.find = function(host, container, ctx)
         local isSandbox = self.group and self.group.isSandbox == true
         favButton:SetShown(not isSandbox)
         if isSandbox then return end
-        local maxW = (hint:GetLeft() and activity:GetLeft())
-            and math.max(40, hint:GetLeft() - activity:GetLeft() - 40)
+        local maxW = (count:GetLeft() and activity:GetLeft())
+            and math.max(40, count:GetLeft() - activity:GetLeft() - 40)
             or 260
         local textW = math.min(maxW, math.ceil(C.MeasureTextWidth(activity)))
         favButton:ClearAllPoints()
@@ -1184,7 +1245,7 @@ UI.Pages.find = function(host, container, ctx)
     function page:LayoutResultsArea()
         activity:ClearAllPoints()
         activity:SetPoint("TOPLEFT", 24, -144)
-        activity:SetPoint("RIGHT", hint, "LEFT", -42, 0)
+        activity:SetPoint("RIGHT", count, "LEFT", -42, 0)
         self:PositionFavButton()
         header:ClearAllPoints()
         header:SetPoint("TOPLEFT", 24, -184)
@@ -1196,8 +1257,33 @@ UI.Pages.find = function(host, container, ctx)
     local function FitIntent(available)
         if not available then return end
         local intentVal = page.cachedFilters and page.cachedFilters.intent or "team"
-        local reserve = intentVal == "lychee" and (page.applyWidth or 320) or (intentVal == "solo" and 326 or 274)
-        local width = math.min(336, math.max(276, available - reserve))
+        local compact = available < 620
+        if page.compactRoles ~= compact then
+            page.compactRoles = compact
+            local step = compact and 41 or 51
+            soloRole:SetWidth(step * 4 + 4)
+            for index, button in ipairs(soloRole.buttons) do
+                button:SetWidth(step - 4)
+                button:SetPoint("LEFT", 4 + (index - 1) * step, 0)
+                if not button.value then button.label:SetWidth(step - 5) end
+            end
+        end
+        local reserve = intentVal == "lychee" and (page.applyWidth or 340)
+            or intentVal == "solo" and (compact and 296 or 336)
+            or (available >= 640 and 358 or 284)
+        myPrefix:SetShown(intentVal == "team" and available >= 640)
+        local width = math.min(336, math.max(212, available - reserve))
+        local icons = width >= 302
+        if page.intentIcons ~= icons then
+            page.intentIcons = icons
+            for _, button in ipairs(intent.buttons) do
+                if button.icon then
+                    button.icon:SetShown(icons)
+                    button.label:SetPoint("CENTER", icons and 10 or 0, 0)
+                    C.SetFont(button.label, icons and "font14" or "font12")
+                end
+            end
+        end
         if page.intentWidth ~= width then
             page.intentWidth = width
             intent:SetWidth(width)
@@ -1293,6 +1379,11 @@ UI.Pages.find = function(host, container, ctx)
             end, function(key)
                 (host.sandboxGroup or A.FindPreferences):RemoveFavorite(key)
                 self:RefreshFavorites()
+            end, function(open)
+                favNav:SetActive(open)
+                for _, button in ipairs(self.categoryButtons) do
+                    button:SetActive(not open and button.category == self.category)
+                end
             end)
         end
         favPicker:Open(anchor)
@@ -1357,7 +1448,16 @@ UI.Pages.find = function(host, container, ctx)
 
     function page:SetRailCollapsed(collapsed, animate)
         self.collapsed = collapsed
-        if host.dockWidth and (self.width or 0) < 970 then collapsed = true end
+        if host.dockWidth and self.width and self.width < 970 then collapsed = true end
+        if self.compactRail ~= collapsed then
+            self.compactRail = collapsed
+            toggle.icon:SetTexture(collapsed and expandIcon or sidebarIcon)
+            toggle.icon:SetSize(collapsed and 16 or 22, collapsed and 16 or 22)
+        end
+        if host.brandTitle and host.compactBrand ~= collapsed then
+            host.compactBrand = collapsed
+            host:LayoutHeader()
+        end
         ctx.Motion:Rect(rail, 0, 0, collapsed and 48 or 208, self.height or container:GetHeight(), animate and .18 or 0)
     end
 
@@ -1442,23 +1542,35 @@ UI.Pages.find = function(host, container, ctx)
         return n
     end
 
+    function page:SyncCount()
+        if not self.visible then return end
+        ctx:SetText(count, self.filtered and UI:T("matchCount", self.matched, self.total)
+            or UI:T(self.cachedFilters.intent == "solo" and "soloCount" or "teamCount", self.matched))
+    end
+
     function page:SyncPreferences()
         local current = self.group:GetFilters()
         self.cachedFilters = current
         local modeText = UI:T(current.searchMode == "leader" and "leader" or "searchModeTitle")
         ctx:SetText(mode.label, modeText)
-        mode:SetWidth(math.max(52, math.ceil(C.MeasureTextWidth(mode.label)) + 20))
+        mode:SetWidth(math.max(64, math.ceil(C.MeasureTextWidth(mode.label)) + 28))
         local activeFilters = CountActiveFilters(current, self.category)
         local filterText = activeFilters > 0 and (UI:T("filters") .. " " .. activeFilters) or UI:T("filters")
         ctx:SetText(filters.label, filterText)
-        filters:SetWidth(math.max(72, math.ceil(C.MeasureTextWidth(filters.label)) + 36))
+        filters:SetWidth(math.max(64, math.ceil(C.MeasureTextWidth(filters.label)) + 30))
         filters:SetActive(activeFilters > 0)
         local sortCol = sortToCol[current.sort]
         local sortDesc = current.sort == "oldest" or (current.sort ~= "newest" and current.sortDescending == true)
         if header.state.sortKey ~= sortCol or header.state.descending ~= sortDesc then
             header:SetSort(sortCol, sortDesc, false)
         end
-        input:SetPlaceholder(UI:T(current.searchMode == "leader" and "searchByLeader" or "searchByActivity"))
+        local soloMode = current.intent == "solo"
+        if header.labels then
+            ctx:SetText(header.labels.title, UI:T(soloMode and "soloTitle" or "groupTitle"))
+            ctx:SetText(header.labels.leader, UI:T(soloMode and "playerNameShort" or "leader"))
+        end
+        self.filtered = activeFilters > 0 or (current.keyword or "") ~= "" or next(current.selectedActivities) ~= nil or next(current.selectedGroups) ~= nil
+        input:SetPlaceholder(UI:T(current.searchMode == "leader" and "searchByLeader" or soloMode and "soloQuery" or "searchByActivity"))
         if not input.box:HasFocus() then input.box:SetText(current.keyword) end
         clear:SetShown(current.keyword ~= "" or input.box:GetText() ~= "")
         local intentVal = current.intent or "team"
@@ -1468,7 +1580,7 @@ UI.Pages.find = function(host, container, ctx)
         soloRole:Sync(current)
         local savedRoles, canTank, canHealer, canDPS = ReadSavedApplyRoles(self.group)
         myRoles:Sync(savedRoles, canTank, canHealer, canDPS)
-        ctx:SetText(template.label, UI:T(solo and "inviteTemplate" or "whisperTemplate"))
+        ctx:SetText(template.label, UI:T("whisperTemplate"))
         FitIntent(self.intentAvailable)
         soloRole:SetShown(solo)
         myRoles:SetShown(not solo and not lychee)
@@ -1476,9 +1588,9 @@ UI.Pages.find = function(host, container, ctx)
         applyRoleButton:SetShown(lychee)
         autoAccept:SetShown(lychee)
         autoApply:SetShown(lychee)
-        hint:SetShown(lychee)
         self:SyncScope(current)
-        if drawer and drawer:IsOpen() then drawer:Sync(self.category, current, self.visible) end
+        self:SyncCount()
+        if drawer and drawer:IsOpen() then drawer:Sync(self.category, current, self.matched) end
     end
 
     function page:Apply(changes)
@@ -1521,11 +1633,21 @@ UI.Pages.find = function(host, container, ctx)
         elseif state == "failed" or state == "throttled" then message = self.group:GetSearchError()
         elseif state == "idle" then message = UI:PageText("startSearch")
         elseif (self.visible or 0) == 0 then
-            message = (self.total or 0) > 0 and UI:T("noFilteredResults") or UI:PageText("noListings")
+            message = self.filtered and (self.total or 0) > 0 and UI:T("noFilteredResults")
+                or self.cachedFilters and self.cachedFilters.intent == "solo" and UI:T("noSolo") or UI:PageText("noListings")
         end
         ctx:SetText(empty, message or "")
         empty:SetShown(message ~= nil)
-        search:SetShown(state == "idle" or state == "failed" or state == "throttled" or (state == "done" and not syncing and pending))
+        local noRows = state == "done" and not busy and (self.visible or 0) == 0
+        local offset = noRows and not self.filtered and -(sideWidth + actionGap) / 2 or 0
+        if searchOffset ~= offset then
+            searchOffset = offset
+            search:SetPoint("TOP", empty, "BOTTOM", offset, -18)
+        end
+        create:SetShown(noRows)
+        reset:SetShown(noRows and self.filtered == true)
+        ctx:SetText(search.label, UI:T(noRows and "refresh" or "search"))
+        search:SetShown(noRows or state == "idle" or state == "failed" or state == "throttled" or (state == "done" and not syncing and pending))
         header:SetShown(state == "done" and not syncing and (self.visible or 0) > 0)
         list:SetShown(state == "done" and not syncing and (self.visible or 0) > 0)
     end
@@ -1535,14 +1657,20 @@ UI.Pages.find = function(host, container, ctx)
         if not self.cachedFilters then self.cachedFilters = self.group:GetFilters() end
         local ids = self.ids
         local countRows = #view.rows
-        for index = 1, countRows do ids[index] = view.rows[index].id end
+        local matched = 0
+        for index = 1, countRows do
+            local result = view.rows[index]
+            ids[index] = result.id
+            if not result.filterMismatch then matched = matched + 1 end
+        end
+        self.matched = matched
         for index = countRows + 1, #ids do ids[index] = nil end
         changedKeys = changedKeys or view.changedKeys
-        self.rows, self.visible, self.total = view.byID, countRows, view.total
+        self.rows, self.visible, self.total = view.byID, countRows, view.modeTotal or countRows
         self:UpdateStatus()
         if full then list:SetItems(ids, Render) else list:SetItems(ids, Render, changedKeys) end
-        ctx:SetText(count, UI:PageText("resultCount", self.visible, self.total or 0))
-        if drawer and drawer:IsOpen() then drawer:Sync(self.category, self.cachedFilters, self.visible) end
+        self:SyncCount()
+        if drawer and drawer:IsOpen() then drawer:Sync(self.category, self.cachedFilters, self.matched) end
         if self.tooltipRow then
             local row = self.tooltipRow
             if not (UI.Tooltip and UI.Tooltip:IsOwned(row)) then
@@ -1733,7 +1861,7 @@ UI.Pages.find = function(host, container, ctx)
         local widthChanged = self.width ~= width
         if not heightChanged and not widthChanged then return end
         self.width, self.height = width, height
-        if heightChanged or widthChanged and (host.dockWidth or self.railWidth == 48 and not self.collapsed) then
+        if heightChanged or widthChanged then
             self:SetRailCollapsed(self.collapsed, false)
             self:LayoutResultsArea()
         end

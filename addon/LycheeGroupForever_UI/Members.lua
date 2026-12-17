@@ -25,27 +25,35 @@ local function GetMarkTextures()
     return markTextures
 end
 
-local function AcquireNotePill(frame, context, size)
-    local pill = frame.icons.note
-    local label = UI:T("noteTag")
-    if not pill then
-        pill = CreateFrame("Frame", nil, frame)
-        pill:EnableMouse(false)
-        pill:SetHeight(math.max(18, size))
-        context.C.Panel(pill, "surfaceHigh", 5)
-        pill.label = context.C.Text(pill, label, "font12", "muted")
-        pill.label:SetPoint("CENTER")
-        pill._noteText = nil
-        frame.icons.note = pill
+local function ShowNote(icon)
+    local text = icon:GetParent().noteReason
+    if text and text ~= "" then UI:ShowHintTooltip(icon, UI:T("noteTag"), text) end
+end
+
+local function HideNote(icon)
+    if UI.Tooltip:IsOwned(icon) then UI:HideTooltip(true) end
+end
+
+function Members:NoteIcon(parent, size)
+    local icon = CreateFrame("Frame", nil, parent)
+    icon:SetSize(size, size)
+    local cover = icon:CreateTexture(nil, "ARTWORK")
+    cover:SetColorTexture(1, 0.76, 0.35, 1)
+    cover:SetPoint("TOPLEFT", 1, -1)
+    cover:SetPoint("BOTTOMRIGHT", -1, 1)
+    local spine = icon:CreateTexture(nil, "OVERLAY")
+    spine:SetColorTexture(0.43, 0.25, 0.10, 1)
+    spine:SetWidth(1)
+    spine:SetPoint("TOPLEFT", 4, -1)
+    spine:SetPoint("BOTTOMLEFT", 4, 1)
+    for i = 1, 2 do
+        local line = icon:CreateTexture(nil, "OVERLAY")
+        line:SetColorTexture(0.43, 0.25, 0.10, 1)
+        line:SetHeight(1)
+        line:SetPoint("TOPLEFT", 6, -2 - i * 3)
+        line:SetPoint("TOPRIGHT", -3, -2 - i * 3)
     end
-    if pill._noteText ~= label then
-        pill._noteText = label
-        context:SetText(pill.label, label)
-        local w = pill.label.GetStringWidth and math.ceil(pill.label:GetStringWidth()) or 24
-        pill._markWidth = math.max(30, w + 10)
-        pill:SetWidth(pill._markWidth)
-    end
-    return pill, pill._markWidth or 34
+    return icon
 end
 
 local function LayoutMarks(frame, bnet, friend, guild, hasNote, lychee)
@@ -69,7 +77,17 @@ local function LayoutMarks(frame, bnet, friend, guild, hasNote, lychee)
         local item, itemW
         if active then
             if kind == "note" then
-                item, itemW = AcquireNotePill(frame, context, size)
+                item = frame.icons.note
+                if not item then
+                    item = Members:NoteIcon(frame, size)
+                    if frame.groupMarks then
+                        item:EnableMouseMotion(true)
+                        item:SetScript("OnEnter", ShowNote)
+                        item:SetScript("OnLeave", HideNote)
+                    end
+                    frame.icons.note = item
+                end
+                itemW = size
             else
                 item = frame.icons[kind]
                 if not item then
@@ -114,7 +132,7 @@ end
 function Members:ClearMarks(frame)
     if not frame then return end
     for _, icon in pairs(frame.icons) do icon:Hide() end
-    frame.markWidth = 0
+    frame.markWidth, frame.noteReason = 0, nil
     frame:Hide()
 end
 
@@ -129,6 +147,7 @@ function Members:BindGroupMarks(frame, record)
     local friend = showRel and ((record.numCharFriends or 0) > 0 or record.isCharFriend == true or (record.isFriend == true and not bnet))
     local guild = showRel and (record.isGuildMate == true or (record.numGuildMates or 0) > 0)
     local hasNote = showNote and (record.noteType ~= nil or (type(record.noteReason) == "string" and record.noteReason ~= ""))
+    frame.groupMarks, frame.noteReason = true, record.noteReason
     return LayoutMarks(frame, bnet, friend, guild, hasNote, false)
 end
 
@@ -208,7 +227,11 @@ local function SetSlot(slot, member, role, size, badgeSize, leaderKey, theme, wa
             slot.role:SetPoint("CENTER", slot.icon, "CENTER", 0, 0)
         end
         slot.role:SetDesaturated(not occupied)
-        slot.role:SetAlpha(occupied and 1 or .34)
+    end
+    local alpha = occupied and 1 or role == "DAMAGER" and .70 or .54
+    if slot.roleAlpha ~= alpha then
+        slot.roleAlpha = alpha
+        slot.role:SetAlpha(alpha)
     end
     if occupied then UI:SetMemberIcon(slot.icon, member) end
     slot.icon:SetShown(occupied)
@@ -224,20 +247,20 @@ function Members:CreateRoster(parent, size, gap)
     gap = context:ResolveValue(gap or "rosterGap")
     local badgeSize = math.max(theme.rosterRoleSize, math.floor(size * 0.46 + 0.5))
     local crownSize = theme.memberCrownSize or 14
-    local crownGap = theme.memberCrownGap or 1
+    local crownGap = -4
     local frame = CreateFrame("Frame", nil, parent)
     local baseWidth = size * 5 + gap * 4
-    frame:SetSize(baseWidth, size + 1)
+    frame:SetSize(baseWidth, 52)
     frame.baseWidth = baseWidth
     local content = CreateFrame("Frame", nil, frame)
-    content:SetSize(baseWidth, size + 1)
+    content:SetSize(baseWidth, size + crownSize + crownGap + 1)
     content:SetPoint("CENTER", frame, "CENTER", 0, 0)
     frame.content = content
     frame.slots, frame.counts, frame.elementSlots = {}, {}, { root = frame }
     local slots, counts = frame.slots, frame.counts
     for index = 1, 5 do
         local icon = C.GameIcon(content, size)
-        icon:SetPoint("TOPLEFT", (index - 1) * (size + gap), 0)
+        icon:SetPoint("BOTTOMLEFT", (index - 1) * (size + gap), 1)
         local role = C.Icon(content, badgeSize)
         role:SetDrawLayer("OVERLAY", 2)
         local leader = C.Icon(content, crownSize)
@@ -249,17 +272,19 @@ function Members:CreateRoster(parent, size, gap)
         frame.elementSlots["member:" .. index], frame.elementSlots["memberRole:" .. index] = icon, role
     end
     for index, role in ipairs(roles) do
-        local icon = C.Icon(content, theme.rosterCountIconSize)
-        icon:SetPoint("LEFT", (index - 1) * theme.rosterCountStride, 0)
+        local icon = C.Icon(content, 14)
+        icon:SetPoint("LEFT", 40 + (index - 1) * 32, 0)
         UI:SetRoleIcon(icon, role)
-        local label = C.Text(content, "", "font14", "text")
-        label:SetPoint("LEFT", icon, "RIGHT", theme.rosterCountGap, 0)
+        local label = C.Text(content, "", "font12", "text")
+        label:SetPoint("LEFT", icon, "RIGHT", 1, 0)
         counts[index] = { icon = icon, text = label, role = role }
         frame.elementSlots["countIcon:" .. role], frame.elementSlots["countText:" .. role] = icon, label
     end
-    local totalText = C.Text(content, "", "font14", "text", baseWidth)
+    local raidToggle = CreateFrame("Button", nil, content)
+    raidToggle:SetAllPoints(content)
+    local totalText = C.Text(raidToggle, "", "font12", "text", 40)
     totalText:SetJustifyH("CENTER")
-    totalText:SetPoint("CENTER", content, "CENTER", 0, 0)
+    totalText:SetPoint("LEFT", content, "LEFT", 0, 0)
     totalText:Hide()
     local function ApplyRaidDisplay()
         local showTotal = frame.showTotal == true
@@ -267,10 +292,11 @@ function Members:CreateRoster(parent, size, gap)
             item.icon:SetShown(not showTotal)
             item.text:SetShown(not showTotal)
         end
-        totalText:SetShown(showTotal)
+        totalText:ClearAllPoints()
+        totalText:SetPoint(showTotal and "CENTER" or "LEFT", content, showTotal and "CENTER" or "LEFT", 0, 0)
+        totalText:SetWidth(showTotal and baseWidth or 40)
+        totalText:Show()
     end
-    local raidToggle = CreateFrame("Button", nil, content)
-    raidToggle:SetAllPoints(content)
     raidToggle:RegisterForClicks("LeftButtonUp")
     raidToggle:SetScript("OnClick", function()
         if frame.isParty then return end
@@ -283,7 +309,7 @@ function Members:CreateRoster(parent, size, gap)
     local function ApplyScale()
         local width = frame._availWidth
         local wantScale = frame.isParty ~= false and ((A:GetSetting("memberIconScale") or 100) / 100) or 1
-        local scale = wantScale
+        local scale = math.min(wantScale, 51 / (size + crownSize + crownGap + 1))
         if width and width > 0 and frame.baseWidth * scale > width then
             scale = math.max(0.6, width / frame.baseWidth)
         end
@@ -291,7 +317,7 @@ function Members:CreateRoster(parent, size, gap)
             frame._scale = scale
             content:SetScale(scale)
             local scaledCrown = math.min(crownSize, 15 / scale)
-            local scaledGap = crownGap / scale
+            local scaledGap = crownGap
             for _, slot in ipairs(slots) do
                 slot.leader:SetSize(scaledCrown, scaledCrown)
                 slot.leader:ClearAllPoints()
@@ -328,7 +354,10 @@ function Members:CreateRoster(parent, size, gap)
                 if type(v) == "number" then sum = sum + v end
             end
             local total = countMembers or (sum > 0 and sum) or (#members > 0 and #members)
-            context:SetText(totalText, total and (tostring(total) .. " / " .. tostring(maximum)) or "—")
+            if self.total ~= total or self.maximum ~= maximum then
+                self.total, self.maximum = total, maximum
+                context:SetText(totalText, total and (tostring(total) .. "/" .. tostring(maximum)) or "—")
+            end
             raidToggle:Show()
             ApplyRaidDisplay()
             for _, slot in ipairs(slots) do HideSlot(slot) end

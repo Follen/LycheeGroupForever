@@ -42,24 +42,30 @@ function UI:NewPresetsDrawer(parent, ctx, getDraft, applyPreset, onToggle)
         { variant = "tonal", height = 36, radius = 12 })
     save:SetPoint("BOTTOMRIGHT", 0, 0)
     name:SetPoint("RIGHT", save, "LEFT", -8, 0)
+    local function SyncSave()
+        local ready = drawer.enabled and name.box:GetText():find("%S") ~= nil
+        save:SetAvailable(ready == true)
+        save:SetPrimary(ready == true)
+    end
+    name.box:HookScript("OnTextChanged", SyncSave)
     name.box:SetScript("OnEnterPressed", function() drawer:Save() end)
 
     local empty = C.Text(body, UI:PageText("noPresets"), "font13", "dim", 248, "line20")
     empty:SetPoint("TOPLEFT", 4, -6)
-    local list = C.List(body, 256, 152, 52, function(id, button)
+    local rowHeight = UI.Components.savedActivityRowHeight
+    local list = C.List(body, 256, 152, rowHeight, function(id, button)
         if button == "LeftButton" then drawer:Apply(id) end
     end)
     list:SetPoint("TOPLEFT", 0, 0)
     list:SetStyle({ selectionFill = false, selectionMark = false, alternateRows = false, radius = 8 })
     list:SetRowInitializer(function(row)
-        row.title:SetWidth(180)
-        row.meta:SetWidth(180)
         row.remove = C.IconButton(row, "close", 28, function()
             if not drawer.enabled then return end
             local ok = drawer.group:RemoveCreationPreset(row.key)
             if not ok then drawer:Refresh() end
-        end, { variant = "text", selectionFill = false, iconSize = 12, radius = 8 })
+        end, { variant = "tonal", selectionFill = false, iconSize = 12, radius = 8 })
         row.remove:SetPoint("RIGHT", -4, 0)
+        UI.Components.LayoutSavedActivity(C, row, 12, row.remove)
         row.remove:SetEnabled(drawer.enabled == true)
     end)
 
@@ -70,7 +76,7 @@ function UI:NewPresetsDrawer(parent, ctx, getDraft, applyPreset, onToggle)
     end
 
     function drawer:Save()
-        if not self.group or not self.enabled then return end
+        if not self.group or not self.enabled or not name.box:GetText():find("%S") then return end
         local data = getDraft()
         data.label = name.box:GetText()
         local ok, value = self.group:SaveCreationPreset(data)
@@ -86,9 +92,12 @@ function UI:NewPresetsDrawer(parent, ctx, getDraft, applyPreset, onToggle)
     end
 
     function drawer:Refresh()
-        if not self.group or not self.open then return end
+        if not self.group then return end
+        local entries = self.group:GetCreationPresets()
+        ctx:SetText(toggle.label, UI:PageText("presets") .. " · " .. #entries)
+        if not self.open then return end
         local ids, presets = {}, {}
-        for index, preset in ipairs(self.group:GetCreationPresets()) do
+        for index, preset in ipairs(entries) do
             ids[index], presets[preset.id] = preset.id, preset
         end
         self.presets = presets
@@ -124,16 +133,17 @@ function UI:NewPresetsDrawer(parent, ctx, getDraft, applyPreset, onToggle)
         self.expandedHeight = math.max(200, math.min(288, math.floor((totalHeight or 600) * 0.44)))
         frame:SetHeight(self:GetHeight())
         if self.open then
-            list:SetViewport(math.max(52, self.expandedHeight - 120))
+            list:SetViewport(math.max(rowHeight, self.expandedHeight - 120))
         end
     end
 
     function drawer:SetEnabled(enabled)
-        save:SetEnabled(enabled)
+        self.enabled = enabled
+        SyncSave()
+        name:SetAlpha(enabled and 1 or .5)
         name.box:SetEnabled(enabled)
         list:SetAlpha(enabled and 1 or .5)
         for _, row in ipairs(list.rows) do row.remove:SetEnabled(enabled) end
-        self.enabled = enabled
     end
 
     function drawer:Enter(group)

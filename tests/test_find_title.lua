@@ -35,16 +35,24 @@ local function Components(rendered)
     local C = {
         Button = Control, IconButton = Control, Navigation = Control, Edit = Control, Check = Control,
         Panel = Noop, Text = Widget, Icon = Widget, GameIcon = Widget, Glyph = Widget,
-        SetLineHeight = Noop, InvalidateLayout = Noop, MeasureTextWidth = widget.GetStringWidth,
+        SetFont = Noop, SetLineHeight = Noop, InvalidateLayout = Noop, MeasureTextWidth = widget.GetStringWidth,
     }
     function C.Segmented() local w = Widget(); w.buttons = { Widget(), Widget(), Widget() }; return w end
-    function C.TableHeader(_, definitions)
+    function C.TableHeader(_, definitions, options)
         local header, x = Widget(), 0
-        header.columns = {}
-        for _, column in ipairs(definitions) do
+        header.columns, header.definitions, header.buttons, header.handles = {}, definitions, {}, {}
+        for i, column in ipairs(definitions) do
+            local button = Control()
+            function button:SetPoint(_, left) self.left = left end
+            function button:SetWidth(width) self.width = width end
+            button.EnableMouse = Noop
+            header.buttons[i] = button
+            header.handles[i] = { CreateTexture = function() return { SetSize = Noop, SetPoint = Noop, SetColorTexture = Noop } end }
             header.columns[column.key] = { x = x, width = column.width }
             x = x + column.width
         end
+        C.header = header
+        function header:Paint() options.onLayout(self) end
         return header
     end
     function C.List()
@@ -75,6 +83,7 @@ return function(eq, fixture)
     local A = load("Libs/LycheeUI/Core", "Locale", "Core/Events", "Core/Registry", "Core/Loader", "Platform/Compat",
         "Platform/Identity", "Platform/WorldData", "Configuration", "FindPreferences", "Core", "Presentation")
     env.CreateFrame = Widget
+    widget.CreateTexture, widget.SetColorTexture = Widget, Noop
     env.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
     local rendered = {}
     local theme = { media = "", text = { 1, 1, 1, 1 }, muted = { 0.5, 0.5, 0.5, 1 }, dim = { 0.4, 0.4, 0.4, 1 } }
@@ -118,6 +127,12 @@ return function(eq, fixture)
     local host = { Element = Noop, overlays = { HasModal = Noop } }
     local page = A.UI.Pages.find(host, Widget(), ctx)
     page.group, page.category = group, 2
+    local header = ctx.C.header
+    header:Paint()
+    for index = 2, #header.buttons do
+        local prev = header.buttons[index - 1]
+        eq(header.buttons[index].left - prev.left - prev.width, 10, "column drag handles have dedicated space")
+    end
     local syncing = true
     function group:IsResultsSyncing() return syncing end
     page.visible, page.total = 0, 0
@@ -311,7 +326,7 @@ return function(eq, fixture)
     env.UIParent = Widget()
     env.GetCursorPosition = function() return 10, 20 end
     widget.SetFrameStrata, widget.EnableMouse, widget.SetScrollChild, widget.EnableMouseWheel = Noop, Noop, Noop, Noop
-    widget.CreateTexture, widget.SetColorTexture, widget.GetRect = Widget, Noop, Noop
+    widget.GetRect = Noop
     widget.RegisterEvent, widget.UnregisterEvent, widget.IsVisible = Noop, Noop, widget.IsShown
     function widget:GetEffectiveScale() return 1 end
     function widget:GetWidth() return 1024 end
@@ -417,7 +432,8 @@ return function(eq, fixture)
     eq(squad.slots[2].role:IsShown(), true, "remaining party healer slot shown dimmed")
     eq(squad.slots[2].role._role, "HEALER")
     eq(squad.slots[2].role.desaturated, true, "empty party role placeholder is desaturated")
-    eq(squad.slots[2].role.alpha, 0.34, "empty party role placeholder uses dim alpha")
+    eq(squad.slots[2].role.alpha, 0.54, "empty party role placeholder uses dim alpha")
+    eq(squad.slots[5].role.alpha, 0.70, "empty damage role remains readable after slot reuse")
     eq(squad.slots[5].role:IsShown(), true, "all 5 party seats populated")
 
     local soloRaid = {
@@ -427,6 +443,7 @@ return function(eq, fixture)
     }
     squad:Update(nil, soloRaid.rosterCounts, 10, nil, "p3", 1, 103, soloRaid)
     eq(squad.isParty, false, "10-man listing uses raid count layout")
+    eq(squad.totalText:IsShown(), true, "raid size is visible beside roles")
     eq(squad.counts[1].icon:IsShown(), true, "raid counts shown for 10-man listing")
     eq(squad.raidToggle:IsShown(), true, "raid toggle shown for 10-man listing")
 
@@ -443,7 +460,8 @@ return function(eq, fixture)
     eq(squad.slots[3].role:IsShown(), true, "recycled party slot restores empty healer placeholder")
     eq(squad.slots[3].role._role, "HEALER")
     eq(squad.slots[3].role.desaturated, true, "empty party role placeholder is desaturated")
-    eq(squad.slots[3].role.alpha, 0.34, "empty party role placeholder uses dim alpha")
+    eq(squad.slots[3].role.alpha, 0.54, "empty party role placeholder uses dim alpha")
+    eq(squad.slots[5].role.alpha, 0.70, "empty damage role remains readable after slot reuse")
     eq(squad.slots[5].role:IsShown(), true, "all 5 party seats populated")
 
     local tipSolo = {

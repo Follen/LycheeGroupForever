@@ -111,7 +111,7 @@ local function Results(g)
         { rosterCounts = { TANK = 3, HEALER = 8, DAMAGER = 20, TANK_REMAINING = 1, HEALER_REMAINING = 2, DAMAGER_REMAINING = 6 } })
     Add(10, 901, L("Our evening run", "晚间固定队"), 2, { party = { 1 }, hasSelf = true, isLychee = true })
     Add(9, 904, L("One healer, then go", "来奶就开"), 4, { party = { 1, 4, 7 } })
-    Add(8, 905, L("Stairs and mallet quests", "百人斩加锤子任务"), 2, { party = { 7 }, level = 48, filterMismatch = true })
+    Add(8, 905, L("Stairs and mallet quests", "百人斩加锤子任务"), 2, { party = { 7 }, level = 48 })
     local names = {
         L("Elara Moon", "月影 灵歌"), L("Bram Dawn", "执剑 晓光"), L("Gale Mist", "寒潮 云雾"),
         L("Aiden Ash", "苏野 灰烬"), L("Nora Pine", "清风 松林"), L("Toren Snow", "霜叶 白雪"),
@@ -210,7 +210,7 @@ local function Matches(row, f)
         if not any then return false end
     end
     if f.keyword == "" then return true end
-    local text = f.searchMode == "leader" and row.leaderName or row.fullActivityName .. " " .. row.comment
+    local text = f.searchMode == "leader" and row.leaderName or row.fullActivityName .. " " .. row.comment .. (row.isSolo and " " .. row.leaderName or "")
     return text:lower():find(f.keyword:lower(), 1, true) ~= nil
 end
 
@@ -220,10 +220,13 @@ function Group:SearchFromClick()
     wipe(view.rows)
     wipe(view.byID)
     wipe(view.changedKeys)
-    view.total = 0
+    view.total, view.modeTotal = 0, 0
     for _, row in ipairs(self.results) do
-        if not self.empty and (self.category == 2 or row.categoryID == self.category) then
+        if not self.empty and row.categoryID == self.category then
             view.total = view.total + 1
+            if row.isSolo == (f.intent == "solo") and (not f.lycheeOnly or row.isLychee) then
+                view.modeTotal = view.modeTotal + 1
+            end
             if Matches(row, f) then
                 table.insert(view.rows, row)
                 view.byID[row.id], view.changedKeys[row.id] = row, true
@@ -278,8 +281,8 @@ function Group:TrackContact(id, guid, leader)
     if not row or row.partyGUID ~= guid or row.leaderName ~= leader or row.hasSelf then return end
     local key = row.leaderKey
     if not self.contacts[key] then
-        self.contacts[key] = { name = leader, key = key, resultID = id, partyGUID = guid, activityName = row.activityName,
-            isSolo = row.isSolo, status = "read", messages = {} }
+        self.contacts[key] = { name = leader, key = key, classFile = row.leaderClass, resultID = id, partyGUID = guid,
+            activityName = row.activityName, isSolo = row.isSolo, status = "read", messages = {} }
         table.insert(self.order, key)
     end
     return self.contacts[key]
@@ -299,6 +302,12 @@ function Group:GetContactsView(tab)
 end
 function Group:GetContactCounts()
     return #self.order, #self:GetContactsView("unread").keys, self:GetActiveApplicationCount()
+end
+function Group:MarkAllContactsRead()
+    for _, thread in pairs(self.contacts) do
+        if thread.status == "unread" then thread.status = "read" end
+    end
+    self:Emit("whispers")
 end
 function Group:MarkContactRead(key)
     local thread = self.contacts[key]
@@ -359,6 +368,9 @@ function Group:GetActiveApplicationCount() return #self:GetActiveApplicationsVie
 function Group:CanAcceptInvite(guid)
     local app = self.applications[guid]
     return app ~= nil and app.status == "invited"
+end
+function Group:DeclineApplicationInvite(guid)
+    return self:CanAcceptInvite(guid) and self:CancelApplication(guid)
 end
 function Group:AcceptApplicationInvite(guid)
     return self:CanAcceptInvite(guid) and self:CancelApplication(guid)
@@ -464,7 +476,7 @@ local function Inbox(g, mode)
         entry.lastText = texts[i]
         if applicants then
             entry.note, entry.ilvl = texts[i], 65 - i
-            entry.status = i == 3 and "invited" or i == 4 and "declined" or "pending"
+            entry.status = i == 3 and "invited" or "pending"
         else
             Message(entry, "in", texts[i])
             if i == 1 then Message(entry, "in", L("I can summon too.", "我也可以帮忙拉人。")) end
@@ -501,7 +513,7 @@ function Group:GetIncomingView(roles, uninvited)
             if (not uninvited or pending) and HasRole(item, roles) then
                 table.insert(view.keys, item.key)
                 local kind = entries == self.applicants and "applicant" or "thread"
-                view.byKey[item.key] = setmetatable({ [kind] = item }, { __index = item })
+                view.byKey[item.key] = setmetatable({ [kind] = item, canInvite = pending }, { __index = item })
             end
         end
     end
@@ -549,7 +561,7 @@ function Group:SetAutoWhisperSettings(values)
     return true
 end
 function Group:PreviewAutoWhisper(kind, context)
-    local tokens = { ["活动"] = context.activityName, ["职责"] = L("DPS", "输出"), ["装等"] = "64", ["信息"] = L("60 mage", "60级法师") }
+    local tokens = { ["活动"] = context.activityName, ["职责"] = L("DPS", "输出"), ["装等"] = "64", ["信息"] = L("60 mage", "60级法师"), ["等级职业"] = L("60 mage", "60 级 法师") }
     return (context.template:gsub("{(.-)}", tokens))
 end
 
@@ -632,11 +644,11 @@ function Group:New(state)
         view = { rows = {}, byID = {}, changedKeys = {} }, empty = state.emptyResults,
         roles = { dps = true }, applications = {}, contacts = {}, order = {}, applicants = {}, whispers = {},
         templates = {
-            findOn = true, findTpl = L("Any room for {职责} in {活动}? {信息}.", "{活动}还缺{职责}吗？{信息}。"),
+            findOn = true, findTpl = L("Any room for {职责} in {活动}? {等级职业}.", "{活动}还缺{职责}吗？{等级职业}。"),
             soloOn = true, soloTpl = L("Can you join {活动}?", "{活动}现在能来吗？"),
             recAskOn = true, recAskTpl = L("What role and item level?", "请问什么职责和装等？"),
             recFullOn = false, recFullTpl = L("Full now, thanks!", "人满了，下次一起！"),
-            selfReplyOn = true, selfReplyTpl = L("Ready, {信息}, ilvl {装等}.", "在的，{信息}，装等{装等}。"),
+            selfReplyOn = true, selfReplyTpl = L("Ready, {等级职业}, ilvl {装等}.", "在的，{等级职业}，装等{装等}。"),
         },
     }, Group)
     g.filters.keyword = ""

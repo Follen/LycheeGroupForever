@@ -152,6 +152,7 @@ function G:CanInviteResult(result) return self.Whisper:CanInviteResult(result) e
 function G:InviteResult(id, guid, leader) return self.Whisper:Invite(id, guid, leader) end
 function G:ApplyToResult(id, guid, leader, roles, note) return self.Apply:ApplyToResult(id, guid, leader, roles, note) end
 function G:ReportResult(id, guid, leader, kind) return self.Whisper:ReportResult(id, guid, leader, kind) end
+function G:DeclineApplicationInvite(guid) return self.Apply:DeclineApplicationInvite(guid) end
 function G:AcceptApplicationInvite(guid) return self.Apply:AcceptApplicationInvite(guid) end
 function G:CancelApplication(partyGUID) return self.Apply:CancelApplication(partyGUID) end
 function G:GetActiveApplicationsView() return self.Apply:ActiveView() end
@@ -171,6 +172,7 @@ function G:GetContactsView(tab) return self.WhisperMonitor:ContactsView(tab) end
 function G:GetContact(key) return self.WhisperMonitor:Contact(key) end
 function G:GetContactCounts() return self.WhisperMonitor:ContactCounts() end
 function G:ReplyContact(key, text) return self.WhisperMonitor:ReplyContact(key, text) end
+function G:MarkAllContactsRead() return self.WhisperMonitor:ReadAllContacts() end
 function G:MarkContactRead(key) return self.WhisperMonitor:ReadContact(key) end
 function G:DismissContact(key) return self.WhisperMonitor:DismissContact(key) end
 function G:GetIncomingView(role, uninvited, floating) return self.WhisperMonitor:IncomingView(role, uninvited, floating) end

@@ -1,9 +1,11 @@
 local A = _G.LycheeGroupForever
 local UI = A.UI
 
-local COLLAPSED_HEIGHT = 92
-local EXPANDED_HEIGHT = 144
-local ROW_GAP = 8
+local COLLAPSED_HEIGHT = 100
+local EXPANDED_HEIGHT = COLLAPSED_HEIGHT + 54
+local ROW_GAP = 12
+local TEXT_LEFT = 62
+local HISTORY_RIGHT = 6
 
 local function HexColor(r, g, b)
     return ("|cff%02x%02x%02x"):format(
@@ -21,6 +23,32 @@ local function SetSublayer(panel, sublayer)
     end
 end
 
+local function FitHistory(row, width)
+    if not row.ageWidth then return end
+    local count = row.countWidth
+    local inline = row.ageWidth + (count > 0 and count + 20 or 0)
+    local stacked = count > 0 and row.headerEnd + 8 + inline + 20 + HISTORY_RIGHT > width
+    if row.stacked ~= stacked then
+        row.stacked = stacked
+        row.age:ClearAllPoints()
+        row.count:ClearAllPoints()
+        if stacked then
+            row.count:SetPoint("BOTTOMRIGHT", row.history, "RIGHT", -10, 0)
+            row.age:SetPoint("TOPRIGHT", row.history, "RIGHT", -10, 0)
+        else
+            row.age:SetPoint("RIGHT", -10, 0)
+            row.count:SetPoint("RIGHT", row.age, "LEFT", -20, 0)
+        end
+        row.history:SetHeight(stacked and 42 or 28)
+    end
+    row.arrow:SetShown(count > 0 and not stacked)
+    local historyWidth = math.max(64, (stacked and math.max(count, row.ageWidth) or inline) + 20)
+    if row.historyWidth ~= historyWidth then
+        row.historyWidth = historyWidth
+        row.history:SetWidth(historyWidth)
+    end
+end
+
 function UI:NewWhispersView(parent, page, ctx)
     local C, theme = ctx.C, ctx.Theme
     local root = CreateFrame("Frame", nil, parent)
@@ -33,7 +61,7 @@ function UI:NewWhispersView(parent, page, ctx)
     local compact = { variant = "compact", height = 28, radius = 7 }
     local accentC = theme.accent or theme.primary or { 0.85, 0.25, 0.3, 1 }
     local declineSurfaces = {
-        { 0, 0, 0, 0 },
+        { accentC[1], accentC[2], accentC[3], 0.10 },
         { accentC[1], accentC[2], accentC[3], 0.16 },
         { accentC[1], accentC[2], accentC[3], 0.28 },
     }
@@ -57,9 +85,9 @@ function UI:NewWhispersView(parent, page, ctx)
         button:SetPoint("LEFT", 4 + (index - 1) * 101, 0)
         buttons[filter] = button
     end
-    local clear = C.Button(root, UI:T("whisperClear"), 88, function() page.group:ClearWhispers() end,
-        { variant = "tonal", height = 30, radius = 8 })
-    clear:SetPoint("TOPRIGHT", 0, -3)
+    local clear = C.Button(root, UI:T("whisperClear"), 96, function() page.group:ClearWhispers() end,
+        { variant = "tonal", height = 32, radius = 8 })
+    clear:SetPoint("TOPRIGHT", 0, -2)
 
     local function History(row, key)
         local entry = byKey[key]
@@ -69,7 +97,7 @@ function UI:NewWhispersView(parent, page, ctx)
         local r, g, b = UI:ClassColor(entry.classFile)
         local classHex = HexColor(r, g, b)
         local title = classHex .. entry.name .. "|r"
-        if entry.level then title = title .. (" |cffA6A6A6· Lv.%d|r"):format(entry.level) end
+        if entry.level then title = title .. " |cffA6A6A6· " .. UI:T("levelValue", entry.level) .. "|r" end
         local lines = {}
         if note and note ~= "" then lines[1] = note end
         local selfLabel = UI:T("whisperYou")
@@ -111,8 +139,8 @@ function UI:NewWhispersView(parent, page, ctx)
             replyBar:SetParent(targetRow)
         end
         replyBar:ClearAllPoints()
-        replyBar:SetPoint("TOPLEFT", targetRow, "TOPLEFT", 14, -90)
-        replyBar:SetPoint("TOPRIGHT", targetRow, "TOPRIGHT", -12, -90)
+        replyBar:SetPoint("TOPLEFT", targetRow, "TOPLEFT", 16, 2 - COLLAPSED_HEIGHT)
+        replyBar:SetPoint("TOPRIGHT", targetRow, "TOPRIGHT", -16, 2 - COLLAPSED_HEIGHT)
         if replyBar.SetFrameLevel and targetRow.GetFrameLevel then
             replyBar:SetFrameLevel(targetRow:GetFrameLevel() + 5)
         end
@@ -136,7 +164,7 @@ function UI:NewWhispersView(parent, page, ctx)
         hooksecurefunc(list, "Refresh", SyncReplyHost)
     end
     local empty = C.Text(root, "", "font16", "muted")
-    empty:SetPoint("CENTER", list)
+    empty:SetPoint("CENTER", list, "CENTER")
 
     function view:Resize(width, height)
         if not width or not height then return end
@@ -169,7 +197,7 @@ function UI:NewWhispersView(parent, page, ctx)
         end
         input.box:SetText("")
         view.replyKey = key
-        input:SetPlaceholder(UI:T("whisperReplyHint", entry.name))
+        input:SetPlaceholder(UI:T("replyTo", entry.name))
         if list.RefreshGeometry then list:RefreshGeometry() end
         SyncReplyHost()
         page.group:MarkWhispersRead(key)
@@ -184,66 +212,81 @@ function UI:NewWhispersView(parent, page, ctx)
         row.unread = row:CreateTexture(nil, "ARTWORK")
         row.unread:SetColorTexture(unpack(theme.primary))
         row.unread:SetWidth(3)
-        row.unread:SetPoint("TOPLEFT", 2, -12)
-        row.unread:SetPoint("BOTTOMLEFT", 2, 12)
+        row.unread:SetPoint("TOPLEFT", 6, -14)
+        row.unread:SetPoint("BOTTOMLEFT", 6, 14)
         row.avatar = C.GameIcon(row, 32)
-        row.avatar:SetPoint("TOPLEFT", 14, -12)
-        row.age = C.Text(row, "", "font12", "dim")
-        row.age:SetPoint("TOPRIGHT", -14, -14)
+        row.avatar:SetPoint("TOPLEFT", 18, -14)
+        row.history = CreateFrame("Button", nil, row)
+        row.history:SetPoint("RIGHT", row, "TOPRIGHT", -HISTORY_RIGHT, -25)
+        row.age = C.Text(row.history, "", "font12", "dim")
+        row.age:SetWordWrap(false)
+        row.count = C.Text(row.history, "", "font12", warnC)
+        row.arrow = C.Text(row.history, "›", "font12", warnC)
+        row.arrow:SetPoint("CENTER", row.age, "LEFT", -10, 0)
+        row:HookScript("OnSizeChanged", FitHistory)
+        row.history:SetScript("OnEnter", function() History(row, row.key) end)
+        row.history:SetScript("OnClick", function() History(row, row.key) end)
+        row.history:SetScript("OnLeave", function() UI:HideTooltip(true) end)
         row.name = C.Text(row, "", "font14", "text")
-        row.name:SetPoint("TOPLEFT", row.avatar, "TOPRIGHT", 10, -1)
+        row.name:SetPoint("LEFT", row, "TOPLEFT", TEXT_LEFT, -25)
         row.name:SetWordWrap(false)
         row.levelChip = CreateFrame("Frame", nil, row)
         row.levelChip:EnableMouse(false)
-        row.levelChip:SetHeight(20)
-        C.Panel(row.levelChip, "surfaceHigh", 6)
+        row.levelChip:SetHeight(24)
+        C.Panel(row.levelChip, "surfaceHigh", 8)
         row.level = C.Text(row.levelChip, "", "font12", "muted")
         row.level:SetPoint("CENTER")
         row.levelChip:Hide()
         row.roles = { C.Icon(row, 16), C.Icon(row, 16), C.Icon(row, 16) }
         row.ratingChip = CreateFrame("Frame", nil, row)
         row.ratingChip:EnableMouse(false)
-        row.ratingChip:SetHeight(20)
-        row.ratingBg = C.Panel(row.ratingChip, "surfaceHigh", 6)
+        row.ratingChip:SetHeight(24)
+        row.ratingBg = C.Panel(row.ratingChip, warnTint, 8)
         row.rating = C.Text(row.ratingChip, "", "font12", "muted")
-        row.rating:SetPoint("CENTER")
+        row.rating:SetPoint("CENTER", 9, 0)
+        row.notebook = UI.Members:NoteIcon(row.ratingChip, 14)
+        row.notebook:SetPoint("LEFT", 10, 0)
         row.ratingChip:Hide()
-        row.dismiss = C.IconButton(row, nil, 30, function()
+        row.dismiss = C.IconButton(row, nil, 32, function()
             local entry = byKey[row.key]
             if entry and entry.applicant then page.group:DeclineApplicant(row.key)
             else page.group:DismissWhisper(row.key) end
         end, {
-            height = 30, radius = 15, iconSize = 20, surfaceColors = declineSurfaces,
+            height = 32, radius = 16, iconSize = 20, surfaceColors = declineSurfaces,
         })
         if row.dismiss.icon then row.dismiss.icon:SetTexture(theme.media .. "decline.tga") end
-        row.dismiss:SetPoint("TOPRIGHT", -12, -46)
-        row.reply = C.Button(row, UI:T("whisperReply"), 52, function() OpenReply(row.key) end,
-            { variant = "tonal", height = 30, radius = 8 })
-        row.reply:SetPoint("RIGHT", row.dismiss, "LEFT", -6, 0)
-        row.invite = C.Button(row, UI:T("invite"), 60, function()
+        row.dismiss:HookScript("OnEnter", function(button)
+            local entry = byKey[row.key]
+            UI:ShowHintTooltip(button, UI:T(entry and entry.applicant and "decline" or "dismissContact"), row.name:GetText())
+        end)
+        row.dismiss:HookScript("OnLeave", function() UI:HideTooltip(true) end)
+        row.dismiss:SetPoint("TOPRIGHT", -16, -50)
+        row.reply = C.Button(row, UI:T("whisperReply"), 64, function() OpenReply(row.key) end,
+            { variant = "tonal", height = 32, radius = 8 })
+        row.reply:SetPoint("RIGHT", row.dismiss, "LEFT", -8, 0)
+        row.invite = C.Button(row, UI:T("invite"), 72, function()
             local entry = byKey[row.key]
             local invite = entry and entry.applicant and page.group.InviteApplicant or page.group.InviteWhisper
             local ok, err = invite(page.group, row.key)
             if not ok and err then UI:ShowNotice(err) end
-        end, { variant = "primary", height = 30, radius = 8 })
-        row.invite:SetPoint("RIGHT", row.reply, "LEFT", -6, 0)
+        end, { variant = "primary", height = 32, radius = 8 })
+        row.invite:SetPoint("RIGHT", row.reply, "LEFT", -8, 0)
         row.statusPill = CreateFrame("Frame", nil, row)
         row.statusPill:EnableMouse(false)
-        row.statusPill:SetSize(60, 30)
-        row.statusPill:SetPoint("CENTER", row.invite)
+        row.statusPill:SetAllPoints(row.invite)
         C.Panel(row.statusPill, goodTint, 8)
         row.status = C.Text(row.statusPill, "", "font12", "good")
         row.status:SetPoint("CENTER")
         row.statusPill:Hide()
         row.bubble = CreateFrame("Frame", nil, row)
         row.bubble:EnableMouse(false)
-        row.bubble:SetHeight(38)
-        row.bubble:SetPoint("TOPLEFT", row, "TOPLEFT", 56, -42)
-        row.bubble:SetPoint("TOPRIGHT", row.invite, "TOPLEFT", -10, 4)
-        C.Panel(row.bubble, "surfaceLow", 8)
+        row.bubble:SetHeight(42)
+        row.bubble:SetPoint("TOPLEFT", row, "TOPLEFT", TEXT_LEFT, -45)
+        row.bubble:SetPoint("TOPRIGHT", row.invite, "TOPLEFT", -12, 5)
+        C.Panel(row.bubble, { 1, 1, 1, 0.045 }, 10)
         row.preview = C.Text(row.bubble, "", "font13", "text")
-        row.preview:SetPoint("LEFT", row.bubble, "LEFT", 10, 0)
-        row.preview:SetPoint("RIGHT", row.bubble, "RIGHT", -10, 0)
+        row.preview:SetPoint("LEFT", row.bubble, "LEFT", 12, 0)
+        row.preview:SetPoint("RIGHT", row.bubble, "RIGHT", -12, 0)
         row.preview:SetWordWrap(true)
         row.preview:SetMaxLines(2)
     end)
@@ -257,12 +300,14 @@ function UI:NewWhispersView(parent, page, ctx)
         ctx:SetText(row.name, entry.name)
         row.name:SetTextColor(UI:ClassColor(entry.classFile))
         local anchor = row.name
+        local headerEnd = TEXT_LEFT + math.ceil(row.name:GetStringWidth())
         if entry.level then
-            ctx:SetText(row.level, entry.levelText or ("Lv.%d"):format(entry.level))
-            local lw = row.level.GetStringWidth and math.ceil(row.level:GetStringWidth()) or 30
-            row.levelChip:SetWidth(lw + 12)
+            ctx:SetText(row.level, entry.levelText or UI:T("levelValue", entry.level))
+            local levelWidth = math.ceil(row.level:GetStringWidth()) + 20
+            row.levelChip:SetWidth(levelWidth)
+            headerEnd = headerEnd + 8 + levelWidth
             row.levelChip:ClearAllPoints()
-            row.levelChip:SetPoint("LEFT", anchor, "RIGHT", 6, 0)
+            row.levelChip:SetPoint("LEFT", anchor, "RIGHT", 8, 0)
             row.levelChip:Show()
             anchor = row.levelChip
         else
@@ -274,8 +319,9 @@ function UI:NewWhispersView(parent, page, ctx)
             if entry.roles and entry.roles[roleKeys[i]] or entry.role == role then
                 UI:SetRoleIcon(icon, role)
                 icon:ClearAllPoints()
-                icon:SetPoint("LEFT", anchor, "RIGHT", 6, 0)
+                icon:SetPoint("LEFT", anchor, "RIGHT", 8, 0)
                 icon:Show()
+                headerEnd = headerEnd + 8 + 16
                 anchor = icon
             else
                 icon:Hide()
@@ -285,18 +331,27 @@ function UI:NewWhispersView(parent, page, ctx)
             and (entry.noteType ~= nil or (type(entry.noteReason) == "string" and entry.noteReason ~= ""))
         if hasNote then
             ctx:SetText(row.rating, UI:T("noteTag"))
-            ctx:Color(row.rating, theme.muted)
-            local rw = row.rating.GetStringWidth and math.ceil(row.rating:GetStringWidth()) or 28
-            row.ratingChip:SetWidth(math.max(34, rw + 12))
+            ctx:Color(row.rating, warnC)
+            local noteWidth = math.ceil(row.rating:GetStringWidth()) + 38
+            row.ratingChip:SetWidth(noteWidth)
+            headerEnd = headerEnd + 8 + noteWidth
             row.ratingChip:ClearAllPoints()
-            row.ratingChip:SetPoint("LEFT", anchor, "RIGHT", 6, 0)
+            row.ratingChip:SetPoint("LEFT", anchor, "RIGHT", 8, 0)
             row.ratingChip:Show()
         else
             ctx:SetText(row.rating, "")
             row.ratingChip:Hide()
         end
-        local age = A.Presentation.FormatAge(GetTime() - entry.lastAt)
-        ctx:SetText(row.age, entry.messageCount > 1 and (UI:T("whisperMessages", entry.messageCount) .. " · " .. age) or age)
+        local multiple = entry.messageCount > 1
+        row.history:EnableMouse(multiple)
+        row.count:SetShown(multiple)
+        if multiple then ctx:SetText(row.count, UI:T("whisperMessages", entry.messageCount)) end
+        ctx:Color(row.age, multiple and warnC or theme.muted)
+        ctx:SetText(row.age, A.Presentation.FormatAge(GetTime() - entry.lastAt))
+        row.headerEnd = headerEnd
+        row.countWidth = multiple and math.ceil(row.count:GetStringWidth()) or 0
+        row.ageWidth = math.ceil(row.age:GetStringWidth())
+        FitHistory(row, row:GetWidth())
         local preview = entry.lastDir == "out"
             and ("|cffA6A6A6" .. UI:T("whisperYou") .. "：|r|cffC4C4C4" .. entry.lastText .. "|r")
             or entry.lastText
@@ -305,7 +360,7 @@ function UI:NewWhispersView(parent, page, ctx)
         local replying = key == view.replyKey
         row.reply:SetActive(replying)
         ctx:SetText(row.reply.label, UI:T(replying and "whisperCollapse" or "whisperReply"))
-        local invited = entry.status == "invited" or entry.status == "joined"
+        local invited = not entry.canInvite
         row.invite:SetShown(not invited)
         row.statusPill:SetShown(invited)
         if invited then ctx:SetText(row.status, UI:T(entry.status == "joined" and "whisperJoined" or "whisperInvited")) end
@@ -329,6 +384,9 @@ function UI:NewWhispersView(parent, page, ctx)
     input = C.Edit(replyBar, 280, 32)
     input:SetPoint("BOTTOMLEFT", 0, 0)
     input:SetPoint("RIGHT", send, "LEFT", -8, 0)
+    input:HookScript("OnSizeChanged", function(control, width)
+        if control.placeholder then control.placeholder:SetWidth(math.max(1, width - 24)) end
+    end)
     input.box:SetMaxBytes(255)
     input.box:SetScript("OnEnterPressed", Send)
     input.box:SetScript("OnEscapePressed", function() view:CloseReply() end)
@@ -341,7 +399,9 @@ function UI:NewWhispersView(parent, page, ctx)
         ctx:SetText(buttons.all.label, ("%s (%d)"):format(UI:T("all"), total))
         ctx:SetText(buttons.uninvited.label, ("%s (%d)"):format(UI:T("whisperUninvited"), uninvited))
         for filter, button in pairs(buttons) do button:SetActive(self.filter == filter) end
-        clear:SetEnabled(select(1, page.group:GetWhisperCount()) > 0)
+        local canClear = select(1, page.group:GetWhisperCount()) > 0
+        clear:SetEnabled(canClear)
+        clear:SetAlpha(canClear and 1 or 0.4)
         keys, byKey = data.keys, data.byKey
         if self.replyKey and not byKey[self.replyKey] then self:CloseReply() end
         list:SetItems(keys, Render)

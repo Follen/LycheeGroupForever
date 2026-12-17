@@ -13,7 +13,7 @@ local text = {
     resultCount = { "%d of %d results", "%d / %d 条结果", "%d / %d 筆結果" },
     whisperLeader = { "Whisper leader", "密语队长", "密語隊長" },
     copyLeader = { "Copy leader name", "复制队长名称", "複製隊長名稱" },
-    startSearch = { "Start a search to find listings", "点击搜索，开始找队伍", "點擊搜尋，開始找隊伍" },
+    startSearch = { "No search yet", "尚未搜索", "尚未搜尋" },
     noListings = { "No listings found", "暂无招募", "暫無招募" },
     noActivities = { "No activities available", "没有可用活动", "沒有可用活動" },
     presets = { "Presets", "预设", "預設" },
@@ -23,7 +23,7 @@ local text = {
     currentRaid = { "Current raid", "当前团队", "目前團隊" },
     applySubmit = { "Apply to group", "申请加入队伍", "申請加入隊伍" },
     applySent = { "Application sent", "已提交申请", "已送出申請" },
-    applyHint = { "Optional note for the leader", "填写给队长的备注（可选）", "填寫給隊長的備註（可選）" },
+    applyHint = { "Note (optional)", "备注（可选）", "備註（選填）" },
 }
 
 function UI:PageText(key, ...)
@@ -81,7 +81,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     scrim:SetAllPoints(parent)
     scrim:SetFrameStrata("HIGH")
     scrim:SetFrameLevel(parent:GetFrameLevel() + 60)
-    C.Fill(scrim, "modalScrim")
+    C.Fill(scrim, { 0, 0, 0, 0.5 })
     scrim:SetScript("OnClick", function() picker:Close() end)
     scrim:Hide()
     local frame = CreateFrame("Frame", nil, scrim)
@@ -90,6 +90,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
     frame:EnableMouse(true)
     C.Shadow(frame, 28)
+    C.Panel(frame, "outlineVariant", 29, -1)
     local surface = C.Panel(frame, "surface", 28)
     C.Element(frame, creating and "create.picker" or "find.picker", {
         scope = creating and "create" or "find", slots = { root = frame, surface = surface },
@@ -98,9 +99,10 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     picker.titleBtn = titleBtn
     titleBtn:SetPoint("TOPLEFT", 20, -16)
     titleBtn:SetHeight(36)
+    C.Panel(titleBtn, "surfaceHigh", 9)
     titleBtn:RegisterForClicks("LeftButtonUp")
     frame.title = C.Text(titleBtn, "", "font24", "text")
-    frame.title:SetPoint("LEFT", 0, 0)
+    frame.title:SetPoint("LEFT", 8, 0)
     frame.title:SetWordWrap(false)
     local sortIcon = C.Icon(titleBtn, 12)
     sortIcon:SetTexture(theme.media .. "chevron.tga")
@@ -116,7 +118,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         local maxW = math.max(48, (picker.width or 364) - reserve)
         local w = math.min(maxW, math.ceil(C.MeasureTextWidth(frame.title)))
         frame.title:SetWidth(math.max(1, w))
-        titleBtn:SetWidth(math.max(48, w + 24))
+        titleBtn:SetWidth(math.max(48, w + 34))
         sortIcon:SetRotation(picker.reversed and (math.pi / 2) or (-math.pi / 2))
         local c = (picker.reversed or titleBtn:IsMouseOver()) and theme.text or theme.muted
         sortIcon:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
@@ -203,7 +205,11 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     list:SetStyle({ singleLine = true, selectionFill = false, selectionMark = false, alternateRows = false, radius = 8 })
     local message = C.Text(body, "", "font14", "muted")
     message:SetPoint("TOPLEFT", listLeft + 12, -12)
-    local all = not creating and C.Button(body, UI:T("all"), 148, function() picker:Commit(true) end,
+    local all = not creating and C.Button(body, UI:T("pickerReset"), 132, function()
+        if not picker.multi then picker:Commit(true); return end
+        picker.activities, picker.groups = {}, {}
+        picker:Refresh()
+    end,
         { variant = "tonal", height = 40 })
     if all then all:SetPoint("BOTTOMLEFT", 0, 0) end
     local clearBtn = creating and C.Button(body, UI:T("clear"), 88, function()
@@ -211,7 +217,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         picker:Refresh()
     end, { variant = "tonal", height = 40 })
     if clearBtn then clearBtn:SetPoint("BOTTOMLEFT", listLeft, 0) end
-    local confirm = C.Button(body, creating and UI:PageText("done") or UI:T("search"), 136, function() picker:Commit() end,
+    local confirm = C.Button(body, creating and UI:PageText("done") or UI:T("pickerAll"), 156, function() picker:Commit() end,
         { variant = "primary", height = 40 })
     confirm:SetPoint("BOTTOMRIGHT")
     picker.confirm = confirm
@@ -239,6 +245,10 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         row.art:SetPoint("LEFT", 12, 0)
         row.check = C.Checkbox(row, function() picker:Choose(row.key) end, { size = 32, boxSize = 18, radius = 5 })
         row.check:SetPoint("RIGHT", -6, 0)
+        local outline = C.Panel(row.check, "outlineVariant", 6, 6)
+        if outline and outline.regions then
+            for _, region in ipairs(outline.regions) do region:SetDrawLayer("BACKGROUND", -8) end
+        end
         if not creating then
             row.star = C.IconButton(row, nil, 26, function()
                 local option = picker.options[row.key]
@@ -277,7 +287,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         local option = picker.options[key]
         local checked, partial = SelectionState(option, picker.activities, picker.groups)
         UI:SetActivityIcon(row.art, option.sampleActivity)
-        ctx:SetText(row.title, option.name)
+        ctx:SetText(row.title, option.displayName)
         LayoutRow(row)
         if row.star then
             local showStar = not (UI:GetGroup() and UI:GetGroup().isSandbox)
@@ -308,8 +318,11 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         local ids, options = {}, {}
         local function Add(key, name, variants, groupKey)
             local sample = variants and variants[1]
+            local low, high = sample and sample.minLevel, sample and sample.maxLevel
+            local range = low and low > 0 and (high and high > low and (low .. "–" .. high) or tostring(low))
             ids[#ids + 1] = key
             options[key] = {
+                displayName = range and (name .. "  |cffaaaab4" .. range .. "|r") or name,
                 name = name, variants = variants, groupKey = groupKey, sampleActivity = sample,
             }
         end
@@ -338,6 +351,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
                 left, right = left + 1, right - 1
             end
         end
+        self.rowCount = #ids
         self.options = options
         list:SetItems(ids, Render)
         message:SetShown(#ids == 0)
@@ -351,6 +365,12 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
             if clearBtn then clearBtn:SetEnabled(selectedCount > 0) end
             ctx:SetText(confirm.label, selectedCount > 0 and ("%s (%d)"):format(UI:PageText("done"), selectedCount) or UI:PageText("done"))
         else
+            local n = 0
+            for _, key in ipairs(ids) do
+                local checked, partial = SelectionState(options[key], self.activities, self.groups)
+                if checked or partial then n = n + 1 end
+            end
+            ctx:SetText(confirm.label, n > 0 and UI:T("pickerApply", n) or UI:T("pickerAll"))
             confirm:SetEnabled(#ids > 0)
         end
         A.Events:Emit("picker:changed")
@@ -443,7 +463,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         SyncAllLevelsToggle()
         SyncTitleSort()
         ctx:SetText(message, UI:PageText("noActivities"))
-        if all then ctx:SetText(all.label, UI:PageText("allActivities", name)) end
+        if all then ctx:SetText(all.label, UI:T("pickerReset")) end
         for _, button in ipairs(categoryButtons) do button:SetActive(button.category == category) end
         self:Refresh()
         list:SetPixelOffset(0, false)
@@ -451,8 +471,8 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
 
     function picker:Reflow(animate)
         if not self:IsOpen() then return end
-        local width = math.min(creating and 640 or 364, math.max(220, parent:GetWidth() - 24))
-        local height = math.min(creating and 464 or 544, math.max(220, parent:GetHeight() - 16))
+        local width = math.min(creating and 640 or 414, math.max(220, parent:GetWidth() - 24))
+        local height = math.min(creating and 464 or math.min(544, 142 + math.max(2, self.rowCount or 0) * 44), math.max(220, parent:GetHeight() - 16))
         if self.width ~= width or self.height ~= height then
             self.width, self.height = width, height
             frame:SetSize(width, height)

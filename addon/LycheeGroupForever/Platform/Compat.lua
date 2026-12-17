@@ -134,6 +134,13 @@ function C.InviteUnit(target)
     return ok
 end
 
+function C.DeclineGroupInvite()
+    if type(_G.DeclineGroup) ~= "function" then return false end
+    local ok = pcall(_G.DeclineGroup)
+    if ok and type(_G.StaticPopup_Hide) == "function" then pcall(_G.StaticPopup_Hide, "PARTY_INVITE") end
+    return ok
+end
+
 function C.AcceptGroupInvite()
     if type(_G.AcceptGroup) ~= "function" then return false end
     local ok = pcall(_G.AcceptGroup)

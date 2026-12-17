@@ -291,6 +291,14 @@ function App:CanAcceptInvite(guid)
         and GetTime() < app.expiresAt and GetTime() - pendingInvite.receivedAt < 60
 end
 
+function App:DeclineApplicationInvite(guid)
+    if not self:CanAcceptInvite(guid) then return false end
+    local current = pendingInvite
+    pendingInvite = nil
+    if not C.DeclineGroupInvite() then pendingInvite = current; return false end
+    return self:CancelApplication(guid)
+end
+
 function App:AcceptApplicationInvite(guid)
     if not self:CanAcceptInvite(guid) then return false end
     local current = pendingInvite

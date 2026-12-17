@@ -34,7 +34,7 @@ local function Render(parts, context)
     local className = C.CleanValue(UnitClass("player")) or ""
     local info = ilvl > 0 and A:T("whisperSelfInfoIlvl", lvl, className, label, ilvl)
         or A:T("whisperSelfInfo", lvl, className, label)
-    return T.Render(parts, context.activityName or "", label, info, ilvl)
+    return T.Render(parts, context.activityName or "", label, info, ilvl, A:T("levelValue", lvl) .. " " .. className)
 end
 
 function G:GetAutoWhisperSettings() return A:GetSetting("autoWhisper") end

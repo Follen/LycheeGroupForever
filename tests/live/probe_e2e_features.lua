@@ -226,7 +226,7 @@ Step(0.5, function()
         navTextOnly = true, underlineShown = true, classicArt = mapArtClassic, camelotArt = mapArtCamelot,
         burstApplicants = #benchState.applicantOrder,
     }
-    assert(find.favButton and find.favNav and find.intentBar:GetHeight() == 44, "Find intent controls missing")
+    assert(find.favButton and find.favNav and math.abs(find.intentBar:GetHeight() - 44) < 0.01, "Find intent controls missing")
     local original = group:GetFilters().intent
     Click(find.intentSolo)
     assert(group:GetFilters().intent == "solo", "solo intent did not apply")

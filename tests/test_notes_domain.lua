@@ -405,9 +405,15 @@ local function TestNoteEditor(eq)
     local methods = {
         SetPoint = Noop, SetAllPoints = Noop, SetWidth = Noop, SetHeight = Noop, SetSize = Noop,
         SetGutter = Noop, SetStyle = Noop, SetPlaceholder = Noop, SetWordWrap = Noop,
-        SetTextColors = Noop, SetShown = Noop, SetEnabled = Noop, SetAvailable = Noop,
+        SetAlpha = Noop, SetJustifyH = Noop, SetTextColors = Noop, SetMotionScriptsWhileDisabled = Noop,
+        SetShown = function(self, v) self.shown = v end, SetEnabled = Noop, SetAvailable = function(self, v) self.available = v end,
         SetTexture = Noop, SetVertexColor = Noop, SetTexCoord = Noop, SetCursorPosition = Noop,
-        ClearAllPoints = Noop, ClearFocus = Noop, Select = Noop, SetScript = Noop,
+        ClearAllPoints = Noop, ClearFocus = Noop, Select = Noop, Clear = Noop,
+        RegisterEvent = function(self, event) self.events[event] = true end,
+        UnregisterEvent = function(self, event) self.events[event] = nil end,
+        SetScript = function(self, name, fn) self[name] = fn end,
+        IsEnabled = function(self) return self.available end,
+        SetPrimary = function(self, v) self.primary = v end,
         GetHeight = function() return 500 end, IsShown = function() return true end,
         GetText = function(self) return self.text or "" end,
         SetText = function(self, text) self.text = text end,
@@ -415,12 +421,16 @@ local function TestNoteEditor(eq)
         SetValue = function(self, value) self.value = value end,
         HookScript = function(self, name, fn) self[name] = fn end,
     }
-    local function Widget() return setmetatable({}, { __index = methods }) end
+    local function Widget() return setmetatable({ events = {} }, { __index = methods }) end
     env.CreateFrame, env.date = Widget, os.date
     local C = {
         Text = Widget, Panel = Noop, Glyph = Widget, GameIcon = Widget, List = Widget,
         MeasureTextWidth = function() return 40 end,
-        Button = function() local b = Widget(); b.label = Widget(); return b end,
+        Button = function(_, _, _, click, style)
+            local b = Widget()
+            b.label, b.click, b.primary = Widget(), click, style.variant == "primary"
+            return b
+        end,
         Edit = function() local e = Widget(); e.box = Widget(); return e end,
         Choice = function(_, _, entries, pick)
             local choice = Widget()
@@ -438,6 +448,31 @@ local function TestNoteEditor(eq)
     ui.controllers = { notes = ui.current }
     local profile = { playerKey = "Alice Storm", classFile = "PRIEST", guid = "Player-Storm", unit = "party1" }
     assert(ui:Open("notes", profile))
+    local hint
+    ui.ShowHintTooltip = function(_, _, _, text) hint = text end
+    ui.HideTooltip = function() hint = nil end
+    local target = editor.readTarget
+    eq(target.shown, true)
+    eq(target.available, false, "an unreadable player cannot be imported")
+    target:OnEnter()
+    eq(hint, "Target a player first.")
+    target:OnLeave()
+    eq(hint, nil)
+    local unitName = env.UnitNameUnmodified
+    env.UnitNameUnmodified = function(unit)
+        if unit == "target" then return "Robin", "Lake" end
+        return unitName(unit)
+    end
+    eq(target.events.PLAYER_TARGET_CHANGED, true)
+    target:OnEvent("PLAYER_TARGET_CHANGED")
+    eq(target.available, true)
+    target.click()
+    eq(editor.name.box:GetText(), "Robin Lake")
+    env.UnitIsPlayer = function(unit) return unit ~= "target" end
+    target:OnEvent("PLAYER_TARGET_CHANGED")
+    eq(target.available, false, "an NPC cannot be imported")
+    eq(editor.name.box:GetText(), "Robin Lake", "losing a target preserves the draft")
+    assert(ui:Open("notes", profile))
     editor.note.box:SetText("Unsaved")
     assert(ui:Open("notes"))
     eq(editor.note.box:GetText(), "Unsaved", "active tab preserves the draft")
@@ -447,7 +482,11 @@ local function TestNoteEditor(eq)
         box:SetText(name)
         if box.OnTextChanged then box:OnTextChanged(true) end
     end
+    Rename(" ")
+    eq(editor.actions[1].available, false)
+    eq(editor.delete.shown, false)
     Rename("alice storm")
+    eq(editor.actions[1].available, true)
     eq(editor.classChoice.value, "PRIEST", "case-only edit keeps profile class")
     Rename("Alice Moon")
     eq(editor.classChoice.value, false, "changing identity resets prefilled class")
@@ -462,12 +501,20 @@ local function TestNoteEditor(eq)
     eq(notes:Find("Alice Sun").classFile, "MAGE", "explicit selection survives rename")
     assert(ui:Open("notes", profile))
     editor:Save()
+    eq(editor.delete.shown, true)
+    eq(target.shown, false)
+    eq(target.events.PLAYER_TARGET_CHANGED, nil)
+    eq(editor.actions[1].primary, true)
+    eq(editor.actions[3].primary, false, "Save is the only primary action when editing")
     eq(notes:Find("Alice Storm").classFile, "PRIEST")
     assert(ui:Open("notes", profile))
     editor.classChoice.pick(editor.classChoice.entries[1].value)
     editor:Save()
     eq(notes:Find("Alice Storm").classFile, nil, "unknown clears even with unit information")
     eq(notes:Find("Alice Storm").guid, "Player-Storm")
+    editor:Edit(nil)
+    editor:Leave()
+    eq(target.events.PLAYER_TARGET_CHANGED, nil, "a closed editor stops following the target")
 end
 
 local function TestHostNavMeasurement(eq)

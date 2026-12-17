@@ -98,19 +98,25 @@ UI.Pages.create = function(host, container, ctx)
     rosterTitle:SetPoint("TOPLEFT", 20, -20)
     local rosterCount = Label(ctx, rosterCard, "", "font14", "muted")
     rosterCount:SetPoint("LEFT", rosterTitle, "RIGHT", 10, 0)
-    local rolePollBtn = C.Button(rosterCard, UI:T("rolePoll"), 74, function()
+    local rolePollBtn = C.Button(rosterCard, UI:T("rolePoll"), 84, function()
         if page.group.isSandbox then return end
         if A.Platform.Compat.InitiateRolePoll then A.Platform.Compat.InitiateRolePoll() end
-    end, { variant = "tonal", height = 24, radius = 6 })
-    rolePollBtn:SetPoint("TOPRIGHT", -16, -18)
+    end, { variant = "tonal", height = 28, radius = 8, fontSize = "font12" })
+    rolePollBtn:SetPoint("TOPRIGHT", -16, -16)
     rolePollBtn:Hide()
     page.rolePollButton = rolePollBtn
-    local rosterRoleWarn = Label(ctx, rosterCard, "", "font12", "warning")
-    rosterRoleWarn:SetPoint("TOPLEFT", 20, -48)
-    rosterRoleWarn:SetPoint("TOPRIGHT", -16, -48)
+    local warnBox = CreateFrame("Frame", nil, rosterCard)
+    warnBox:SetPoint("TOPLEFT", 12, -50)
+    warnBox:SetPoint("TOPRIGHT", -12, -50)
+    warnBox:SetHeight(32)
+    C.Panel(warnBox, { 0.94, 0.65, 0.24, 0.10 }, 8)
+    local rosterRoleWarn = Label(ctx, warnBox, "", "font12", "warning")
+    rosterRoleWarn:SetPoint("LEFT", 8, 0)
+    rosterRoleWarn:SetPoint("RIGHT", -8, 0)
     rosterRoleWarn:Hide()
     page.rosterRoleWarn = rosterRoleWarn
     local raidStrip = UI.Members:CreateRoster(rosterCard, 22, 5)
+    raidStrip:SetHeight(34)
     raidStrip:SetPoint("TOPLEFT", 20, -52)
     raidStrip:Hide()
     local rosterList = C.List(rosterCard, RAIL_WIDTH - 24, 240, 56, function() end)
@@ -124,27 +130,25 @@ UI.Pages.create = function(host, container, ctx)
         row.avatar:SetPoint("LEFT", 10, 0)
         row.crown = C.Icon(row, 14)
         row.crown:SetTexture(A.Media("leader.tga"))
-        row.crown:SetPoint("BOTTOM", row.avatar, "TOP", 0, 1)
+        row.crown:SetPoint("BOTTOM", row.avatar, "TOP", 0, -3)
         row.crown:Hide()
         row.nameText = Label(ctx, row, "", "font14", "text")
         row.nameText:SetPoint("TOPLEFT", 48, -10)
-        row.nameText:SetWidth(164)
         row.subText = Label(ctx, row, "", "font12", "muted")
         row.subText:SetPoint("BOTTOMLEFT", 48, 10)
-        row.subText:SetWidth(164)
         row.roleBtn = CreateFrame("Button", nil, row)
         row.roleBtn:SetSize(32, 30)
-        row.roleBtn:SetPoint("RIGHT", -4, 0)
+        row.roleBtn:SetPoint("RIGHT", -10, 0)
         row.roleBtn:RegisterForClicks("LeftButtonUp")
         row.roleBtn:SetScript("OnClick", function(button)
             page:OpenMemberRoleMenu(button, row.key)
         end)
         row.roleIcon = C.Icon(row.roleBtn, 18)
-        row.roleIcon:SetPoint("RIGHT", -6, 0)
+        row.roleIcon:SetPoint("CENTER")
         row.roleIcon:Hide()
         row.unsetText = Label(ctx, row.roleBtn, UI:T("roleUnset"), "font12", "warning")
-        row.unsetText:SetPoint("RIGHT", -6, 0)
-        row.unsetText:SetJustifyH("RIGHT")
+        row.unsetBg = C.Panel(row.roleBtn, { 0.94, 0.65, 0.24, 0.14 }, 8)
+        row.unsetText:SetPoint("CENTER")
         row.unsetText:Hide()
     end)
 
@@ -158,6 +162,9 @@ UI.Pages.create = function(host, container, ctx)
         row.nameText:SetTextColor(r, g, b, 1)
         local spec = UI:SpecName(member)
         local sub = spec or (member.level and member.level > 0 and UI:T("levelValue", member.level)) or ""
+        if member.isLeader and page.rosterIsGrouped then
+            sub = sub ~= "" and (UI:T("leaderTag") .. " · " .. sub) or UI:T("leaderTag")
+        end
         ctx:SetText(row.subText, sub)
         local role
         if member.isSelf and not page.rosterIsGrouped then
@@ -169,29 +176,22 @@ UI.Pages.create = function(host, container, ctx)
             end
         end
         local showUnset = page.rosterIsGrouped and not role
-        if role then
-            UI:SetRoleIcon(row.roleIcon, role)
-            row.roleIcon:Show()
-            row.unsetText:Hide()
-            row.roleBtn:SetWidth(32)
-            row.nameText:SetWidth(164)
-            row.subText:SetWidth(164)
-            row.roleToken = role
-        elseif showUnset then
-            row.roleIcon:Hide()
-            ctx:SetText(row.unsetText, UI:T("roleUnset"))
-            row.unsetText:Show()
-            row.roleBtn:SetWidth(66)
-            row.nameText:SetWidth(138)
-            row.subText:SetWidth(138)
-            row.roleToken = nil
-        else
-            row.roleIcon:Hide()
-            row.unsetText:Hide()
-            row.roleBtn:SetWidth(32)
-            row.nameText:SetWidth(164)
-            row.subText:SetWidth(164)
-            row.roleToken = nil
+        row.unsetBg:SetShown(showUnset)
+        row.unsetText:SetShown(showUnset)
+        row.roleToken = role
+        row.roleIcon:SetShown(role ~= nil)
+        if role then UI:SetRoleIcon(row.roleIcon, role) end
+        if showUnset then ctx:SetText(row.unsetText, UI:T("roleUnset")) end
+        local roleWidth = showUnset and math.ceil(row.unsetText:GetStringWidth()) + 20 or 32
+        if row.roleWidth ~= roleWidth then
+            row.roleWidth = roleWidth
+            row.roleBtn:SetWidth(roleWidth)
+        end
+        local edge = role and row.roleIcon or row.roleBtn
+        if row.roleEdge ~= edge then
+            row.roleEdge = edge
+            row.nameText:SetPoint("RIGHT", edge, "LEFT", -10, 0)
+            row.subText:SetPoint("RIGHT", edge, "LEFT", -10, 0)
         end
         local sandbox = page.group and page.group.isSandbox == true
         local editable = not sandbox and (member.isSelf or (page.rosterIsGrouped and page.canManageRoles == true))
@@ -205,6 +205,15 @@ UI.Pages.create = function(host, container, ctx)
     local formTitle = Label(ctx, form, UI:T("create"), "font24", "text")
     formTitle:SetPoint("TOPLEFT", 24, -24)
 
+    local banner = CreateFrame("Frame", nil, form)
+    banner:SetPoint("TOPLEFT", 24, -68)
+    banner:SetPoint("TOPRIGHT", -24, -68)
+    banner:SetHeight(36)
+    C.Panel(banner, { 0.94, 0.65, 0.24, 0.12 }, 10)
+    local leaderStatus = Label(ctx, banner, "", "font13", "muted")
+    leaderStatus:SetPoint("LEFT", 10, 0)
+    leaderStatus:SetPoint("RIGHT", -10, 0)
+    banner:Hide()
     local mode = C.Segmented(form, 240, {
         { "recruit", UI:T("listTeam") }, { "self", UI:T("listSelf") },
     }, function(value)
@@ -231,7 +240,7 @@ UI.Pages.create = function(host, container, ctx)
     page.mode = mode
 
     local fields = CreateFrame("Frame", nil, form)
-    fields:SetPoint("TOPLEFT", 24, -68)
+    fields:SetPoint("TOPLEFT", 24, -76)
     fields:SetPoint("BOTTOMRIGHT", -24, 76)
 
     local activityLabel = Label(ctx, fields, UI:T("activity"), "font14", "muted")
@@ -266,23 +275,31 @@ UI.Pages.create = function(host, container, ctx)
 
     local descriptionLabel = Label(ctx, fields, UI:T("titleAndComment"), "font14", "muted")
     descriptionLabel:SetPoint("TOPLEFT", 0, -92)
-    local description = C.Field(fields, 340, 76)
+    local description = C.Field(fields, 340, 104)
     description:SetPoint("TOPLEFT", 0, -116)
     description:SetPoint("TOPRIGHT", 0, -116)
     description:EnableMouse(true)
     description:SetScript("OnMouseDown", function(_, button)
-        if button ~= "LeftButton" or not page.active then return end
+        if button ~= "LeftButton" or not page.active or page.readOnly then return end
         if page.group and page.group.isSandbox then return end
         if not page.comment then page:AcquireComment() end
         if page.comment and not UI.Native:IsAuthenticated(page.draft.categoryID) then UI.Native:ShowAuthenticatorPopup() end
     end)
     local unavailable = Label(ctx, description, "", "font14", "muted")
-    unavailable:SetPoint("LEFT", 12, 0)
-    unavailable:SetPoint("RIGHT", -12, 0)
+    unavailable:SetPoint("TOPLEFT", 12, -12)
+    unavailable:SetPoint("TOPRIGHT", -12, -12)
+    unavailable:SetWordWrap(true)
+    unavailable:SetMaxLines(3)
+    local count = Label(ctx, fields, "", "font12", "muted")
+    count:SetPoint("TOPRIGHT", 0, -230)
+    mode.buttons[2]:HookScript("OnEnter", function(button)
+        if page.rosterIsGrouped then UI:ShowHintTooltip(button, UI:T("listSelf"), UI:T("partyOnly")) end
+    end)
+    mode.buttons[2]:HookScript("OnLeave", function() UI:HideTooltip(true) end)
     unavailable:Hide()
 
     local submit = C.Button(form, UI:T("publishSolo"), 146, function() page:Submit() end,
-        { variant = "primary", height = 40 })
+        { variant = "tonal", height = 40 })
     submit:SetPoint("BOTTOMRIGHT", -24, 24)
     page.submitButton = submit
     local cancel = C.Button(form, UI:T("cancel"), 96, function() page:CancelEdit() end,
@@ -296,12 +313,19 @@ UI.Pages.create = function(host, container, ctx)
     summary:SetAllPoints()
     local listingIcon = C.GameIcon(summary, 44)
     listingIcon:SetPoint("TOPLEFT", 24, -24)
+    local statusBadge = CreateFrame("Frame", nil, summary)
+    statusBadge:SetHeight(24)
+    statusBadge:SetPoint("TOPLEFT", 80, -20)
+    C.Panel(statusBadge, { 0.19, 0.76, 0.45, 0.16 }, 8)
+    local statusLabel = Label(ctx, statusBadge, "", "font14", "good")
+    statusLabel:SetPoint("CENTER")
     local listingMeta = Label(ctx, summary, "", "font14", "muted")
-    listingMeta:SetPoint("TOPLEFT", 80, -24)
+    listingMeta:SetPoint("LEFT", statusBadge, "RIGHT", 10, 0)
     local listingTitle = Label(ctx, summary, "", "font18", "text")
-    listingTitle:SetPoint("TOPLEFT", 80, -46)
+    listingTitle:SetPoint("TOPLEFT", 80, -48)
     local unlist = C.Button(summary, UI:T("delist"), 116, function() page:Unlist() end,
         { variant = "tonal", height = 40 })
+    unlist:SetSurfaceColors({ 0.6, 0.15, 0.2, 0.26 }, "secondaryContainer")
     unlist:SetPoint("TOPRIGHT", -24, -24)
     local edit = C.Button(summary, UI:T("edit"), 88, function() page:Edit() end,
         { variant = "tonal", height = 40 })
@@ -313,11 +337,11 @@ UI.Pages.create = function(host, container, ctx)
     incomingTitle:SetPoint("TOPLEFT", 24, -84)
     page.roleFilter = {}
     local roleFilter = CreateFrame("Frame", nil, summary)
-    roleFilter:SetSize(208, 36)
+    roleFilter:SetSize(224, 36)
     C.Panel(roleFilter, "surfaceContainer", 8)
     roleFilter.buttons = {}
     local filterRoleEntries = {
-        { false, UI:T("all") },
+        { false, UI:T("allRoles") },
         { "TANK", nil },
         { "HEALER", nil },
         { "DAMAGER", nil },
@@ -334,7 +358,7 @@ UI.Pages.create = function(host, container, ctx)
     end
     for index, entry in ipairs(filterRoleEntries) do
         local token, label = entry[1], entry[2]
-        local button = C.Button(roleFilter, label or "", 47, function()
+        local button = C.Button(roleFilter, label or "", token and 47 or 63, function()
             if not token then
                 page.roleFilter = {}
             else
@@ -345,7 +369,7 @@ UI.Pages.create = function(host, container, ctx)
             page:SyncWhispers()
         end, { variant = "compact", height = 28, radius = 6, selectionFill = true })
         button.value = token
-        button:SetPoint("LEFT", 4 + (index - 1) * 51, 0)
+        button:SetPoint("LEFT", token and 20 + (index - 1) * 51 or 4, 0)
         if token then
             if button.label then button.label:Hide() end
             local icon = C.Icon(button, 18)
@@ -353,7 +377,7 @@ UI.Pages.create = function(host, container, ctx)
             icon:SetPoint("CENTER")
             button.icon = icon
         elseif button.label then
-            button.label:SetWidth(42)
+            button.label:SetWidth(60)
             if button.label.SetJustifyH then button.label:SetJustifyH("CENTER") end
         end
         roleFilter.buttons[index] = button
@@ -370,7 +394,7 @@ UI.Pages.create = function(host, container, ctx)
     function page:LayoutRail()
         if not self.height then return end
         local rosterHeight = math.max(96, self.height - presets:GetHeight() - ROLE_CARD_HEIGHT - RAIL_GAP * 2)
-        local warnOffset = rosterRoleWarn:IsShown() and 18 or 0
+        local warnOffset = rosterRoleWarn:IsShown() and 36 or 0
         raidStrip:ClearAllPoints()
         raidStrip:SetPoint("TOPLEFT", 20, -(52 + warnOffset))
         local listTop = (raidStrip:IsShown() and 86 or 52) + warnOffset
@@ -421,7 +445,9 @@ UI.Pages.create = function(host, container, ctx)
             button:SetActive(active)
             button:SetPrimary(active)
             button:SetAlpha(can and 1 or 0.35)
-            if button.roleIcon then button.roleIcon:SetAlpha(active and 1 or 0.65) end
+            button.roleIcon:SetAlpha(active and 1 or 0.85)
+            if button.roleIcon.SetBlendMode then button.roleIcon:SetBlendMode(active and "ADD" or "BLEND") end
+            if button.roleIcon.SetDesaturated then button.roleIcon:SetDesaturated(not can) end
         end
     end
 
@@ -454,13 +480,14 @@ UI.Pages.create = function(host, container, ctx)
     end
 
     function page:SyncSubmitLabel()
-        local locked = self.editing or self.group:IsListingPending()
+        local locked = self.readOnly or self.editing or self.group:IsListingPending()
         if self.rosterIsGrouped and not locked then self.draft.mode = "recruit" end
         mode:SetValue(self.draft.mode)
         mode.buttons[1]:SetEnabled(not locked)
         mode.buttons[2]:SetEnabled(not locked and not self.rosterIsGrouped)
         local key = self.editing and "update" or (self.draft.mode == "self" and "publishSolo" or "publish")
-        ctx:SetText(submit.label, UI:T(key))
+        mode.buttons[2]:SetAlpha(self.rosterIsGrouped and 0.35 or 1)
+        ctx:SetText(submit.label, UI:T(self.readOnly and "leaderOnly" or key))
     end
 
     function page:OpenMemberRoleMenu(anchor, key)
@@ -537,7 +564,7 @@ UI.Pages.create = function(host, container, ctx)
         local category = self.group:GetCategory(self.draft.categoryID)
         self.commentRequired = category and category.autoChooseActivity == true
         local box, reason = native:AcquireComment(description, self.draft.categoryID, {
-            context = ctx,
+            context = ctx, owner = self,
             onTextChanged = function() self:Validate() end,
             onLost = function()
                 self.comment = nil
@@ -573,14 +600,40 @@ UI.Pages.create = function(host, container, ctx)
         local pending = self.group:IsListingPending()
         local allowed, reason = self.group:CanManageListing()
         local enabled = allowed and not pending
+        self.readOnly = self.rosterIsGrouped and not allowed
+        if banner:IsShown() ~= self.readOnly then
+            banner:SetShown(self.readOnly)
+            fields:SetPoint("TOPLEFT", 24, self.readOnly and -120 or -76)
+        end
+        if self.readOnly then ctx:SetText(leaderStatus, UI:T("leaderHint", self.leaderName or UI:T("unknown"))) end
+        fields:SetAlpha(self.readOnly and 0.48 or 1)
+        mode:SetAlpha(self.readOnly and 0.48 or 1)
+        if self.readOnly and picker then picker:Close() end
+        if activity.arrows then
+            for _, arrow in ipairs(activity.arrows) do arrow:SetShown(not self.readOnly) end
+        end
+        if self.comment and self.comment.SetEnabled then
+            self.comment:SetEnabled(not self.readOnly and UI.Native:IsAuthenticated(self.draft.categoryID))
+            if self.readOnly then self.comment:ClearFocus() end
+        end
+        local letters = self.comment and self.comment.GetNumLetters and A.Platform.Compat.CleanValue(self.comment:GetNumLetters())
+        if self.group.isSandbox then
+            local _, length = (self.group:GetSandboxComment() or ""):gsub("[^\128-\191]", "")
+            letters = length
+        end
+        local limit = self.comment and self.comment.GetMaxLetters and A.Platform.Compat.CleanValue(self.comment:GetMaxLetters())
+        ctx:SetText(count, letters and (limit and limit > 0 and ("%d / %d"):format(letters, limit) or tostring(letters)) or "")
         local message = self.message or (pending and self.group:T("listingPending")) or (not allowed and reason) or ""
-        ctx:SetText(notice, message)
+        ctx:SetText(notice, self.readOnly and "" or message)
         ctx:SetText(summaryNotice, message)
         local draft = self.draft
         local sandbox = self.group and self.group.isSandbox == true
         local commentValid = sandbox or (self.comment ~= nil and (not self.commentRequired
             or A.Platform.Compat.CleanValue(self.comment:HasText()) == true))
-        submit:SetEnabled(enabled and commentValid and #draft.activityIDs > 0)
+        local ready = enabled and commentValid and #draft.activityIDs > 0
+        submit:SetEnabled(ready)
+        submit:SetPrimary(not self.readOnly)
+        submit:SetAlpha(ready and 1 or 0.45)
         cancel:SetEnabled(not pending)
         edit:SetEnabled(enabled and self.listing ~= nil and self.listing.activityID ~= nil)
         unlist:SetEnabled(enabled)
@@ -628,14 +681,17 @@ UI.Pages.create = function(host, container, ctx)
         ctx:SetText(rosterCount, UI:T("rosterCount", #members))
         rolePollBtn:SetShown(self.rosterIsGrouped and self.canManageRoles)
         local unsetCount = 0
+        self.leaderName = nil
         if self.rosterIsGrouped then
             for _, member in ipairs(members) do
+                if member.isLeader then self.leaderName = member.name end
                 local assigned = member.role or member.assignedRole
                 if assigned ~= "TANK" and assigned ~= "HEALER" and assigned ~= "DAMAGER" then
                     unsetCount = unsetCount + 1
                 end
             end
         end
+        warnBox:SetShown(unsetCount > 0)
         if unsetCount > 0 then
             ctx:SetText(rosterRoleWarn, UI:T("unassignedRolesNotice", unsetCount))
             rosterRoleWarn:Show()
@@ -681,8 +737,10 @@ UI.Pages.create = function(host, container, ctx)
             if wasHidden then ctx.Motion:Alpha(summary, 1, 0.14, 0.25) end
             local act = listing.activityID and self.group:GetActivity(listing.activityID)
             UI:SetActivityIcon(listingIcon, act or { categoryID = listing.categoryID })
-            local status = listing.mode == "self" and "seeking" or listing.mode == "recruit" and "lycheeRecruit" or "recruiting"
-            ctx:SetText(listingMeta, self.group:T(status) .. " · " .. (listing.activityName or ""))
+            local status = listing.mode == "self" and "seeking" or "recruiting"
+            ctx:SetText(statusLabel, self.group:T(status))
+            statusBadge:SetWidth(math.ceil(statusLabel:GetStringWidth()) + 20)
+            ctx:SetText(listingMeta, listing.activityName or "")
             ctx:SetText(listingTitle, (listing.comment and listing.comment ~= "") and listing.comment or listing.activityName or UI:T("unknown"))
             self:SyncWhispers()
         else
@@ -743,6 +801,7 @@ UI.Pages.create = function(host, container, ctx)
     end
 
     function page:Submit()
+        if self.readOnly then return end
         if not self.comment and not (self.group and self.group.isSandbox) then return end
         self.message = nil
         local data = self:Payload()
@@ -821,7 +880,6 @@ UI.Pages.create = function(host, container, ctx)
         if self.layoutWidth == width and self.layoutHeight == height then return end
         local mainWidth = math.max(320, width - RAIL_WIDTH - RAIL_GAP)
         if self.layoutHeight ~= height then
-            description:SetHeight(76)
             presets:Reflow(height)
             self:LayoutRail()
         end
@@ -832,8 +890,12 @@ UI.Pages.create = function(host, container, ctx)
 
     function page:OnPreferencesChanged(changes)
         if not self.active then return end
-        if changes["settings.font"] or changes["settings.fontScale"] then UI.Native:SyncFont() end
-        if changes["settings.memberIconShape"] or changes["settings.memberClassBorder"]
+        local fontChanged = changes["settings.font"] or changes["settings.fontScale"]
+        if fontChanged then
+            UI.Native:SyncFont()
+            if summary:IsShown() then statusBadge:SetWidth(math.ceil(statusLabel:GetStringWidth()) + 20) end
+        end
+        if fontChanged or changes["settings.memberIconShape"] or changes["settings.memberClassBorder"]
             or changes["settings.memberLeaderMark"] then
             self:SyncRoster()
         end
