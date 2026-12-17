@@ -69,15 +69,16 @@ end
 local function RecycleRow(row)
     if not row then return end
     if row.rosterMembers then RecycleMembers(row.rosterMembers) end
+    if row.raidMembers then RecycleMembers(row.raidMembers) end
     if row.rosterCounts then Push(countsPool, row.rosterCounts, MAX_ROW_POOL) end
     if row.memberCounts and type(row.memberCounts) == "table" and row.memberCounts ~= row.rosterCounts then
         Push(countsPool, row.memberCounts, MAX_ROW_POOL)
     end
     if row.activityIDs then Wipe(row.activityIDs) end
     if row.activities then Wipe(row.activities) end
-    local savedIDs, savedActs, savedMembers = row.activityIDs, row.activities, row.rosterMembers
+    local savedIDs, savedActs, savedMembers, savedRaid = row.activityIDs, row.activities, row.rosterMembers, row.raidMembers
     Wipe(row)
-    row.activityIDs, row.activities, row.rosterMembers = savedIDs, savedActs, savedMembers
+    row.activityIDs, row.activities, row.rosterMembers, row.raidMembers = savedIDs, savedActs, savedMembers, savedRaid
     if #rowPool < MAX_ROW_POOL then rowPool[#rowPool + 1] = row end
 end
 
@@ -150,14 +151,8 @@ local function ReadEncounters(id)
     return names
 end
 
-local function CaptureCompactRoster(id, numMembers, maxNumPlayers, leaderKey, reuseMembers, reuseCounts)
-    if (maxNumPlayers or 5) > 5 or (numMembers or 0) > 5 then
-        if reuseMembers then RecycleMembers(reuseMembers) end
-        return nil, ReadCounts(id, reuseCounts, numMembers == 1)
-    end
-    if reuseCounts then Push(countsPool, reuseCounts, MAX_ROW_POOL) end
+local function CaptureMemberSlots(id, limit, leaderKey, reuseMembers)
     local members = reuseMembers or {}
-    local limit = math.min(numMembers or 0, 5)
     local outCount = 0
     for index = 1, limit do
         local info = PublicTable(C_LFGList.GetSearchResultPlayerInfo(id, index))
@@ -165,6 +160,7 @@ local function CaptureCompactRoster(id, numMembers, maxNumPlayers, leaderKey, re
             local name = PublicString(info.name)
             local class = PublicString(info.classFilename)
             local specName = PublicString(info.specName)
+            local level = PublicNumber(info.level)
             outCount = outCount + 1
             local slot = members[outCount]
             if not slot then
@@ -172,20 +168,39 @@ local function CaptureCompactRoster(id, numMembers, maxNumPlayers, leaderKey, re
                 members[outCount] = slot
             end
             local key = slot.rawName == name and slot.nameKey or I.CanonicalKey(name)
+            slot.name = name
             slot.rawName = name
             slot.nameKey = key
             slot.class = class
+            slot.localizedClass = PublicString(info.className)
             slot.specName = specName
             slot.specID = specName and W.FindSpec(class, specName) or nil
+            slot.level = level and level > 0 and level or nil
+            slot.areaName = PublicString(info.areaName)
             slot.assignedRole = PublicString(info.assignedRole)
             slot.isLeader = C.CleanValue(info.isLeader) == true or (leaderKey ~= nil and key == leaderKey)
+            slot.isLeaver = C.CleanValue(info.isLeaver) == true
+            slot.factionGroup = PublicNumber(info.factionGroup)
         end
     end
     for index = #members, outCount + 1, -1 do
         Push(memberPool, members[index], MAX_MEMBER_POOL)
         members[index] = nil
     end
-    return members, nil
+    return members
+end
+
+local function CaptureCompactRoster(id, numMembers, maxNumPlayers, leaderKey, reuseMembers, reuseCounts, reuseRaidMembers)
+    if (maxNumPlayers or 5) > 5 or (numMembers or 0) > 5 then
+        if reuseMembers then RecycleMembers(reuseMembers) end
+        local limit = math.min(numMembers or 0, 40)
+        local raidMembers = limit > 0 and CaptureMemberSlots(id, limit, leaderKey, reuseRaidMembers) or nil
+        if not raidMembers and reuseRaidMembers then RecycleMembers(reuseRaidMembers) end
+        return nil, ReadCounts(id, reuseCounts, numMembers == 1), raidMembers
+    end
+    if reuseCounts then Push(countsPool, reuseCounts, MAX_ROW_POOL) end
+    if reuseRaidMembers then RecycleMembers(reuseRaidMembers) end
+    return CaptureMemberSlots(id, math.min(numMembers or 0, 5), leaderKey, reuseMembers), nil, nil
 end
 
 local function Capture(id, existing, forceRoster)
@@ -286,7 +301,7 @@ local function Capture(id, existing, forceRoster)
     local prevCountH = existing and existing.rosterCounts and existing.rosterCounts.LEADER_ROLE_HEALER
     local prevCountD = existing and existing.rosterCounts and existing.rosterCounts.LEADER_ROLE_DAMAGER
     local leaderName, leaderKey, leaderClass, leaderSpecName, leaderSpecID, leaderLevel, leaderRole
-    local rosterMembers, rosterCounts
+    local rosterMembers, rosterCounts, raidMembers
     if canReuseRoster then
         local prevMemberCounts = row.memberCounts
         if prevMemberCounts and type(prevMemberCounts) == "table" and prevMemberCounts ~= existing.rosterCounts then
@@ -301,6 +316,7 @@ local function Capture(id, existing, forceRoster)
         leaderRole = existing.leaderRole
         rosterMembers = existing.rosterMembers
         rosterCounts = existing.rosterCounts
+        raidMembers = existing.raidMembers
     else
         local leader = PublicTable(C_LFGList.GetSearchResultLeaderInfo(id))
         if not leader and members == 1 then leader = PublicTable(C_LFGList.GetSearchResultPlayerInfo(id, 1)) end
@@ -328,8 +344,8 @@ local function Capture(id, existing, forceRoster)
         if prevMemberCounts and type(prevMemberCounts) == "table" and prevMemberCounts ~= prevCounts then
             Push(countsPool, prevMemberCounts, MAX_ROW_POOL)
         end
-        rosterMembers, rosterCounts = CaptureCompactRoster(id, members, activity.maxNumPlayers, leaderKey,
-            row.rosterMembers, prevCounts)
+        rosterMembers, rosterCounts, raidMembers = CaptureCompactRoster(id, members, activity.maxNumPlayers, leaderKey,
+            row.rosterMembers, prevCounts, row.raidMembers)
     end
     row.rawLeaderName = leaderName
     local voiceMode = PublicNumber(info.voiceMode)
@@ -409,6 +425,7 @@ local function Capture(id, existing, forceRoster)
     row.partyGUID = pGUID
     row.numMembers = members
     row.rosterMembers = rosterMembers
+    row.raidMembers = raidMembers
     row.rosterCounts = rosterCounts
     row.memberCounts = nil
     row.name = name
@@ -957,18 +974,42 @@ function R:GetRawResult(id)
     if P.PositiveID(id) then return visibleByID[id] end
 end
 
+local function CloneMember(slot)
+    return {
+        name = slot.name, nameKey = slot.nameKey, class = slot.class, localizedClass = slot.localizedClass,
+        specName = slot.specName, specID = slot.specID, level = slot.level, areaName = slot.areaName,
+        assignedRole = slot.assignedRole, isLeader = slot.isLeader, isLeaver = slot.isLeaver,
+        factionGroup = slot.factionGroup,
+    }
+end
+
 function R:GetDetails(id)
     if not P.PositiveID(C.CleanValue(id)) or C.InChatLockdown() then return end
     local row = records[id]
-    if not row then return end
+    if not row or row.isDelisted then return end
     local info = PublicTable(C_LFGList.GetSearchResultInfo(id))
-    if not info or C.CleanValue(info.isDelisted) ~= false or not row.partyGUID
-        or PublicString(info.partyGUID) ~= row.partyGUID then return end
-    local encounters = row.categoryID == 114 and ReadEncounters(id) or nil
-    local details, notes = { members = {}, counts = ReadCounts(id), encounters = encounters }, NotesService()
-    for index = 1, PublicNumber(info.numMembers) or 0 do
-        local member = CaptureMember(C_LFGList.GetSearchResultPlayerInfo(id, index))
-        if member then
+    local notes = NotesService()
+    if info then
+        if C.CleanValue(info.isDelisted) ~= false or not row.partyGUID
+            or PublicString(info.partyGUID) ~= row.partyGUID then return end
+        local encounters = row.categoryID == 114 and ReadEncounters(id) or nil
+        local details = { members = {}, counts = ReadCounts(id), encounters = encounters }
+        for index = 1, PublicNumber(info.numMembers) or 0 do
+            local member = CaptureMember(C_LFGList.GetSearchResultPlayerInfo(id, index))
+            if member then
+                G.Relations:Decorate(member, member.nameKey)
+                DecorateNote(member, member.nameKey, notes)
+                details.members[#details.members + 1] = member
+            end
+        end
+        return details
+    end
+    local cached = row.raidMembers or row.rosterMembers
+    if not (cached and #cached > 0) and not row.rosterCounts then return end
+    local details = { members = {}, counts = row.rosterCounts }
+    if cached then
+        for index = 1, #cached do
+            local member = CloneMember(cached[index])
             G.Relations:Decorate(member, member.nameKey)
             DecorateNote(member, member.nameKey, notes)
             details.members[#details.members + 1] = member

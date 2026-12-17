@@ -486,6 +486,20 @@ local function TestAdapters(eq, fixture)
     eq(details.members[2].level, nil)
     eq(details.encounters[2], "Magmadar")
     eq(details.counts.TANK_REMAINING, 0)
+    do
+        local savedRow = nativeRows[7]
+        nativeRows[7] = nil
+        local cachedDetails = group:GetResultDetails(7)
+        eq(cachedDetails ~= nil, true, "cached raid details survive native buffer wipe")
+        eq(#cachedDetails.members, 2, "cached raid details keep all members")
+        eq(cachedDetails.members[1].name, "Jaina Proudmoore")
+        eq(cachedDetails.members[2].class, "SHAMAN")
+        nativeRows[7] = { partyGUID = "other-guid", isDelisted = false }
+        eq(group:GetResultDetails(7), nil, "mismatched partyGUID still rejects details")
+        nativeRows[7] = { partyGUID = raid.partyGUID, isDelisted = true }
+        eq(group:GetResultDetails(7), nil, "explicit delist still rejects details")
+        nativeRows[7] = savedRow
+    end
     eq(group:SetFilters({ bloodlust = true }), true)
     Advance(0)
     eq(#group:GetResultsView().rows, 1)

@@ -603,7 +603,7 @@ end
 
 function Tooltip:CollectRoster()
     local data, details, leader = self.data, self.details, self.leader
-    local members = details and details.members or data and data.members or {}
+    local members = details and details.members or data and (data.members or data.raidMembers or data.rosterMembers) or {}
     local roster = self.roster
     if not roster then
         roster = {}
@@ -785,6 +785,11 @@ function Tooltip:Listing(roster, compact, cols)
         return
     end
 
+    local totalMembers = tonumber(data.numMembers) or 0
+    if #roster <= 1 and totalMembers > 1 and data.rosterCounts then
+        self:ShowSummaryBar(totalMembers, tonumber(data.maxNumPlayers),
+            data.rosterCounts.TANK or 0, data.rosterCounts.HEALER or 0, data.rosterCounts.DAMAGER or 0)
+    end
     if #roster > 1 then
         self.offset = self.offset + 6
         self:Row(UI:T("groupMembers", #roster, data.maxNumPlayers or data.activity and data.activity.maxNumPlayers or math.max(5, #roster)), { muted = true })
