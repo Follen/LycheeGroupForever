@@ -415,35 +415,36 @@ local function TestAdapters(eq, fixture)
     eq(calls[1][5], false)
     eq(calls[1][6], nil)
     eq(table.concat(calls[1][7], ","), "805")
-    eq(group:SearchFromClick(2, 827), false)
-    eq(group:SearchFromClick(2, 999), false)
-    eq(#calls, 1)
-    local _, queued = group:GetSearchState()
-    eq(queued, true)
+    local firstTimer = timers[#timers]
+    eq(group:SearchFromClick(2, 827), true)
+    eq(firstTimer.cancelled, true)
+    local secondTimer = timers[#timers]
+    eq(group:SearchFromClick(2, 999), true)
+    eq(secondTimer.cancelled, true)
+    eq(#calls, 3)
     Emit("LFG_LIST_SEARCH_FAILED", "throttled")
     eq(timers[#timers].cancelled, true)
     eq(group:GetSearchState(), "throttled")
     local delays = { 5, 10, 20, 40, 60, 60 }
+    local baseCalls = #calls
     for index, delay in ipairs(delays) do
         local _, hasPending, remaining = group:GetSearchState()
         eq(hasPending, true)
         eq(remaining, delay)
         eq(group:SubmitPendingSearchFromClick(), false)
-        eq(#calls, index)
+        eq(#calls, baseCalls + index - 1)
         Advance(delay)
-        eq(#calls, index)
+        eq(#calls, baseCalls + index - 1)
         eq(group:SubmitPendingSearchFromClick(), true)
         eq(calls[#calls][7][1], 999)
         if index < #delays then Emit("LFG_LIST_SEARCH_FAILED", "SOME_RATE_LIMIT_ERROR") end
     end
     local countBeforeSwitch = #calls
-    eq(group:SearchFromClick(114, 701), false)
-    eq(group:GetSearchState(), "idle")
-    eq(timers[#timers].cancelled, true)
-    Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
-    eq(frame.scripts.OnUpdate, nil)
-    eq(#calls, countBeforeSwitch)
-    eq(group:SubmitPendingSearchFromClick(), true)
+    local preSwitchTimer = timers[#timers]
+    eq(group:SearchFromClick(114, 701), true)
+    eq(group:GetSearchState(), "searching")
+    eq(preSwitchTimer.cancelled, true)
+    eq(#calls, countBeforeSwitch + 1)
     eq(calls[#calls][1], 114)
     local raid = {
         activityIDs = { 701 }, leaderName = "Jaina Proudmoore", partyGUID = "party-guid",
@@ -752,6 +753,40 @@ local function TestAdapters(eq, fixture)
     eq(searchNotifies > beforeLockNotify, true, "lockdown during empty initial flush notifies search status")
     locked = false
     unsubSearch()
+    do
+        local savedIDs = nativeIDs
+        local callsBeforeHijack = #calls
+        eq(group:SetCategory(2), true)
+        eq(group:SearchFromClick(2, { 805 }), true)
+        eq(#calls, callsBeforeHijack + 1)
+        nativeIDs = { 7 }
+        Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        Advance(0.21)
+        eq(#calls, callsBeforeHijack + 2, "foreign-category reply during full search retries once")
+        eq(calls[#calls][1], 2)
+        eq(group:GetSearchState(), "searching")
+        nativeRows[88] = {
+            activityIDs = { 805 }, leaderName = "Dungeon Leader", partyGUID = "dungeon-guid",
+            numMembers = 2, age = 10, hasSelf = false, isDelisted = false, comment = "Scarlet",
+        }
+        nativeLeaders[88] = { name = "Dungeon Leader", classFilename = "WARRIOR", level = 35 }
+        nativeIDs = { 88 }
+        Emit("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        Advance(0.21)
+        eq(group:GetSearchState(), "done")
+        eq(#group:GetResultsView().rows, 1)
+        nativeIDs = {}
+        Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+        Advance(0.21)
+        eq(#group:GetResultsView().rows, 1, "transient empty background refresh keeps visible rows")
+        nativeIDs = { 7 }
+        Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+        Advance(0.21)
+        eq(#group:GetResultsView().rows, 1, "foreign-category background refresh keeps visible rows")
+        nativeRows[88] = nil
+        nativeLeaders[88] = nil
+        nativeIDs = savedIDs
+    end
     eq(group:SetCategory(2), true)
 
     local resetCalls = #calls
@@ -765,9 +800,9 @@ local function TestAdapters(eq, fixture)
     eq(group:SearchFromClick(114, 701), true)
     eq(#calls, resetCalls + 2)
     eq(group:GetSearchState(), "searching")
-    eq(group:SearchFromClick(114, 701), false)
-    local _, pendingOnClose = group:GetSearchState()
-    eq(pendingOnClose, true)
+    local supersededTimer = timers[#timers]
+    eq(group:SearchFromClick(114, 701), true)
+    eq(supersededTimer.cancelled, true)
     local function ExpectIdleAfterDetach()
         group:Detach(searchView)
         local state, hasPending, delay = group:GetSearchState()
@@ -916,9 +951,9 @@ local function TestAdapters(eq, fixture)
     eq(timers[#timers].cancelled, true)
     search = nil
     eq(group:SearchFromClick(2, 805), true)
-    Advance(40)
-    eq(group:GetSearchState(), "searching")
     Advance(20)
+    eq(group:GetSearchState(), "searching")
+    Advance(5)
     eq(group:GetSearchState(), "failed")
     eq(group:GetSearchError(), group:T("searchTimeout"))
     eq(group:SearchFromClick(2, 805), true)

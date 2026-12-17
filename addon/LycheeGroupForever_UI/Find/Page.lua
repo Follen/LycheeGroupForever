@@ -11,7 +11,7 @@ local columns = {
     { key = "title", labelKey = "groupTitle", width = 310, min = 140 },
     { key = "activities", labelKey = "activity", width = 178, min = 126, sortable = true },
     { key = "leader", width = 182, min = 145, sortable = true },
-    { key = "members", width = 146, min = 124, align = "LEFT", sortable = true },
+    { key = "members", width = 146, min = 124, align = "CENTER", sortable = true },
     { key = "level", width = 52, min = 44, align = "CENTER", sortable = true },
     { key = "age", labelKey = "statusAge", width = 104, min = 94, align = "RIGHT", sortable = true },
 }
@@ -445,10 +445,6 @@ UI.Pages.find = function(host, container, ctx)
     local sidebarIcon, expandIcon = A.UIMedia("sidebar-toggle.tga"), theme.media .. "chevron.tga"
     toggle.icon:SetTexture(sidebarIcon)
     toggle.icon:SetSize(22, 22)
-    toggle:HookScript("OnEnter", function(button)
-        host:ShowHintTooltip(button, page.railWidth == 48 and UI:T("expandRail") or UI:PageText("collapse"), "")
-    end)
-    toggle:HookScript("OnLeave", function() host:HideTooltip(true) end)
     toggle:SetPoint("BOTTOMLEFT", 4, 8)
     toggle.label:ClearAllPoints()
     toggle.label:SetPoint("LEFT", 44, 0)

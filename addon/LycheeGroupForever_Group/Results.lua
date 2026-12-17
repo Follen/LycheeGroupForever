@@ -231,6 +231,7 @@ local function Capture(id, existing, forceRoster)
         local catalog = G.Catalog
         complete = true
         local nameCount = 0
+        local sawForeign = false
         for _, activityID in ipairs(nativeIDs) do
             local act = catalog:GetActivity(activityID)
             if act and act.categoryID == category then
@@ -242,6 +243,7 @@ local function Capture(id, existing, forceRoster)
                     scratchSeen[act.name] = true
                 end
             else
+                if act then sawForeign = true end
                 complete = false
             end
         end
@@ -249,7 +251,7 @@ local function Capture(id, existing, forceRoster)
         if not activity then
             row.activityIDs, row.activities = activityIDs, activities
             if not existing then RecycleRow(row) end
-            return nil, nil
+            return nil, nil, sawForeign
         end
         fullActivityName = nameCount == 1 and scratchNames[1] or table.concat(scratchNames, " / ", 1, nameCount)
         compactActivityName = fullActivityName
@@ -755,48 +757,64 @@ end
 local function SyncRow(id, forceRoster, refresh)
     local prev = records[id]
     if prev and prev.isDelisted then
-        if not refresh then return end
+        if not refresh then return false, false end
         RemoveRecord(id, prev)
         prev = nil
     end
     local prevLeaderKey = prev and prev.leaderKey
-    local row, guid = Capture(id, prev, forceRoster)
+    local row, guid, foreign = Capture(id, prev, forceRoster)
     if not row then
-        Delist(id, prev, guid)
-        return
+        if not foreign then Delist(id, prev, guid) end
+        return false, foreign == true
     end
     if prevLeaderKey ~= row.leaderKey then
         TrackLeader(id, prevLeaderKey, false)
         TrackLeader(id, row.leaderKey, true)
     end
     records[id] = row
+    return true, false
 end
 
 local function SyncResults(mode, pending)
     if not mode then
         for id in pairs(pending) do SyncRow(id, true, false) end
-        return
+        return true
     end
     stale = nil
     local count, ids = C_LFGList.GetSearchResults()
-    total = PublicNumber(count) or (mode == "background" and total or 0)
+    local idList = PublicTable(ids)
+    if mode == "background" and (not idList or #idList == 0) and next(records) ~= nil then
+        return false
+    end
     G.Catalog:GetGroups(category)
     Wipe(scratchLiveIDs)
-    local idList = PublicTable(ids)
+    local matchedAny, sawForeign = false, false
     if idList then
         for index = 1, #idList do
             local id = C.CleanValue(idList[index])
             if P.PositiveID(id) and not scratchLiveIDs[id] then
                 scratchLiveIDs[id] = true
-                SyncRow(id, mode == "resume" or pending[id], mode ~= "background")
+                local ok, foreign = SyncRow(id, mode == "resume" or pending[id], mode ~= "background")
+                if ok then matchedAny = true
+                elseif foreign then sawForeign = true end
             end
         end
     end
+    if not matchedAny and sawForeign then
+        if mode == "full" and G.Search and G.Search.RetryIfHijacked and G.Search:RetryIfHijacked() then
+            return false
+        end
+        if mode == "background" and next(records) ~= nil then
+            return false
+        end
+    end
+    total = PublicNumber(count) or (mode == "background" and total or 0)
     for id, row in pairs(records) do
         if not scratchLiveIDs[id] then
             Delist(id, row)
         end
     end
+    return true
 end
 
 local function PurgeDelistedRecords()
@@ -881,7 +899,7 @@ function R:Flush()
         return
     end
     local previousTotal = viewCache.modeTotal
-    SyncResults(mode, pending)
+    if not SyncResults(mode, pending) then return end
     if publish == "rebuild" then
         PurgeDelistedRecords()
         Rebuild()
