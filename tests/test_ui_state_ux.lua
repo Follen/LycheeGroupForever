@@ -61,9 +61,10 @@ Widget = function()
     return setmetatable({ shown = true, enabled = true, scripts = {} }, widget)
 end
 
-local function Button(_, _, _, action)
+local function Button(_, label, width, action)
     local button = Widget()
     button.label = Widget()
+    button.label.text, button.width = label, width
     button:SetScript("OnClick", action)
     return button
 end
@@ -86,11 +87,12 @@ local function TestPicker(eq, UI, host, ctx, A)
         calls[#calls + 1] = { category = category, ids = ids, activities = activities, groups = groups }
     end
     local picker = UI:NewActivityPicker(host, ctx, Confirm, false)
-    local function ConfirmAll(scenario)
+    local function ConfirmAll(scenario, button)
         calls = {}
-        eq(picker.confirm.enabled, true, scenario .. " enables Search")
-        picker:Commit()
+        eq(button.enabled, true, scenario .. " enables the action")
+        button.scripts.OnClick(button)
         eq(#calls, 1, scenario .. " confirms once")
+        eq(picker:IsOpen(), false, scenario .. " closes the picker")
         if calls[1] then
             eq(calls[1].category, 2)
             eq(calls[1].ids, nil, scenario .. " searches all activities")
@@ -106,11 +108,16 @@ local function TestPicker(eq, UI, host, ctx, A)
     eq(A:GetSetting("searchAllLevels"), true, "toggling All levels persists setting")
     picker.allLevelsCheck:Toggle()
     eq(A:GetSetting("searchAllLevels"), false, "toggling All levels off persists setting")
-    ConfirmAll("Empty Find selection")
+    ConfirmAll("Empty Find selection", picker.confirm)
     picker:Open(anchor, 2, { [805] = true }, {})
+    ConfirmAll("All dungeons with one selected", picker.all)
+    picker:Open(anchor, 2, { [805] = true }, {})
+    eq(picker.all.label.text, "全部地下城")
+    eq(picker.all.width, 148)
+    eq(picker.confirm.width, 136)
     eq(picker.confirm.enabled, true, "selected dungeon enables Search")
     picker:Choose(805)
-    ConfirmAll("Unchecking the last dungeon")
+    ConfirmAll("Unchecking the last dungeon", picker.confirm)
 
     picker:Open(anchor, 2, {}, {})
     picker.titleBtn.scripts.OnClick(picker.titleBtn)
@@ -138,7 +145,9 @@ local function TestPicker(eq, UI, host, ctx, A)
     picker:Choose(-838)
     eq(#calls, 0, "Find raid multi-select waits for Search click")
     picker:Choose(-839)
-    picker:Commit()
+    eq(picker.all.label.text, "全部团队副本")
+    eq(picker.confirm.label.text, "搜索", "Search keeps its label after multi-select")
+    picker.confirm.scripts.OnClick(picker.confirm)
     eq(#calls, 1, "Find raid multi-select commits once")
     eq(calls[1].category, 114)
     eq(#calls[1].ids, 2, "Find raid multi-select passes both raid IDs")
@@ -152,6 +161,7 @@ local function TestPicker(eq, UI, host, ctx, A)
     eq(#calls, 0, "Create requires an activity")
     create:Open(anchor, 2, {}, {})
     create:Choose(805)
+    eq(create.confirm.label.text, "完成 (1)")
     eq(#calls, 0, "Create multi-select waits for confirm")
     eq(create.confirm.enabled, true, "Create enables confirm once at least one activity is selected")
     create:Choose(827)
@@ -661,9 +671,8 @@ end
 
 return function(eq, fixture)
     local env, load = fixture()
-    local A = load("Locale", "Core/Events", "Platform/Compat", "Platform/Identity", "Configuration")
-    function A:GetSetting(key) return self.Configuration:GetSetting(key) end
-    function A:SetSetting(key, value) return self.Configuration:SetSetting(key, value) end
+    local A = load("Locale", "Core/Events", "Core/Registry", "Platform/Compat", "Platform/Identity",
+        "Platform/WorldData", "Configuration", "FindPreferences", "Core", "ActivityLabels")
     env.CreateFrame = Widget
     local first = { id = 805, groupKey = 805, name = "Graveyard" }
     local second = { id = 827, groupKey = 827, name = "Library" }
@@ -691,7 +700,6 @@ return function(eq, fixture)
         GetWhisperCount = function() return 0, 0, 0 end,
         CanManageListing = function() return true end, Attach = Noop, Detach = Noop, Subscribe = Noop,
     }
-    A.ActivityLabels = { Category = tostring }
     A.Platform.Roster = { Get = Empty, GetAuthority = Empty, Acquire = Noop, Release = Noop }
     A.UI = {
         GetGroup = function() return group end, T = function(_, key) return A:T(key) end,
@@ -713,14 +721,16 @@ return function(eq, fixture)
     local ctx = {
         C = components, Theme = { media = "", muted = { 1, 1, 1 }, text = { 1, 1, 1 } },
         Motion = { Reveal = Noop, FinishPlacement = Noop, Stop = Noop, Alpha = Noop },
-        SetText = Noop, CloseMenu = Noop, Color = Noop, IsHiding = Noop,
+        SetText = function(_, region, text) region.text = text end, CloseMenu = Noop, Color = Noop, IsHiding = Noop,
     }
     for _, file in ipairs({ "OverlayHost", "Find/ActivityPicker", "Create/Page" }) do
         setfenv(assert(loadfile("addon/LycheeGroupForever_UI/" .. file .. ".lua")), env)()
     end
     local host = { frame = Widget() }
     host.overlays = A.UI.OverlayHost:New(host.frame, ctx)
+    A.locale = "zhCN"
     TestPicker(eq, A.UI, host, ctx, A)
+    A.locale = "enUS"
     TestDraft(eq, A.UI, host, ctx, group)
     setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Locale.lua")), env)()
     for locale, label in pairs({ enUS = "Role filter", zhCN = "职责过滤", zhTW = "职责过滤" }) do

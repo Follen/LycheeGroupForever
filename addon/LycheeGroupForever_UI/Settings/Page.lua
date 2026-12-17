@@ -307,7 +307,6 @@ function Page:SyncBinding(row)
         local conflict = self.bindingConflict
         detail = S("Key already bound to ", "该按键已绑定到 ") .. (GetBindingName(conflict.action) or conflict.action)
         button = S("Replace binding", "覆盖按键")
-        row.cancel:Show()
     end
     row.cancel:SetShown(self.bindingConflict ~= nil or key ~= nil and not self.capturing and not self.deferred)
     self.ctx:SetText(row.cancel.label, self.bindingConflict and A:T("cancel") or S("Unbind", "解除绑定"))
@@ -391,8 +390,8 @@ function Page:BuildRow(panel, definition)
                 end
             elseif key then UI:ShowNotice(A:T("bindingFailed")) end
             self:Sync()
-        end, { height = 32, radius = 16, surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" } })
-        row.cancel:SetPoint("TOP", row.control, "BOTTOM", 0, -4)
+        end, { surfaceColors = { "surfaceHigh", "surfaceHighest", "secondaryContainer" } })
+        row.cancel:SetPoint("RIGHT", row.control, "LEFT", -8, 0)
         row.cancel:Hide()
     elseif kind == "aboutHeader" then
         self:BuildAboutHeader(row)
@@ -589,6 +588,13 @@ function Page:MeasureRows(panel, width)
             row:SetWidth(width)
             local inset = row.aboutHeader and 94 or row.linkInset or 16
             local measureWidth = (row.links or row.aboutHeader) and width - inset - 16 or textWidth
+            local controlWidth = actionWidth
+            if row.cancel and row.cancel:IsShown() then
+                controlWidth = math.max(104, math.ceil(self.ctx.C.MeasureTextWidth(row.control.label)) + 32)
+                local cancelWidth = math.max(92, math.ceil(self.ctx.C.MeasureTextWidth(row.cancel.label)) + 28)
+                row.cancel:SetSize(cancelWidth, row.control:GetHeight())
+                measureWidth = math.max(1, width - controlWidth - 8 - cancelWidth - 64)
+            end
             row.label:SetWidth(measureWidth)
             local hasHelp = row.help and (row.help:GetText() or "") ~= ""
             if row.help then
@@ -627,14 +633,9 @@ function Page:MeasureRows(panel, width)
                         row.value:SetWidth(56)
                         control:SetPoint("RIGHT", row.value, "LEFT", -8, 0)
                         control:SetWidth(actionWidth - 64)
-                    elseif row.cancel and row.cancel:IsShown() then
-                        control:SetPoint("TOPRIGHT", -16, -8)
-                        control:SetWidth(actionWidth)
-                        row.cancel:SetWidth(math.ceil(self.ctx.C.MeasureTextWidth(row.cancel.label)) + 32)
-                        row.baseHeight = math.max(row.baseHeight, control:GetHeight() + row.cancel:GetHeight() + 20)
                     else
                         control:SetPoint("RIGHT", -16, 0)
-                        if row.definition.kind ~= "toggle" then control:SetWidth(actionWidth) end
+                        if row.definition.kind ~= "toggle" then control:SetWidth(controlWidth) end
                     end
                 end
             end

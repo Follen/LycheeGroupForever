@@ -826,12 +826,6 @@ UI.Pages.find = function(host, container, ctx)
     if type(header.buttons) == "table" then
         for index, button in ipairs(header.buttons) do
             if not columns[index].sortable then button:EnableMouse(false) end
-            if index < #columns then
-                local divider = header.handles[index]:CreateTexture(nil, "BACKGROUND")
-                divider:SetSize(1, 12)
-                divider:SetPoint("CENTER")
-                divider:SetColorTexture(1, 1, 1, .16)
-            end
         end
     end
     header:SetState(A.Appearance:GetTableState("findResults"))
@@ -1086,6 +1080,8 @@ UI.Pages.find = function(host, container, ctx)
         titleHit:SetScript("OnLeave", function()
             if self.tooltipRow == row then UI:HideTooltip(false) end
         end)
+        if titleHit.SetMouseClickEnabled then titleHit:SetMouseClickEnabled(false) end
+        if titleHit.SetPropagateMouseClicks then titleHit:SetPropagateMouseClicks(true) end
         row.titleHit = titleHit
         action:SetHeight(36)
         action:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -1284,8 +1280,8 @@ UI.Pages.find = function(host, container, ctx)
             width = math.max(212, available - reserve)
         end
         myPrefix:SetShown(intentVal == "team" and available >= 640)
-        width = math.min(336, width)
-        local icons = width >= 302 * scale
+        width = math.min(math.ceil(336 * scale), width)
+        local icons = width >= math.floor(302 * scale)
         if page.intentIcons ~= icons then
             page.intentIcons = icons
             for _, button in ipairs(intent.buttons) do

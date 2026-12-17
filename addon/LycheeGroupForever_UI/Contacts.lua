@@ -2,9 +2,119 @@ local A = _G.LycheeGroupForever
 local UI = A.UI
 local width = 344
 local contactHeight = 64
-local messageHeight = 52
-local historyHeight = messageHeight * 3
+local historyWidth, historyHeight = 292, 156
+local maxBubbleWidth = 248
 local detailHeight = 72 + historyHeight + 92
+
+local function BuildHistory(detail, ctx)
+    local C = ctx.C
+    local history = CreateFrame("ScrollFrame", nil, detail)
+    history:SetPoint("TOPLEFT", 12, -72)
+    history:SetSize(historyWidth, historyHeight)
+    local canvas = CreateFrame("Frame", nil, history)
+    canvas:SetSize(historyWidth, 1)
+    history:SetScrollChild(canvas)
+    local scrollFrom, scrollTarget, elapsed
+    local function ScrollStep(dt)
+        elapsed = elapsed + dt
+        local p = math.min(1, elapsed / ctx.Theme.scrollDuration)
+        history:SetVerticalScroll(scrollFrom + (scrollTarget - scrollFrom) * p * (2 - p))
+        return p == 1
+    end
+    history:EnableMouseWheel(true)
+    history:SetScript("OnMouseWheel", function(self, delta)
+        scrollFrom, elapsed = self:GetVerticalScroll(), 0
+        local offset = ctx.Motion:IsRunning(self) and scrollTarget or scrollFrom
+        scrollTarget = math.max(0, math.min(self:GetVerticalScrollRange(), offset - delta * 42))
+        if scrollTarget == scrollFrom or ctx:IsReducedMotion() or ctx.Theme.scrollDuration == 0 then
+            ctx.Motion:Stop(self)
+            self:SetVerticalScroll(scrollTarget)
+        else
+            ctx.Motion:Start(self, ScrollStep)
+        end
+    end)
+    history:SetScript("OnHide", function(self) ctx.Motion:Stop(self) end)
+
+    local messageRows = {}
+    local incoming, outgoing = { 0.15, 0.155, 0.17, 1 }, { 0.39, 0.14, 0.20, 1 }
+    local function CreateRow(index)
+        local row = CreateFrame("Frame", nil, canvas)
+        row:SetWidth(historyWidth)
+        row.bubble = CreateFrame("Frame", nil, row)
+        row.fill = C.Panel(row.bubble, incoming, 10)
+        row.line = C.Text(row.bubble, "", "font13", "text")
+        row.line:SetPoint("LEFT", 12, 0)
+        row.line:SetWordWrap(true)
+        row.line:SetNonSpaceWrap(true)
+        row.stamp = C.Text(row, "", "font12", "dim")
+        if row.stamp.SetScale then row.stamp:SetScale(0.85) end
+        messageRows[index] = row
+        return row
+    end
+    local function RenderMessage(row, message, now, top, reflow)
+        local sent = message.dir == "out"
+        if row.sent ~= sent then
+            row.sent = sent
+            local side = sent and "TOPRIGHT" or "TOPLEFT"
+            row.bubble:ClearAllPoints()
+            row.bubble:SetPoint(side, sent and -2 or 2, 0)
+            row.fill:SetColor(sent and outgoing or incoming)
+            row.stamp:ClearAllPoints()
+            row.stamp:SetPoint(side, row.bubble, sent and "BOTTOMRIGHT" or "BOTTOMLEFT", 0, -2)
+        end
+        if reflow or row.text ~= message.text then
+            row.text = message.text
+            ctx:SetText(row.line, message.text)
+            local bubbleWidth = math.max(54, math.min(maxBubbleWidth, math.ceil(row.line:GetUnboundedStringWidth()) + 24))
+            row.line:SetWidth(bubbleWidth - 24)
+            row.bubbleHeight = math.max(20, math.ceil(row.line:GetStringHeight())) + 16
+            row.bubble:SetSize(bubbleWidth, row.bubbleHeight)
+        end
+        local stamp = message.at and A.Presentation.FormatAge(now - message.at) or ""
+        if reflow or row.age ~= stamp then
+            row.age = stamp
+            ctx:SetText(row.stamp, stamp)
+            row.stampHeight = stamp ~= "" and math.ceil(row.stamp:GetStringHeight() * 0.85) + 2 or 0
+        end
+        local height = row.bubbleHeight + row.stampHeight
+        if row:GetHeight() ~= height then row:SetHeight(height) end
+        if row.top ~= top then
+            row.top = top
+            row:SetPoint("TOPLEFT", 0, -top)
+        end
+        return height
+    end
+    local currentKey, latest, visible = nil, nil, 0
+    function history:SetThread(thread, reflow)
+        local messages = thread and thread.messages
+        local count = messages and #messages or 0
+        local key, last = thread and thread.key, messages and messages[count]
+        local follow = key ~= currentKey or last ~= latest
+        currentKey, latest = key, last
+        local now, height = GetTime(), 0
+        for i = 1, count do
+            local row = messageRows[i] or CreateRow(i)
+            if i > visible then row:Show() end
+            if i > 1 then height = height + 8 end
+            height = height + RenderMessage(row, messages[i], now, height, reflow or i > visible)
+        end
+        for i = count + 1, visible do messageRows[i]:Hide() end
+        visible = count
+        height = math.max(1, height)
+        local resized = canvas:GetHeight() ~= height
+        if resized then
+            follow = follow or self:GetVerticalScroll() >= self:GetVerticalScrollRange()
+            canvas:SetHeight(height)
+            self:UpdateScrollChildRect()
+        end
+        if follow or resized then
+            ctx.Motion:Stop(self)
+            local limit = self:GetVerticalScrollRange()
+            self:SetVerticalScroll(follow and limit or math.min(limit, self:GetVerticalScroll()))
+        end
+    end
+    return history
+end
 
 local function Build(host)
     local ctx = host:GetContext()
@@ -47,53 +157,8 @@ local function Build(host)
     activity:SetPoint("TOPLEFT", 14, -39)
     activity:SetPoint("TOPRIGHT", -14, -39)
     activity:SetWordWrap(false)
-    local rule = detail:CreateTexture(nil, "ARTWORK")
-    rule:SetPoint("TOPLEFT", 14, -66)
-    rule:SetPoint("TOPRIGHT", -14, -66)
-    rule:SetHeight(1)
-    rule:SetColorTexture(1, 1, 1, 0.12)
     name:SetJustifyH("LEFT")
-    local historyWidth, historyGutter = 292, 10
-    local history = C.List(detail, historyWidth, historyHeight, messageHeight, function() end, function(row, message)
-        local thread = frame.group:GetContact(frame.key)
-        if thread then host:ShowHintTooltip(row, message.dir == "out" and UI:T("whisperYou") or thread.name, message.text) end
-    end)
-    history:SetPoint("TOPLEFT", 12, -72)
-    history:SetGutter(historyGutter)
-    history:SetStyle({ selectionFill = false, selectionMark = false, alternateRows = false })
-    local incoming, outgoing = { 0.15, 0.155, 0.17, 1 }, { 0.39, 0.14, 0.20, 1 }
-    history:SetRowInitializer(function(row)
-        row.title:Hide()
-        row.meta:Hide()
-        row.bubble = CreateFrame("Frame", nil, row)
-        row.bubble:SetSize(220, messageHeight - 8)
-        row.fill = C.Panel(row.bubble, incoming, 10)
-        row.line = C.Text(row.bubble, "", "font13", "text")
-        row.line:SetPoint("LEFT", 12, 0)
-        row.line:SetPoint("RIGHT", -12, 0)
-        row.line:SetWordWrap(true)
-        row.line:SetMaxLines(2)
-        row.stamp = C.Text(row, "", "font12", "muted")
-    end)
-    local function RenderMessage(row, message)
-        local sent = message.dir == "out"
-        ctx:SetText(row.line, message.text)
-        ctx:SetText(row.stamp, message.at and A.Presentation.FormatAge(GetTime() - message.at) or "")
-        if row.sent ~= sent then
-            row.sent = sent
-            row.bubble:ClearAllPoints()
-            row.bubble:SetPoint(sent and "RIGHT" or "LEFT", sent and -2 or 2, 0)
-            row.fill:SetColor(sent and outgoing or incoming)
-            row.stamp:ClearAllPoints()
-            row.stamp:SetPoint(sent and "RIGHT" or "LEFT", row.bubble, sent and "LEFT" or "RIGHT", sent and -8 or 8, 0)
-        end
-        local available = historyWidth - historyGutter - 12 - math.ceil(row.stamp:GetStringWidth())
-        local bubbleWidth = math.max(54, math.min(available, math.ceil(row.line:GetUnboundedStringWidth()) + 24))
-        if row.bubbleWidth ~= bubbleWidth then
-            row.bubbleWidth = bubbleWidth
-            row.bubble:SetWidth(bubbleWidth)
-        end
-    end
+    local history = BuildHistory(detail, ctx)
     local input = C.Edit(detail, 216, 34)
     input:SetPoint("BOTTOMLEFT", 12, 12)
     input.box:SetMaxBytes(255)
@@ -140,13 +205,9 @@ local function Build(host)
         input.box:SetFocus()
     end
     local list = C.List(frame, 316, 160, contactHeight, Select)
-    list:SetStyle({ selectionFill = false, selectionMark = false, radius = 10 })
+    list:SetStyle({ selectionFill = false, selectionMark = false, alternateRows = false, radius = 10 })
     local empty = C.Text(frame, "", "font14", "muted")
     empty:SetPoint("CENTER", list, "CENTER")
-    local promptRule = frame:CreateTexture(nil, "ARTWORK")
-    promptRule:SetPoint("TOP", detail, "TOP")
-    promptRule:SetSize(296, 1)
-    promptRule:SetColorTexture(1, 1, 1, 0.12)
     local prompt = C.Text(frame, UI:T("chooseChat"), "font13", "muted")
     prompt:SetPoint("CENTER", detail, "CENTER")
     prompt:SetWidth(296)
@@ -221,7 +282,7 @@ local function Build(host)
         local thread = self.key and self.group:GetContact(self.key)
         if thread then thread.draft = input.box:GetText() end
     end
-    function frame:Refresh()
+    function frame:Refresh(reflow)
         local group = self.group
         self.view = group:GetContactsView(self.tab)
         tabs:SetValue(self.tab)
@@ -247,13 +308,13 @@ local function Build(host)
         detail:SetShown(thread ~= nil)
         local hasItems = #self.view.keys > 0
         prompt:SetShown(hasItems and not thread)
-        promptRule:SetShown(hasItems and not thread)
         list:SetItems(self.view.keys, Render)
         list:SetViewport(math.max(contactHeight, self:GetHeight() - listTop - ((thread or hasItems) and detailHeight + 22 or 16)))
         empty:SetShown(not hasItems)
         if not hasItems then
             ctx:SetText(empty, UI:T(self.tab == "applications" and "noApplications" or self.tab == "unread" and "noUnread" or "noContacts"))
         end
+        history:SetThread(thread, reflow)
         if not thread then return end
         local app = self.guid and group:GetApplicationForGUID(self.guid)
         if not app or app.status ~= "applied" and app.status ~= "invited" then self.guid = nil end
@@ -277,12 +338,10 @@ local function Build(host)
         ctx:SetText(accept.label, UI:T(self.guid and "acceptInvite" or "invite"))
         ctx:SetText(cancel.label, UI:T(self.decline and "declineInvite" or self.guid and "cancelApplication" or "dismissContact"))
         cancel:SetWidth(actionable and 92 or math.max(92, math.ceil(cancel.label:GetStringWidth()) + 24))
-        history:SetItems(thread.messages, RenderMessage)
-        history:SetPixelOffset(math.max(0, #thread.messages * messageHeight - historyHeight))
     end
     function frame:LayoutFonts()
         self.replyName = nil
-        if self.group then self:Refresh() end
+        if self.group then self:Refresh(true) end
     end
     ctx.fontLayouts[frame] = true
     frame:HookScript("OnSizeChanged", function() if frame.group then frame:Refresh() end end)
@@ -304,7 +363,7 @@ local function Build(host)
         input.box:SetText("")
         self.key, self.guid, self.group, self.view = nil, nil, nil, nil
         list:Clear()
-        history:Clear()
+        history:SetThread(nil)
         self:Hide()
     end
     return frame

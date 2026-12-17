@@ -83,6 +83,11 @@ return function(eq, fixture)
     now = 108
     auto:Solo(contact)
     eq(sent[5], "Zsolo B")
+    local soloContact = { key = "S", isSolo = true, messageCount = 0, activityName = "C" }
+    auto:Find(soloContact)
+    eq(sent[6], "Ssolo C")
+    auto:Solo(soloContact)
+    eq(#sent, 6)
     listing.mode, full = "recruit", false
     auto:Incoming("X")
     auto:CancelAll()

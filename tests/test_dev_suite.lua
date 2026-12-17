@@ -9,7 +9,7 @@ local widget = {
     GetAlpha = One, GetEffectiveScale = One,
     GetStringHeight = function() return 16 end, GetTextHeight = function() return 16 end,
     GetValue = One, GetVerticalScroll = One, GetVerticalScrollRange = One, IsMouseEnabled = True, IsEnabled = True,
-    DoesClipChildren = Noop, RegisterEvent = Noop, UnregisterEvent = Noop, UnregisterAllEvents = Noop,
+    DoesClipChildren = Noop, UpdateScrollChildRect = Noop, RegisterEvent = Noop, UnregisterEvent = Noop, UnregisterAllEvents = Noop,
     ClearAllPoints = Noop, ClearFocus = Noop, HighlightText = Noop, Select = Noop, Update = Noop, Layout = Noop, HasFocus = Noop,
     IsDragging = Noop, IsMouseOver = Noop, RegisterForClicks = Noop, GetLeft = Noop, GetTop = Noop,
 }
@@ -84,9 +84,9 @@ local function Edit()
     w.placeholder = Widget()
     return w
 end
-local function Button(_, text, width, fn)
+local function Button(_, text, width, fn, options)
     local w = Control()
-    w:SetWidth(width)
+    w:SetSize(width, options and options.height or 40)
     w.label:SetText(text)
     w:SetScript("OnClick", fn)
     return w
@@ -299,6 +299,9 @@ local function RoleFilter(eq, page, ctx)
         eq(roles.buttons[1].label:GetWidth() >= 39, true, "Any fits at the largest font size")
     end
     for _, width in ipairs({ 820, 891, 892, 1040 }) do CheckWidth(width) end
+    ctx.fontScale = 1.2
+    CheckWidth(1120)
+    eq(lychee.icon:IsShown(), true, "tab icons remain visible at 120% font scale when space permits")
     ctx.fontScale = 1.3
     solo.textWidths = { ["Role filter"] = 101 }
     lychee.label.textWidths.Lychee = 69
@@ -472,6 +475,37 @@ return function(eq, fixture)
     eq(general[2].label.lastPoint, "TOPLEFT", "the binding label leaves room for its current key")
     eq(general[2].help:GetText(), "当前按键：[ ; ]")
     eq(general[3].label.lastPoint, "LEFT")
+    local settings, binding = host.current.controller, general[2]
+    local change, cancel = binding.control, binding.cancel
+    eq(change.lastPoint, "RIGHT", "the binding actions share the row center")
+    eq(change.x, -16)
+    eq(change.y, 0)
+    eq(cancel:IsShown(), true)
+    eq(cancel.lastPoint, "RIGHT")
+    eq(cancel.relativeTo, change)
+    eq(cancel.relativePoint, "LEFT")
+    eq(cancel.x, -8)
+    eq(cancel.y, 0)
+    eq(cancel:GetHeight(), change:GetHeight())
+    change.label.textWidths = { ["修改按键"] = 88.5, ["覆盖按键"] = 96 }
+    cancel.label.textWidths = { ["解除绑定"] = 84.5 }
+    settings:Reflow(680, 540)
+    eq(change:GetWidth(), 121)
+    eq(cancel:GetWidth(), 113)
+    eq(binding.label:GetWidth(), binding.help:GetWidth())
+    eq(binding.label.x + binding.label:GetWidth() + 8 < binding:GetWidth() - 16 - change:GetWidth() - 8 - cancel:GetWidth(),
+        true, "the text clears both binding actions at minimum width")
+    env.GetBindingAction, env.GetBindingName = function() return "JUMP" end, tostring
+    settings:ApplyBinding("SPACE")
+    eq(change.label:GetText(), "覆盖按键")
+    eq(change:GetWidth(), 128)
+    eq(cancel.label:GetText(), "取消")
+    cancel:Click()
+    eq(change.label:GetText(), "修改按键")
+    env.GetBindingKey = Noop
+    settings:Sync()
+    eq(cancel:IsShown(), false)
+    eq(change:GetWidth(), math.floor(binding:GetWidth() * .38), "unbound control recovers full action width")
     eq(suite:ShowState("settings_blocked"), true)
     eq(A.BlockedLeaders:Count(), 3)
     eq(host.current.controller.panel.search.placeholder:GetText(), "搜索队长")

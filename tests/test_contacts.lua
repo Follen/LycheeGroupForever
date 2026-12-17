@@ -1,7 +1,7 @@
 return function(eq, fixture)
     local env, load = fixture()
     local A = load("Locale", "Core/Events", "Core/Registry", "Platform/Compat", "Platform/WorldData",
-        "Configuration", "FindPreferences", "Core")
+        "Configuration", "FindPreferences", "Core", "Presentation")
     local host = {}
     A.UI = host
     A.Loader = { MarkReady = function() return true end }
@@ -28,13 +28,27 @@ return function(eq, fixture)
 
     local function Noop() end
     local methods = {
-        ClearAllPoints = Noop, SetGutter = Noop, SetStyle = Noop,
-        SetMaxLines = Noop, SetColor = Noop, SetColorTexture = Noop, GetUnboundedStringWidth = function(self) return #(self.text or "") * 6 end,
-        SetJustifyH = Noop, SetWordWrap = Noop, SetMaxBytes = Noop, SetFocus = Noop, ClearFocus = Noop,
-        EnableMouse = Noop, SetPixelOffset = Noop, HookScript = Noop, SetValue = Noop,
-        Clear = Noop, GetHeight = function() return 600 end,
+        ClearAllPoints = Noop, SetColor = Noop, SetColorTexture = Noop,
+        GetUnboundedStringWidth = function(self) return #(self.text or "") * 6 end,
+        SetJustifyH = Noop, SetMaxBytes = Noop, SetFocus = Noop, ClearFocus = Noop,
+        EnableMouse = Noop, HookScript = Noop, SetValue = Noop,
+        Clear = Noop, GetHeight = function(self) return self.height or 600 end,
     }
     methods.GetStringWidth = methods.GetUnboundedStringWidth
+    function methods:SetStyle(style) self.style = style end
+    function methods:SetMaxLines(value) self.maxLines = value end
+    function methods:SetWordWrap(value) self.wrap = value end
+    function methods:SetNonSpaceWrap(value) self.wrapLongWords = value end
+    function methods:GetStringHeight()
+        local lines = self.wrap and self.width and math.ceil(self:GetStringWidth() / self.width) or 1
+        return math.min(self.maxLines or lines, lines) * (self.lineHeight or 16)
+    end
+    function methods:SetScrollChild(child) self.child = child end
+    function methods:EnableMouseWheel(value) self.wheel = value end
+    function methods:UpdateScrollChildRect() self.range = math.max(0, self.child.height - self.height) end
+    function methods:GetVerticalScrollRange() return self.range or 0 end
+    function methods:GetVerticalScroll() return self.offset or 0 end
+    function methods:SetVerticalScroll(value) self.offset = value end
     function methods:SetWidth(width) self.width = width end
     function methods:SetHeight(height) self.height = height end
     function methods:SetSize(width, height) self.width, self.height = width, height end
@@ -99,7 +113,20 @@ return function(eq, fixture)
     end
     local ctx = { C = C, fontLayouts = {}, Theme = { brand = { 1, 0, 0 }, text = { 0.9, 0.8, 0.7 } }, SetText = function(_, label, value) label:SetText(value) end, Color = Noop }
     env.RAID_CLASS_COLORS = { MAGE = { r = 0.2, g = 0.7, b = 1 }, DRUID = { r = 1, g = 0.5, b = 0 } }
-    env.CreateFrame = Widget
+    local history, rows = nil, {}
+    function env.CreateFrame(kind, _, parent)
+        local frame = Widget()
+        if kind == "ScrollFrame" then history = frame
+        elseif history and parent == history.child then rows[#rows + 1] = frame end
+        return frame
+    end
+    env.GetTime = function() return 120 end
+    ctx.Theme.scrollDuration = .14
+    ctx.Motion = {}
+    function ctx.Motion:Start(key, fn) self[key] = fn end
+    function ctx.Motion:Stop(key) self[key] = nil end
+    function ctx.Motion:IsRunning(key) return self[key] ~= nil end
+    function ctx:IsReducedMotion() return self.reduced end
     function host:GetContext() return ctx end
     host.dock, host.contactProvider = nil, nil
     host.contactsButton, host.contactsDot, host.frame = Widget(), Widget(), Widget()
@@ -119,7 +146,7 @@ return function(eq, fixture)
         if tab == "applications" and not view.byKey.A.application or tab == "unread" and self.read then return { keys = {}, byKey = {} } end
         return view
     end
-    function group:GetContact(key) return key == "A" and thread or nil end
+    function group:GetContact(key) return view.byKey[key] and view.byKey[key].thread end
     function group:MarkContactRead() self.read = true; self.changed("whispers") end
     function group:ReplyContact(key, text) self.sent = key .. text; return true end
     function group:Attach(owner, kind) self.owner = owner; eq(kind, "contacts") end
@@ -146,6 +173,72 @@ return function(eq, fixture)
         eq(matches, 2, "both list row and conversation header show the contact")
     end
     CheckNames(0.2, 0.7, 1)
+    local long = "你好，奥妮克希亚的巢穴还缺输出吗？13级法师，已经在副本门口了，队里还有位置的话请邀请我。"
+    local messages = thread.messages
+    messages[1] = { text = long, dir = "in", at = 60 }
+    messages[2] = { text = "ok", dir = "out", at = 120 }
+    messages[3] = { text = "thanks", dir = "in", at = 120 }
+    group.changed("whispers")
+    local first, second = rows[1], rows[2]
+    local line = first.line
+    eq(line.text, long)
+    eq(line.maxLines, nil, "long chat text has no line cap")
+    eq(line.wrap and line.wrapLongWords, true)
+    eq(line:GetStringHeight() > 32, true, "the whole message wraps beyond two lines")
+    eq(first.bubble.width, 248)
+    eq(first.bubble.height, line:GetStringHeight() + 16)
+    eq(second.bubble.height, 36)
+    eq(first.stamp.text, "1 分钟前")
+    eq(second.stamp.text, "刚刚")
+    eq(first.stamp.anchor[3], "BOTTOMLEFT")
+    eq(second.stamp.anchor[3], "BOTTOMRIGHT")
+    eq(first.stamp.anchor[5], -2)
+    eq(first.height, first.bubble.height + 2 + math.ceil(first.stamp:GetStringHeight() * 0.85))
+    eq(second.anchor[3], -first.height - 8)
+    eq(history.child.height, first.height + second.height + rows[3].height + 16)
+    eq(history.wheel, true)
+    eq(history.offset, history.child.height - history.height, "new messages scroll to the bottom")
+    history.OnMouseWheel(history, 1)
+    local bottom = history.offset
+    eq(ctx.Motion[history](.07), false)
+    eq(history.offset > 0 and history.offset < bottom, true, "the wheel moves smoothly")
+    eq(ctx.Motion[history](.07), true)
+    ctx.Motion:Stop(history)
+    local offset = history.offset
+    group.changed("applications")
+    eq(history.offset, offset, "an unrelated refresh preserves the reading position")
+    ctx.reduced = true
+    history.OnMouseWheel(history, 99)
+    eq(history.offset, 0)
+    history.OnMouseWheel(history, -99)
+    eq(history.offset, bottom)
+    history.OnMouseWheel(history, 99)
+    messages[4] = { text = "here", dir = "out", at = 120 }
+    group.changed("whispers")
+    eq(history.offset, history.child.height - history.height, "a reply follows the newest bubble")
+    line.lineHeight = 20
+    dock:LayoutFonts()
+    eq(first.bubble.height, line:GetStringHeight() + 16, "font changes resize wrapped messages")
+    eq(history.offset, history.child.height - history.height)
+    for i = 5, 10 do messages[i] = { text = "hi", dir = "in", at = 120 } end
+    group.changed("whispers")
+    history.OnMouseWheel(history, 99)
+    local recycled = table.remove(messages, 1)
+    recycled.dir, recycled.text = "out", "newest"
+    messages[10] = recycled
+    group.changed("whispers")
+    eq(history.offset, history.child.height - history.height, "a full inbox still follows a new message")
+    eq(rows[10].line.text, "newest")
+    eq(first.stamp.anchor[3], "BOTTOMRIGHT", "a recycled row switches sides")
+    history.OnMouseWheel(history, 99)
+    view.byKey.B = { thread = { key = "B", name = "Bob", messages = { messages[1], messages[2], messages[10] } } }
+    host:OpenContacts("B")
+    eq(history.offset, history.child.height - history.height, "switching conversations starts at the bottom")
+    eq(rows[4].shown, false)
+    host:OpenContacts("A")
+    eq(rows[4].shown, true)
+    eq(#rows, 10, "the dock reuses its message frames")
+    eq(lists[dock].style.alternateRows, false, "unselected contact cards have a uniform background")
     thread.classFile = nil
     view.byKey.A.application = { partyGUID = "party", leaderClass = "DRUID", status = "applied" }
     host:OpenContacts("A", "applications")
@@ -211,10 +304,17 @@ return function(eq, fixture)
     eq(group.sent, "A" .. host:T("quickReady"))
     eq(input.text, "")
     input:SetText("draft")
+    ctx.reduced = false
+    history.OnMouseWheel(history, 1)
+    eq(ctx.Motion:IsRunning(history), true)
     host:CloseContacts()
+    eq(ctx.Motion:IsRunning(history), false, "closing the dock stops wheel motion")
+    eq(first.shown, false)
     eq(group.owner, nil)
     host:OpenContacts("A")
     eq(host.dock, dock)
+    eq(history.offset, history.child.height - history.height, "reopening shows the newest message")
+    eq(#rows, 10)
     eq(input.text, "draft")
     local sandbox = setmetatable({}, { __index = group })
     host:SetSandboxProviders(sandbox)

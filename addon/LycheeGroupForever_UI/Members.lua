@@ -82,8 +82,11 @@ local function LayoutMarks(frame, bnet, friend, guild, hasNote, lychee)
                     item = Members:NoteIcon(frame, size)
                     if frame.groupMarks then
                         item:EnableMouseMotion(true)
+                        if item.SetPropagateMouseMotion then item:SetPropagateMouseMotion(true) end
                         item:SetScript("OnEnter", ShowNote)
                         item:SetScript("OnLeave", HideNote)
+                        if item.SetMouseClickEnabled then item:SetMouseClickEnabled(false) end
+                        if item.SetPropagateMouseClicks then item:SetPropagateMouseClicks(true) end
                     end
                     frame.icons.note = item
                 end

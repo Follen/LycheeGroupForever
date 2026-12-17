@@ -84,7 +84,7 @@ local function Send(kind, key, context, outbound)
 end
 
 function Auto:Find(thread)
-    if not thread.isSolo and thread.messageCount == 0 then Send("find", thread.key, thread, true) end
+    if thread.messageCount == 0 then Send(thread.isSolo and "solo" or "find", thread.key, thread, true) end
 end
 
 function Auto:Solo(thread)

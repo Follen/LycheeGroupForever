@@ -430,8 +430,12 @@ UI.Pages.notes = function(host, container, ctx)
     end)
     self.readTarget:HookScript("OnLeave", function() UI:HideTooltip(true) end)
     self.name.box:SetScript("OnEnterPressed", function() self.note.box:SetFocus() end)
-    self.name.box:HookScript("OnTextChanged", function(box, user)
+    local function SyncSave(box)
         self.actions[1]:SetAvailable(self.key ~= nil or box:GetText():find("%S") ~= nil)
+    end
+    if type(_G.hooksecurefunc) == "function" then _G.hooksecurefunc(self.name.box, "SetText", SyncSave) end
+    self.name.box:HookScript("OnTextChanged", function(box, user)
+        SyncSave(box)
         if not user or self.key or self.classPicked or not self.profileKey then return end
         local key = Identity.CanonicalKey(box:GetText())
         local class = key and key:lower() == self.profileKey and Clean(self.player.classFile) or false

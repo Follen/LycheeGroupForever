@@ -47,7 +47,7 @@ local function Components(rendered)
             function button:SetWidth(width) self.width = width end
             button.EnableMouse = Noop
             header.buttons[i] = button
-            header.handles[i] = { CreateTexture = function() return { SetSize = Noop, SetPoint = Noop, SetColorTexture = Noop } end }
+            header.handles[i] = { CreateTexture = function() error("column resize handles must stay invisible") end }
             header.columns[column.key] = { x = x, width = column.width }
             x = x + column.width
         end

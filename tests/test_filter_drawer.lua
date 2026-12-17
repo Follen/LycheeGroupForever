@@ -285,7 +285,7 @@ return function(eq, fixture)
     eq(table.concat(rows, ","), "-11,-12,-14", "open picker refreshes available activities")
     available = { 11, 14 }
     group.Catalog:Invalidate()
-    buttons[A.UI:T("pickerAll")].scripts.OnClick()
+    buttons[A.UI:T("search")].scripts.OnClick()
     eq(table.concat(submitted.ids, ","), "11,14", "commit uses the latest catalog")
     eq(submitted.selectedGroups[8], true)
     eq(submitted.selectedActivities[13], nil)

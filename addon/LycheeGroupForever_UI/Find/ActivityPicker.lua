@@ -99,10 +99,9 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     picker.titleBtn = titleBtn
     titleBtn:SetPoint("TOPLEFT", 20, -16)
     titleBtn:SetHeight(36)
-    C.Panel(titleBtn, "surfaceHigh", 9)
     titleBtn:RegisterForClicks("LeftButtonUp")
     frame.title = C.Text(titleBtn, "", "font24", "text")
-    frame.title:SetPoint("LEFT", 8, 0)
+    frame.title:SetPoint("LEFT", 0, 0)
     frame.title:SetWordWrap(false)
     local sortIcon = C.Icon(titleBtn, 12)
     sortIcon:SetTexture(theme.media .. "chevron.tga")
@@ -118,7 +117,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         local maxW = math.max(48, (picker.width or 364) - reserve)
         local w = math.min(maxW, math.ceil(C.MeasureTextWidth(frame.title)))
         frame.title:SetWidth(math.max(1, w))
-        titleBtn:SetWidth(math.max(48, w + 34))
+        titleBtn:SetWidth(math.max(48, w + 24))
         sortIcon:SetRotation(picker.reversed and (math.pi / 2) or (-math.pi / 2))
         local c = (picker.reversed or titleBtn:IsMouseOver()) and theme.text or theme.muted
         sortIcon:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
@@ -205,11 +204,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     list:SetStyle({ singleLine = true, selectionFill = false, selectionMark = false, alternateRows = false, radius = 8 })
     local message = C.Text(body, "", "font14", "muted")
     message:SetPoint("TOPLEFT", listLeft + 12, -12)
-    local all = not creating and C.Button(body, UI:T("pickerReset"), 132, function()
-        if not picker.multi then picker:Commit(true); return end
-        picker.activities, picker.groups = {}, {}
-        picker:Refresh()
-    end,
+    local all = not creating and C.Button(body, UI:T("all"), 148, function() picker:Commit(true) end,
         { variant = "tonal", height = 40 })
     if all then all:SetPoint("BOTTOMLEFT", 0, 0) end
     local clearBtn = creating and C.Button(body, UI:T("clear"), 88, function()
@@ -217,7 +212,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         picker:Refresh()
     end, { variant = "tonal", height = 40 })
     if clearBtn then clearBtn:SetPoint("BOTTOMLEFT", listLeft, 0) end
-    local confirm = C.Button(body, creating and UI:PageText("done") or UI:T("pickerAll"), 156, function() picker:Commit() end,
+    local confirm = C.Button(body, creating and UI:PageText("done") or UI:T("search"), 136, function() picker:Commit() end,
         { variant = "primary", height = 40 })
     confirm:SetPoint("BOTTOMRIGHT")
     picker.confirm = confirm
@@ -365,12 +360,6 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
             if clearBtn then clearBtn:SetEnabled(selectedCount > 0) end
             ctx:SetText(confirm.label, selectedCount > 0 and ("%s (%d)"):format(UI:PageText("done"), selectedCount) or UI:PageText("done"))
         else
-            local n = 0
-            for _, key in ipairs(ids) do
-                local checked, partial = SelectionState(options[key], self.activities, self.groups)
-                if checked or partial then n = n + 1 end
-            end
-            ctx:SetText(confirm.label, n > 0 and UI:T("pickerApply", n) or UI:T("pickerAll"))
             confirm:SetEnabled(#ids > 0)
         end
         A.Events:Emit("picker:changed")
@@ -463,7 +452,7 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
         SyncAllLevelsToggle()
         SyncTitleSort()
         ctx:SetText(message, UI:PageText("noActivities"))
-        if all then ctx:SetText(all.label, UI:T("pickerReset")) end
+        if all then ctx:SetText(all.label, UI:PageText("allActivities", name)) end
         for _, button in ipairs(categoryButtons) do button:SetActive(button.category == category) end
         self:Refresh()
         list:SetPixelOffset(0, false)
