@@ -15,7 +15,6 @@ local function Build(host)
     frame:SetPoint("CENTER")
     frame:EnableMouse(true)
     C.Shadow(frame, 24)
-    C.Panel(frame, "outlineVariant", 25, -1)
     C.Panel(frame, "surface", 24)
     local function Close() overlays:Close("autoWhisper", "dismissed") end
     local title = C.Text(frame, UI:T("autoWhisper"), "font20", "text")

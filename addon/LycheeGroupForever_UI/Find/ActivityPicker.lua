@@ -90,7 +90,6 @@ function UI:NewActivityPicker(host, ctx, onConfirm, creating)
     frame:SetFrameLevel(scrim:GetFrameLevel() + 1)
     frame:EnableMouse(true)
     C.Shadow(frame, 28)
-    C.Panel(frame, "outlineVariant", 29, -1)
     local surface = C.Panel(frame, "surface", 28)
     C.Element(frame, creating and "create.picker" or "find.picker", {
         scope = creating and "create" or "find", slots = { root = frame, surface = surface },
