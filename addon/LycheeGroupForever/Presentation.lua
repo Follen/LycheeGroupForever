@@ -17,9 +17,15 @@ end
 
 local function IsDeadKString(record, text)
     if type(text) ~= "string" or not text:find("|K", 1, true) then return false end
+    if not record.id then return true end
     local lfg = _G.C_LFGList
-    if record.id and lfg and lfg.GetSearchResultInfo then
-        return lfg.GetSearchResultInfo(record.id) == nil
+    if lfg and lfg.GetSearchResultInfo then
+        local info = C.CleanValue(lfg.GetSearchResultInfo(record.id))
+        if type(info) ~= "table" or C.CleanValue(info.isDelisted) == true then return true end
+        if record.partyGUID and C.CleanValue(info.partyGUID) ~= record.partyGUID then return true end
+        local liveComment = C.CleanValue(info.comment)
+        local liveName = C.CleanValue(info.name)
+        return text ~= liveComment and text ~= liveName
     end
     return false
 end
@@ -31,13 +37,19 @@ function P.LiveComment(record)
     return comment
 end
 
+function P.LiveName(record)
+    if type(record) ~= "table" then return nil end
+    local name = C.CleanValue(record.name)
+    if type(name) ~= "string" or name == "" or IsDeadKString(record, name) then return nil end
+    return name
+end
+
 function P.GroupTitle(record)
     if type(record) ~= "table" then return A:T("unknown"), true end
     local comment = P.LiveComment(record)
     if comment then return comment, false end
-    if type(record.name) == "string" and record.name ~= "" and not IsDeadKString(record, record.name) then
-        return record.name, true
-    end
+    local name = P.LiveName(record)
+    if name then return name, true end
     if type(record.fullActivityName) == "string" and record.fullActivityName ~= "" then
         return record.fullActivityName, true
     end

@@ -5,8 +5,8 @@ local function Empty() return {} end
 local function Forbidden() error("Preview attempted a live action") end
 
 local widget = {
-    GetWidth = function() return 1040 end, GetHeight = function() return 620 end, GetFrameLevel = One,
-    GetAlpha = One, GetEffectiveScale = One, GetStringWidth = function() return 64 end, GetUnboundedStringWidth = function() return 64 end,
+    GetWidth = function(self) return self.width or 1040 end, GetHeight = function(self) return self.height or 620 end, GetFrameLevel = One,
+    GetAlpha = One, GetEffectiveScale = One,
     GetStringHeight = function() return 16 end, GetTextHeight = function() return 16 end,
     GetValue = One, GetVerticalScroll = One, GetVerticalScrollRange = One, IsMouseEnabled = True, IsEnabled = True,
     DoesClipChildren = Noop, RegisterEvent = Noop, UnregisterEvent = Noop, UnregisterAllEvents = Noop,
@@ -43,15 +43,22 @@ function widget:HookScript(key, fn)
     self.scripts[key] = function(...) if old then old(...) end; fn(...) end
 end
 function widget:Click() self.scripts.OnClick(self) end
-function widget:SetPoint(point, relative)
+function widget:SetWidth(width) self.width = width end
+function widget:SetHeight(height) self.height = height end
+function widget:SetSize(width, height) self.width, self.height = width, height end
+function widget:SetPoint(point, relative, relativePoint, x, y)
     self.lastPoint = point
     self.relativeTo = type(relative) == "table" and relative or nil
+    self.relativePoint, self.x, self.y = relativePoint, x, y
+    if type(relative) == "number" then self.x, self.y = relative, relativePoint end
 end
 function widget:SetEnabled(enabled) self.enabled = enabled end
 widget.SetAvailable = widget.SetEnabled
 function widget:SetPlaceholder(text) self.placeholder:SetText(text) end
 function widget:SetText(text) self.text = text end
 function widget:GetText() return self.text or "" end
+function widget:GetStringWidth(text) return self.textWidths and self.textWidths[text or self.text] or 64 end
+widget.GetUnboundedStringWidth = widget.GetStringWidth
 function widget:SetRowInitializer(init) self.init = init end
 function widget:Clear() self.rows, self.ids = {}, {} end
 function widget:SetItems(keys, render)
@@ -77,28 +84,46 @@ local function Edit()
     w.placeholder = Widget()
     return w
 end
-local function Button(_, text, _, fn)
+local function Button(_, text, width, fn)
     local w = Control()
+    w:SetWidth(width)
     w.label:SetText(text)
     w:SetScript("OnClick", fn)
     return w
 end
 local function Host(env, A)
-    local C = { Notice = Control, Text = Control, Button = Button, Navigation = Button, IconButton = Button, Shadow = Noop, Panel = Control,
+    local C = { Notice = Control, Button = Button, Navigation = Button, IconButton = Button, Shadow = Noop, Panel = Control,
         Check = Control, Checkbox = Control, Edit = Edit, Icon = Control, GameIcon = Control, Glyph = Control,
         Number = Edit, Choice = Control, ChoiceTrigger = Control, Slider = Control, Selection = Control,
         Field = Control, ScrollBar = Control, Element = Noop, Fill = Noop, SetFont = Noop, SetLineHeight = Noop,
         MeasureTextWidth = widget.GetStringWidth }
+    function C.Text(parent, text)
+        local label = Widget("FontString")
+        label:SetText(text)
+        parent.regions[#parent.regions + 1] = label
+        return label
+    end
     function C.List(_, _, _, _, _, _, options)
         local w = Widget()
         w.init = options and options.initializeRow
         w:Clear()
         return w
     end
-    function C.Segmented(_, _, entries)
+    function C.Segmented(_, width, entries, change)
         local w = Control()
         w.buttons = {}
-        for i in ipairs(entries) do w.buttons[i] = Control() end
+        for i, entry in ipairs(entries) do
+            local button = Control()
+            button.parent = w
+            button.label:SetText(entry[2])
+            button:SetScript("OnClick", function() change(entry[1]) end)
+            w.buttons[i] = button
+        end
+        function w:SetWidth(value)
+            self.width = value
+            for _, button in ipairs(self.buttons) do button:SetWidth((value - 14) / #entries) end
+        end
+        w:SetWidth(width)
         return w
     end
     function C.TableHeader(_, definitions)
@@ -114,7 +139,11 @@ local function Host(env, A)
     local ctx = {
         C = C, GetLineHeight = One, fontLayouts = {}, Theme = { tooltipMaxHeight = 480, tooltipGroupWidth = 340, media = "", dim = rgb, text = rgb, muted = rgb, brand = rgb, accent = rgb, good = rgb, warning = rgb, primary = rgb, outlineVariant = rgb, pageInset = 12, headerHeight = 48 },
         Motion = { StopAll = Noop, Stop = Noop, SetPresence = Noop, Presence = Noop, FinishPlacement = Noop,
-            Reveal = Noop, Spin = Noop, Rect = Noop, FinishRect = Noop, Alpha = Noop },
+            Reveal = Noop, Spin = Noop, FinishRect = Noop, Alpha = Noop,
+            Rect = function(_, frame, x, y, width, height)
+                frame:SetSize(width, height)
+                if frame.scripts.OnSizeChanged then frame.scripts.OnSizeChanged(frame, width, height) end
+            end },
         Color = Noop, CloseMenu = Noop, CloseMenuFor = Noop, ClearFocus = Noop, IsHiding = Noop, IsMenuOpen = Noop,
         Hide = Noop, Resume = Noop, RoundIcon = Noop, IsReducedMotion = True,
         SetText = function(_, region, text) region:SetText(text) end,
@@ -242,6 +271,52 @@ local function Slash(eq, fixture, installed)
     eq(delegated, installed and "find_solo" or nil)
 end
 
+local function RoleFilter(eq, page, ctx)
+    local bar, tabs = page.intentBar, page.intentSolo.parent
+    local solo, team
+    for _, label in ipairs({ bar:GetRegions() }) do
+        if label:GetText() == "Role filter" then solo = label end
+        if label:GetText() == "Your role" then team = label end
+    end
+    eq(bar:GetHeight(), 44)
+    eq(solo ~= nil, true, "the role filter label belongs to the intent bar")
+    eq(solo.lastPoint, "RIGHT")
+    eq(solo.relativePoint, "LEFT")
+    eq(solo.x, -8)
+    eq(solo.y, 0)
+    local roles = solo.relativeTo
+    eq(roles.buttons[1].label:GetText(), "Any")
+    local template, lychee = roles.relativeTo, page.intentLychee
+    lychee.label.textWidths = { ["Lychee Premade"] = 120, Lychee = 52 }
+    local function CheckWidth(width)
+        page:Reflow(width, 600)
+        eq(solo:IsShown(), true)
+        eq(team:IsShown(), false)
+        local templateLeft = width - 208 - 16 - 48 + template.x - template:GetWidth()
+        local labelLeft = templateLeft + roles.x - roles:GetWidth() + solo.x - solo:GetStringWidth()
+        eq(tabs.x + tabs:GetWidth() + 8 <= labelLeft, true, "role filter clears the tabs at width " .. width)
+        eq(lychee.label:GetStringWidth() <= lychee:GetWidth(), true, "last tab text fits at width " .. width)
+        eq(roles.buttons[1].label:GetWidth() >= 39, true, "Any fits at the largest font size")
+    end
+    for _, width in ipairs({ 820, 891, 892, 1040 }) do CheckWidth(width) end
+    ctx.fontScale = 1.3
+    solo.textWidths = { ["Role filter"] = 101 }
+    lychee.label.textWidths.Lychee = 69
+    CheckWidth(894)
+    ctx.fontScale, solo.textWidths, lychee.label.textWidths = 1, nil, nil
+    CheckWidth(1040)
+    eq(lychee.label:GetText(), "Lychee Premade", "the full title returns when it fits")
+    page.intentTeam:Click()
+    eq(solo:IsShown(), false)
+    eq(team:IsShown(), true)
+    page.intentLychee:Click()
+    eq(solo:IsShown(), false)
+    eq(team:IsShown(), false)
+    page.intentSolo:Click()
+    eq(solo:IsShown(), true)
+    eq(team:IsShown(), false)
+end
+
 local function Geometry(eq, suite, host)
     local first, second, row = Widget("Button"), Widget("Button"), Widget("Button")
     first.rect, second.rect, row.rect = { 0, 0, 30, 30 }, { 28, 28, 30, 30 }, { 1000, 100, 45, 30 }
@@ -309,7 +384,9 @@ return function(eq, fixture)
         eq(A.BlockedLeaders == blocked, state.id ~= "settings_blocked")
         eq(host.dockWidth ~= nil, state.group == "contacts")
         local page = host.current.controller
-        if state.id == "find_apply_modal" then
+        if state.id == "find_solo" then
+            RoleFilter(eq, page, host:GetContext())
+        elseif state.id == "find_apply_modal" then
             page:EnsureApplyDialog():Confirm()
             eq(host.dock.tab, "applications")
             eq(host:GetGroup():GetActiveApplicationCount(), 3)

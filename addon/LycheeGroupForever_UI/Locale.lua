@@ -60,6 +60,7 @@ local strings = {
     findTeam = { "Groups", "找队伍", "找隊伍" },
     findSolo = { "Players", "找单人", "找單人" },
     findLychee = { "Lychee Premade", "荔枝预创建", "荔枝預組" },
+    roleFilterLabel = { "Role filter", "职责过滤" },
     anyRole = { "Any", "不限" },
     quickHeal = { "Heal", "奶" },
     switchWhisper = { "Whisper", "改为私聊", "改為私聊" },

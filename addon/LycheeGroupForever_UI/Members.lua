@@ -272,19 +272,17 @@ function Members:CreateRoster(parent, size, gap)
         frame.elementSlots["member:" .. index], frame.elementSlots["memberRole:" .. index] = icon, role
     end
     for index, role in ipairs(roles) do
-        local icon = C.Icon(content, 14)
-        icon:SetPoint("LEFT", 40 + (index - 1) * 32, 0)
+        local icon = C.Icon(content, theme.rosterCountIconSize)
+        icon:SetPoint("LEFT", (index - 1) * theme.rosterCountStride, 0)
         UI:SetRoleIcon(icon, role)
-        local label = C.Text(content, "", "font12", "text")
-        label:SetPoint("LEFT", icon, "RIGHT", 1, 0)
+        local label = C.Text(content, "", "font14", "text")
+        label:SetPoint("LEFT", icon, "RIGHT", theme.rosterCountGap, 0)
         counts[index] = { icon = icon, text = label, role = role }
         frame.elementSlots["countIcon:" .. role], frame.elementSlots["countText:" .. role] = icon, label
     end
-    local raidToggle = CreateFrame("Button", nil, content)
-    raidToggle:SetAllPoints(content)
-    local totalText = C.Text(raidToggle, "", "font12", "text", 40)
+    local totalText = C.Text(content, "", "font14", "text", baseWidth)
     totalText:SetJustifyH("CENTER")
-    totalText:SetPoint("LEFT", content, "LEFT", 0, 0)
+    totalText:SetPoint("CENTER", content, "CENTER", 0, 0)
     totalText:Hide()
     local function ApplyRaidDisplay()
         local showTotal = frame.showTotal == true
@@ -292,11 +290,10 @@ function Members:CreateRoster(parent, size, gap)
             item.icon:SetShown(not showTotal)
             item.text:SetShown(not showTotal)
         end
-        totalText:ClearAllPoints()
-        totalText:SetPoint(showTotal and "CENTER" or "LEFT", content, showTotal and "CENTER" or "LEFT", 0, 0)
-        totalText:SetWidth(showTotal and baseWidth or 40)
-        totalText:Show()
+        totalText:SetShown(showTotal)
     end
+    local raidToggle = CreateFrame("Button", nil, content)
+    raidToggle:SetAllPoints(content)
     raidToggle:RegisterForClicks("LeftButtonUp")
     raidToggle:SetScript("OnClick", function()
         if frame.isParty then return end
@@ -356,7 +353,7 @@ function Members:CreateRoster(parent, size, gap)
             local total = countMembers or (sum > 0 and sum) or (#members > 0 and #members)
             if self.total ~= total or self.maximum ~= maximum then
                 self.total, self.maximum = total, maximum
-                context:SetText(totalText, total and (tostring(total) .. "/" .. tostring(maximum)) or "—")
+                context:SetText(totalText, total and (tostring(total) .. " / " .. tostring(maximum)) or "—")
             end
             raidToggle:Show()
             ApplyRaidDisplay()

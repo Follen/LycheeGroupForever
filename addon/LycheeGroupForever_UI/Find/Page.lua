@@ -528,8 +528,9 @@ UI.Pages.find = function(host, container, ctx)
     intentBar:SetPoint("TOPLEFT", 24, -84)
     intentBar:SetPoint("TOPRIGHT", -24, -84)
     C.Panel(intentBar, "surfaceContainer", 12)
+    local lycheeTitle = UI:T("findLychee")
     local intent = C.Segmented(intentBar, 336, {
-        { "team", UI:T("findTeam") }, { "solo", UI:T("findSolo") }, { "lychee", UI:T("findLychee") },
+        { "team", UI:T("findTeam") }, { "solo", UI:T("findSolo") }, { "lychee", lycheeTitle },
     }, function(value) page:Apply({ intent = value }) end, { height = 36 })
     if type(intent.fill) == "table" and intent.fill.SetColor and theme.surfaceLow then
         intent.fill:SetColor(theme.surfaceLow)
@@ -624,6 +625,8 @@ UI.Pages.find = function(host, container, ctx)
         end
     end
     soloRole:SetPoint("RIGHT", template, "LEFT", -12, 0)
+    local soloPrefix = Text(ctx, intentBar, UI:T("roleFilterLabel"), "font13", "muted")
+    soloPrefix:SetPoint("RIGHT", soloRole, "LEFT", -8, 0)
 
     local myRoles = CreateFrame("Frame", nil, intentBar)
     myRoles:SetSize(156, 36)
@@ -1257,23 +1260,32 @@ UI.Pages.find = function(host, container, ctx)
     local function FitIntent(available)
         if not available then return end
         local intentVal = page.cachedFilters and page.cachedFilters.intent or "team"
-        local compact = available < 620
-        if page.compactRoles ~= compact then
-            page.compactRoles = compact
-            local step = compact and 41 or 51
-            soloRole:SetWidth(step * 4 + 4)
-            for index, button in ipairs(soloRole.buttons) do
-                button:SetWidth(step - 4)
-                button:SetPoint("LEFT", 4 + (index - 1) * step, 0)
-                if not button.value then button.label:SetWidth(step - 5) end
+        local width
+        local scale = math.max(1, ctx.fontScale or 1)
+        if intentVal == "solo" then
+            local prefixWidth = math.ceil(C.MeasureTextWidth(soloPrefix))
+            local rightWidth = prefixWidth + 8 + 12 + template:GetWidth() + 10
+            local space = available - 4 - 8 - rightWidth
+            local firstIconX = soloRole.buttons[1]:GetWidth() + 8
+            local step = math.max(28, math.min(51, (space - 212 * scale - firstIconX) / 3))
+            local roleWidth = firstIconX + step * 3
+            if page.soloRoleStep ~= step then
+                page.soloRoleStep = step
+                soloRole:SetWidth(roleWidth)
+                for index = 2, #soloRole.buttons do
+                    local button = soloRole.buttons[index]
+                    button:SetWidth(step - 4)
+                    button:SetPoint("LEFT", firstIconX + (index - 2) * step, 0)
+                end
             end
+            width = math.max(1, space - roleWidth)
+        else
+            local reserve = intentVal == "lychee" and (page.applyWidth or 340) or (available >= 640 and 358 or 284)
+            width = math.max(212, available - reserve)
         end
-        local reserve = intentVal == "lychee" and (page.applyWidth or 340)
-            or intentVal == "solo" and (compact and 296 or 336)
-            or (available >= 640 and 358 or 284)
         myPrefix:SetShown(intentVal == "team" and available >= 640)
-        local width = math.min(336, math.max(212, available - reserve))
-        local icons = width >= 302
+        width = math.min(336, width)
+        local icons = width >= 302 * scale
         if page.intentIcons ~= icons then
             page.intentIcons = icons
             for _, button in ipairs(intent.buttons) do
@@ -1287,6 +1299,11 @@ UI.Pages.find = function(host, container, ctx)
         if page.intentWidth ~= width then
             page.intentWidth = width
             intent:SetWidth(width)
+        end
+        if A:GetLocale() == "enUS" then
+            local tab = page.intentLychee
+            local fits = C.MeasureTextWidth(tab.label, lycheeTitle) <= tab:GetWidth() - (icons and 22 or 0)
+            ctx:SetText(tab.label, fits and lycheeTitle or UI:T("brandName"))
         end
     end
 
@@ -1583,6 +1600,7 @@ UI.Pages.find = function(host, container, ctx)
         ctx:SetText(template.label, UI:T("whisperTemplate"))
         FitIntent(self.intentAvailable)
         soloRole:SetShown(solo)
+        soloPrefix:SetShown(solo)
         myRoles:SetShown(not solo and not lychee)
         template:SetShown(not lychee)
         applyRoleButton:SetShown(lychee)

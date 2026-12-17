@@ -225,7 +225,6 @@ end
 
 local function TestWhispers(eq, env, group, host, ctx)
     local A, UI = env.LycheeGroupForever, env.LycheeGroupForever.UI
-    setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Locale.lua")), env)()
     setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Create/Whispers.lua")), env)()
     setfenv(assert(loadfile("addon/LycheeGroupForever_Group/Domain/WhisperInbox.lua")), env)("", group)
     local W = group.WhisperInbox
@@ -723,6 +722,12 @@ return function(eq, fixture)
     host.overlays = A.UI.OverlayHost:New(host.frame, ctx)
     TestPicker(eq, A.UI, host, ctx, A)
     TestDraft(eq, A.UI, host, ctx, group)
+    setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Locale.lua")), env)()
+    for locale, label in pairs({ enUS = "Role filter", zhCN = "职责过滤", zhTW = "职责过滤" }) do
+        A.locale = locale
+        eq(A.UI:T("roleFilterLabel"), label, locale)
+    end
+    A.locale = "enUS"
     TestWhispers(eq, env, group, host, ctx)
     TestCreateRoles(eq, env, A, host, ctx)
 end

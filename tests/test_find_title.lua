@@ -443,9 +443,25 @@ return function(eq, fixture)
     }
     squad:Update(nil, soloRaid.rosterCounts, 10, nil, "p3", 1, 103, soloRaid)
     eq(squad.isParty, false, "10-man listing uses raid count layout")
-    eq(squad.totalText:IsShown(), true, "raid size is visible beside roles")
-    eq(squad.counts[1].icon:IsShown(), true, "raid counts shown for 10-man listing")
     eq(squad.raidToggle:IsShown(), true, "raid toggle shown for 10-man listing")
+    local function CheckRaidDisplay(showTotal)
+        eq(squad.totalText:IsShown(), showTotal, "raid size is visible only in total mode")
+        for i = 1, 3 do
+            local count = squad.counts[i]
+            eq(count.icon:IsShown(), not showTotal, "raid role icon visibility")
+            eq(count.text:IsShown(), not showTotal, "raid role count visibility")
+            eq(count.text.text, tostring(soloRaid.rosterCounts[count.role]), "raid role count")
+        end
+    end
+    CheckRaidDisplay(false)
+    squad.raidToggle.scripts.OnClick()
+    CheckRaidDisplay(true)
+    eq(squad.totalText.text, "1 / 10", "raid size includes spaces around the separator")
+    squad:Update(nil, soloRaid.rosterCounts, 20, nil, "p3", 1, 103)
+    eq(squad.totalText:IsShown(), true, "same listing keeps the selected display on refresh")
+    eq(squad.totalText.text, "1 / 20")
+    squad.raidToggle.scripts.OnClick()
+    CheckRaidDisplay(false)
 
     local partyMembers = {
         { class = "WARRIOR", assignedRole = "TANK", nameKey = "t1", isLeader = true },
@@ -529,13 +545,36 @@ return function(eq, fixture)
     eq(whisper:IsShown(), false)
     eq(whisper.callback, nil, "departed member has no whisper action")
 
-    local liveSet = { [701] = true }
-    env.C_LFGList = { GetSearchResultInfo = function(id) return liveSet[id] and { id = id } or nil end }
-    local liveTitle, liveFallback = A.Presentation.GroupTitle({ id = 701, comment = "|Kt18868|k", fullActivityName = "Stratholme" })
+    local listing = { id = 701, partyGUID = "P701", name = "|Kt18867|k", comment = "|Kt18868|k", activityName = "深穴" }
+    local info = { partyGUID = "P701", name = listing.name, comment = listing.comment }
+    env.C_LFGList = { GetSearchResultInfo = function(id) if id == 701 then return info end end }
+    local liveTitle, liveFallback = A.Presentation.GroupTitle(listing)
     eq(liveTitle, "|Kt18868|k", "live KString comment is preserved")
     eq(liveFallback, false)
     local deadTitle, deadFallback = A.Presentation.GroupTitle({ id = 702, comment = "|Kt17874|k", fullActivityName = "Stratholme" })
     eq(deadTitle, "Stratholme", "evicted KString comment falls back to activity name instead of UNKNOWNOBJECT")
     eq(deadFallback, true)
+    eq(A.Presentation.LiveComment({ comment = listing.comment }), nil, "a KString without a search ID cannot be verified")
+    info.isDelisted = true
+    eq(A.Presentation.GroupTitle(listing), "深穴", "delisted KStrings are discarded")
+    info.isDelisted, info.partyGUID = false, "P702"
+    eq(A.Presentation.GroupTitle(listing), "深穴", "a reused search ID cannot validate the previous party's KStrings")
+    info.partyGUID, info.comment = "P701", "|Kt18869|k"
+    eq(A.Presentation.LiveComment(listing), nil, "rotated comment is discarded")
+    eq(A.Presentation.GroupTitle(listing), listing.name, "a live name replaces a rotated comment")
+    info.name = "|Kt18870|k"
+    eq(A.Presentation.GroupTitle(listing), "深穴", "rotated name and comment fall back to the activity")
+    local opts = { source = "search", details = { members = {} } }
+    soloTip:Show(soloHost, tipAnchor, listing, opts)
+    eq(soloTip.rows[1].text.text, "深穴", "tooltip never renders a rotated name")
+    eq(soloTip.rowCount, 1, "tooltip never restores a rotated description")
+    listing.rev, listing.name, listing.comment = 2, info.name, info.comment
+    soloTip:Show(soloHost, tipAnchor, listing, opts)
+    eq(soloTip.rows[1].text.text, info.name, "tooltip keeps a valid listing name")
+    eq(soloTip.rows[3].text.text, info.comment, "tooltip keeps a distinct live comment")
+    listing.rev, listing.name = 3, nil
+    soloTip:Show(soloHost, tipAnchor, listing, opts)
+    eq(soloTip.rows[1].text.text, info.comment, "tooltip uses the live comment when the name is absent")
+    eq(soloTip.rowCount, 2, "tooltip does not repeat the title as its description")
     env.C_LFGList = nil
 end
