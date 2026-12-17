@@ -60,6 +60,8 @@ local dispatch = {
     end,
     LFG_LIST_ACTIVE_ENTRY_UPDATE = function(created) G.Listing:OnEntryUpdate(created) end,
     LFG_LIST_ENTRY_CREATION_FAILED = function() G.Listing:OnCreationFailed() end,
+    LFG_LIST_ENTRY_EXPIRED_TIMEOUT = function() G.Listing:OnEntryExpired("listingExpired") end,
+    LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS = function() G.Listing:OnEntryExpired("listingExpiredFull") end,
     LFG_LIST_ROLE_UPDATE = function()
         G.Listing:OnRoleUpdate()
         G:Notify("roles")
@@ -178,6 +180,8 @@ function Game:RefreshSubscriptions()
     SetEvent("LFG_LIST_UPDATE_SEARCH_RESULTS", watchResults)
     SetEvent("LFG_LIST_SEARCH_RESULT_UPDATED", watchResults or watchApps)
     SetEvent("LFG_LIST_ENTRY_CREATION_FAILED", watchListing)
+    SetEvent("LFG_LIST_ENTRY_EXPIRED_TIMEOUT", watchListing or G.Listing:IsActive())
+    SetEvent("LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS", watchListing or G.Listing:IsActive())
     SetEvent("LFG_LIST_ROLE_UPDATE", watchListing or searching)
     SetEvent("PLAYER_ROLES_ASSIGNED", searching)
     SetEvent("GROUP_ROSTER_UPDATE", searching or watchAuthority)

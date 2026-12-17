@@ -217,8 +217,9 @@ UI.Pages.create = function(host, container, ctx)
     local mode = C.Segmented(form, 240, {
         { "recruit", UI:T("listTeam") }, { "self", UI:T("listSelf") },
     }, function(value)
-        if not page.editing and not page.group:IsListingPending() and (value ~= "self" or not page.rosterIsGrouped) then
-            page.draft.mode = value
+        if not page.editing and not page.group:IsListingPending() then
+            if value == "self" and not page.rosterIsGrouped then page.draft.mode = "self"
+            elseif value == "recruit" and page.rosterIsGrouped then page.draft.mode = "recruit" end
         end
         page:SyncSubmitLabel()
     end, { height = 38 })
@@ -292,6 +293,10 @@ UI.Pages.create = function(host, container, ctx)
     unavailable:SetMaxLines(3)
     local count = Label(ctx, fields, "", "font12", "muted")
     count:SetPoint("TOPRIGHT", 0, -230)
+    mode.buttons[1]:HookScript("OnEnter", function(button)
+        if not page.rosterIsGrouped then UI:ShowHintTooltip(button, UI:T("listTeam"), UI:T("soloOnly")) end
+    end)
+    mode.buttons[1]:HookScript("OnLeave", function() UI:HideTooltip(true) end)
     mode.buttons[2]:HookScript("OnEnter", function(button)
         if page.rosterIsGrouped then UI:ShowHintTooltip(button, UI:T("listSelf"), UI:T("partyOnly")) end
     end)
@@ -481,11 +486,14 @@ UI.Pages.create = function(host, container, ctx)
 
     function page:SyncSubmitLabel()
         local locked = self.readOnly or self.editing or self.group:IsListingPending()
-        if self.rosterIsGrouped and not locked then self.draft.mode = "recruit" end
+        if not locked then
+            self.draft.mode = self.rosterIsGrouped and "recruit" or "self"
+        end
         mode:SetValue(self.draft.mode)
-        mode.buttons[1]:SetEnabled(not locked)
+        mode.buttons[1]:SetEnabled(not locked and self.rosterIsGrouped == true)
         mode.buttons[2]:SetEnabled(not locked and not self.rosterIsGrouped)
         local key = self.editing and "update" or (self.draft.mode == "self" and "publishSolo" or "publish")
+        mode.buttons[1]:SetAlpha(self.rosterIsGrouped and 1 or 0.35)
         mode.buttons[2]:SetAlpha(self.rosterIsGrouped and 0.35 or 1)
         ctx:SetText(submit.label, UI:T(self.readOnly and "leaderOnly" or key))
     end
@@ -544,7 +552,7 @@ UI.Pages.create = function(host, container, ctx)
         local defaultActs = self.group.isSandbox and self.group.GetSandboxActivities
             and CopyArray(self.group:GetSandboxActivities()) or {}
         self.draft = {
-            mode = "recruit", categoryID = categories[1] and categories[1].id or 2, activityIDs = defaultActs,
+            mode = self.rosterIsGrouped and "recruit" or "self", categoryID = categories[1] and categories[1].id or 2, activityIDs = defaultActs,
         }
         self.resetComment = true
     end
@@ -766,7 +774,7 @@ UI.Pages.create = function(host, container, ctx)
         end
         if picker then picker:Close() end
         self.draft = {
-            mode = not self.rosterIsGrouped and (preset.mode or self.draft.mode) or "recruit",
+            mode = self.rosterIsGrouped and "recruit" or "self",
             categoryID = preset.categoryID, activityIDs = CopyArray(preset.activityIDs),
         }
         if not self.rosterIsGrouped and type(preset.roles) == "table"

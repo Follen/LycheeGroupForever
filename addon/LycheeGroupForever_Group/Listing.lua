@@ -348,3 +348,19 @@ function L:OnCreationFailed()
     pending.status = "failed"
     if pending.accepted then Finish(pending, "failed") end
 end
+
+function L:OnEntryExpired(reasonKey)
+    if pending then
+        pending.status = "failed"
+        if pending.accepted then Finish(pending, "failed") end
+        return
+    end
+    self:Restore()
+    if not snapshot then
+        result = { kind = "expired", errorKey = reasonKey or "listingExpired" }
+    end
+    if G.Apply then G.Apply:SyncListing() end
+    if G.WhisperMonitor then G.WhisperMonitor:SyncListing() end
+    G.Game:RefreshSubscriptions()
+    G:Notify("listing")
+end
