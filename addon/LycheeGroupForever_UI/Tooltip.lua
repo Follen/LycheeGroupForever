@@ -807,7 +807,14 @@ function Tooltip:Listing(roster, compact, cols)
         local isLeader = not member.isSolo and ((index == 1 and self.leader ~= nil and self.leader.isLeader == true) or member.isLeader == true)
         local name = Name(member) or UI:T("unknown")
         local meta = Metadata(member)
-        local sub = A:GetSetting("noteMarks") ~= false and (Text(member.noteReason) or Text(member.note)) or nil
+        local labels, summary = Decorate(member)
+        local sub = summary or labels
+        if labels and summary and summary ~= labels then
+            sub = labels .. " · " .. summary
+        end
+        if not sub and A:GetSetting("noteMarks") ~= false then
+            sub = Text(member.noteReason) or Text(member.note)
+        end
         self:Row(name, {
             member = member,
             memberData = member,
