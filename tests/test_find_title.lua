@@ -511,7 +511,7 @@ return function(eq, fixture)
         if r:IsShown() and r.memberData then memberRow = r; break end
     end
     eq(memberRow ~= nil, true, "solo tooltip renders leader row")
-    eq(memberRow.leaderIcon:IsShown(), false, "solo tooltip hides leader crown")
+    eq(memberRow.leaderIcon:IsShown(), true, "listing owner keeps crown alongside advertised roles")
     eq(memberRow.roles[1]:IsShown(), true, "solo tooltip shows first advertised role")
     eq(memberRow.roles[1]._role, "HEALER")
     eq(memberRow.roles[2]:IsShown(), true, "solo tooltip shows second advertised role")
@@ -525,7 +525,11 @@ return function(eq, fixture)
     tipSolo.rev, tipSolo.numMembers = 2, 2
     soloTip:Show(soloHost, tipAnchor, tipSolo, { source = "search" })
     for _, r in ipairs(soloTip.rows) do
-        if r.memberData == original then r.scripts.OnClick(r); break end
+        if r.memberData == original then
+            eq(r.leaderIcon:IsShown(), false, "ordinary member has no crown")
+            r.scripts.OnClick(r)
+            break
+        end
     end
     eq(soloTip.pinned, true)
     eq(soloTip.member, original)

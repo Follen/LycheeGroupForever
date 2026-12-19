@@ -25,7 +25,7 @@ EndBrowse(category, isAttached) ==
        IN search' = [search EXCEPT !.category = category, !.phase = "idle", !.attached = isAttached, !.lockedEmpty = FALSE, !.statusNotified = FALSE,
                      !.resultsRetained = retained, !.watchingResults = FALSE,
                      !.flushPending = FALSE, !.stale = FALSE, !.inFlight = {},
-                     !.drain = FALSE,
+                     !.drain = @ \/ search.inFlight # {},
                      !.pending = IF Mutation = "keep-pending-on-exit" THEN @ ELSE {},
                      !.failures = IF resetsBackoff THEN 0 ELSE @,
                      !.retry = IF resetsBackoff THEN FALSE ELSE @,
@@ -68,25 +68,32 @@ StartFromClick ==
     /\ search.attached
     /\ search.category \in Categories
     /\ \E request \in SearchRequests \ search.inFlight:
-        IF search.retry
-        THEN search' = [search EXCEPT !.pending = IF Mutation = "append-pending-search"
-                                                  THEN @ \cup {request} ELSE {request},
-                                      !.phase = "throttled",
-                                      !.resultsRetained = FALSE,
-                                      !.watchingResults = FALSE,
-                                      !.flushPending = FALSE,
-                                      !.stale = FALSE,
-                                      !.afterExit = FALSE]
-        ELSE search' = [search EXCEPT !.inFlight = IF Mutation = "skip-search-inflight-guard"
-                                                   THEN @ \cup {request} ELSE {request},
-                                      !.pending = {},
-                                      !.phase = "searching", !.resultsRetained = FALSE,
-                                      !.lockedEmpty = FALSE, !.statusNotified = FALSE,
-                                      !.watchingResults = FALSE, !.flushPending = FALSE,
-                                      !.stale = FALSE, !.afterExit = FALSE]
+        LET blocked == search.drain \/ (search.inFlight # {} /\ Mutation # "skip-search-inflight-guard")
+        IN IF blocked \/ search.retry
+           THEN search' = [search EXCEPT !.pending = IF Mutation = "append-pending-search"
+                                                      THEN @ \cup {request} ELSE {request},
+                                         !.phase = IF blocked THEN "searching" ELSE "throttled",
+                                         !.resultsRetained = IF blocked THEN @ ELSE FALSE,
+                                         !.watchingResults = IF blocked THEN @ ELSE FALSE,
+                                         !.flushPending = IF blocked THEN @ ELSE FALSE,
+                                         !.stale = IF blocked THEN @ ELSE FALSE,
+                                         !.afterExit = FALSE]
+           ELSE search' = [search EXCEPT !.inFlight = @ \cup {request}, !.pending = {},
+                                         !.phase = "searching", !.resultsRetained = FALSE,
+                                         !.lockedEmpty = FALSE, !.statusNotified = FALSE,
+                                         !.watchingResults = FALSE, !.flushPending = FALSE,
+                                         !.stale = FALSE, !.afterExit = FALSE]
+    /\ UNCHANGED listing
+
+ContinuePending ==
+    /\ search.pending # {}
+    /\ search.inFlight # {} \/ search.drain
+    /\ search' = [search EXCEPT !.drain = FALSE, !.inFlight = IF Mutation = "strand-pending" THEN {} ELSE search.pending,
+                   !.pending = {}, !.phase = "searching", !.afterExit = FALSE]
     /\ UNCHANGED listing
 
 SearchCompletes ==
+    /\ search.pending = {}
     /\ search.inFlight # {}
     /\ search' = [search EXCEPT !.inFlight = {}, !.phase = "done", !.lockedEmpty = FALSE,
                  !.resultsRetained = FALSE, !.watchingResults = search.attached,
@@ -109,6 +116,7 @@ LockdownDuringFlush ==
     /\ UNCHANGED listing
 
 SearchFails ==
+    /\ search.pending = {}
     /\ search.inFlight # {}
     /\ search' = [search EXCEPT !.inFlight = {}, !.phase = "failed",
                  !.resultsRetained = FALSE, !.watchingResults = FALSE,
@@ -125,6 +133,7 @@ SearchThrottled ==
     /\ UNCHANGED listing
 
 DrainEnds ==
+    /\ search.pending = {}
     /\ search.drain
     /\ search' = [search EXCEPT !.drain = FALSE]
     /\ UNCHANGED listing
@@ -177,6 +186,7 @@ Next ==
     \/ LeaveSearchPage
     \/ SelectCategory
     \/ StartFromClick
+    \/ ContinuePending
     \/ SearchCompletes
     \/ FlushResults
     \/ LockdownDuringFlush
@@ -191,6 +201,7 @@ Next ==
     \/ AcceptAndArmListingTimeout
     \/ FinishListing
 
+SearchHasWork == search.phase = "searching" => (search.inFlight # {} \/ (search.drain /\ search.pending # {}))
 SearchQueueBound == Cardinality(search.inFlight) <= 1 /\ Cardinality(search.pending) <= 1
 BrowseExitDropsPending == search.afterExit =>
     search.pending = {} /\ search.inFlight = {} /\ ~search.flushPending /\ (search.phase = "idle" \/ search.phase = "done")

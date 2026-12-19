@@ -66,7 +66,7 @@ local function Leader(data)
         name = data.leaderName, nameKey = data.leaderKey, class = data.leaderClass,
         specName = data.leaderSpecName, level = data.leaderLevel, factionGroup = data.leaderFactionGroup,
         assignedRole = data.leaderRole,
-        isLeader = not solo, isSolo = solo,
+        isLeader = true, isSolo = solo,
         LEADER_ROLE_TANK = data.LEADER_ROLE_TANK ~= nil and data.LEADER_ROLE_TANK or (counts and counts.LEADER_ROLE_TANK == true or nil),
         LEADER_ROLE_HEALER = data.LEADER_ROLE_HEALER ~= nil and data.LEADER_ROLE_HEALER or (counts and counts.LEADER_ROLE_HEALER == true or nil),
         LEADER_ROLE_DAMAGER = data.LEADER_ROLE_DAMAGER ~= nil and data.LEADER_ROLE_DAMAGER or (counts and counts.LEADER_ROLE_DAMAGER == true or nil),
@@ -366,8 +366,8 @@ function Tooltip:Row(text, options)
         row.faction:SetSize(16, 16)
         local inset = 6
         local padY = 6
-        local isLeader = not member.isSolo and (options.isLeader == true or member.isLeader == true)
-        local crownSpace = isLeader and 8 or 0
+        local isLeader = options.isLeader == true or member.isLeader == true
+        local crownSpace = isLeader and 12 or 0
         local memberRoles, roleCount = CollectMemberRoles(member)
         local shownRoles = 0
         for index = 1, 3 do
@@ -575,7 +575,7 @@ end
 
 function Tooltip:Player(member)
     local meta = Metadata(member)
-    self:Row(Name(member) or UI:T("unknown"), { title = true, member = member, isLeader = not member.isSolo and member.isLeader == true, meta = meta })
+    self:Row(Name(member) or UI:T("unknown"), { title = true, member = member, isLeader = member.isLeader == true, meta = meta })
     local _, summary, actions, badges = Decorate(member)
     self:Badges(badges)
     if summary then self:Row(summary) end
@@ -804,7 +804,7 @@ function Tooltip:Listing(roster, compact, cols)
         heading.rule:Show()
     end
     for index, member in ipairs(roster) do
-        local isLeader = not member.isSolo and ((index == 1 and self.leader ~= nil and self.leader.isLeader == true) or member.isLeader == true)
+        local isLeader = (index == 1 and self.leader ~= nil) or member.isLeader == true
         local name = Name(member) or UI:T("unknown")
         local meta = Metadata(member)
         local labels, summary = Decorate(member)

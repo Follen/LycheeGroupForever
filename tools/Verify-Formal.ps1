@@ -54,6 +54,7 @@ $mutations = [ordered]@{
     SearchListingFsm = [ordered]@{
         'self-beacon' = 'RecruitBeacon'
         'skip-search-inflight-guard' = 'SearchQueueBound'
+        'strand-pending' = 'SearchHasWork'
         'append-pending-search' = 'SearchQueueBound'
         'keep-pending-on-exit' = 'BrowseExitDropsPending'
         'keep-backoff-on-exit' = 'BrowseExitClearsBackoff'

@@ -1630,14 +1630,15 @@ UI.Pages.find = function(host, container, ctx)
 
     function page:UpdateStatus()
         local state, pending = self.group:GetSearchState()
-        local syncing = state == "done" and (self.visible or 0) == 0
+        local syncing = state == "done"
             and self.group.IsResultsSyncing and self.group:IsResultsSyncing() == true
         local busy = state == "searching" or syncing
         if ctx.Motion and ctx.Motion.Spin then
             ctx.Motion:Spin(refresh.icon, busy, 0.9)
         end
         local message
-        if busy then message = UI:T("searching")
+        local showRows = (state == "done" or busy) and (self.visible or 0) > 0
+        if busy and not showRows then message = UI:T("searching")
         elseif state == "failed" or state == "throttled" then message = self.group:GetSearchError()
         elseif state == "idle" then message = UI:PageText("startSearch")
         elseif (self.visible or 0) == 0 then
@@ -1656,8 +1657,8 @@ UI.Pages.find = function(host, container, ctx)
         reset:SetShown(noRows and self.filtered == true)
         ctx:SetText(search.label, UI:T(noRows and "refresh" or "search"))
         search:SetShown(noRows or state == "idle" or state == "failed" or state == "throttled" or (state == "done" and not syncing and pending))
-        header:SetShown(state == "done" and not syncing and (self.visible or 0) > 0)
-        list:SetShown(state == "done" and not syncing and (self.visible or 0) > 0)
+        header:SetShown(showRows)
+        list:SetShown(showRows)
     end
 
     function page:UpdateResults(changedKeys, full)

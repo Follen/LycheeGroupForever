@@ -25,6 +25,7 @@ local rolePrefsKeys = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
 local roleRemKeys = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
 local soloRoleKeys = { TANK = "LEADER_ROLE_TANK", HEALER = "LEADER_ROLE_HEALER", DAMAGER = "LEADER_ROLE_DAMAGER" }
 local bulkInterval = 0.2
+local rereading = false
 local revisionCounter = 0
 
 local rowPool, memberPool, countsPool, setPool = {}, {}, {}, {}
@@ -655,6 +656,7 @@ local function Rebuild()
 end
 
 function R:Suspend()
+    rereading = false
     readMode, viewMode = nil, nil
     Wipe(dirtyIDs)
     stale = category ~= nil
@@ -706,6 +708,7 @@ end
 
 function R:QueueFull()
     if not category or readMode == "full" or readMode == "resume" then return end
+    rereading = false
     readMode, viewMode = "full", "rebuild"
     G.Game:Schedule("groupResults", bulkInterval)
 end
@@ -800,6 +803,12 @@ local function SyncResults(mode, pending)
     stale = nil
     local count, ids = C_LFGList.GetSearchResults()
     local idList = PublicTable(ids)
+    if mode == "full" and not rereading and (not idList or #idList == 0) then
+        rereading = true
+        readMode, viewMode = "full", "rebuild"
+        G.Game:Schedule("groupResults", 0.5)
+        return false
+    end
     if mode == "background" and (not idList or #idList == 0) and next(records) ~= nil then
         return false
     end
@@ -811,7 +820,7 @@ local function SyncResults(mode, pending)
             local id = C.CleanValue(idList[index])
             if P.PositiveID(id) and not scratchLiveIDs[id] then
                 scratchLiveIDs[id] = true
-                local ok, foreign = SyncRow(id, mode == "resume" or pending[id], mode ~= "background")
+                local ok, foreign = SyncRow(id, mode ~= "background" or pending[id], mode ~= "background")
                 if ok then matchedAny = true
                 elseif foreign then sawForeign = true end
             end
