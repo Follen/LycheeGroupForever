@@ -12,6 +12,7 @@ function widget:SetScript(name, fn)
     self.scripts = self.scripts or {}
     self.scripts[name] = fn
 end
+function widget:SetRotation(value) self.rotation = value end
 function widget:SetAlpha(value) self.alpha = value end
 function widget:SetText(value) self.text = value end
 function widget:SetTextColor(...) self.color = table.concat({ ... }, ",") end
@@ -134,14 +135,29 @@ return function(eq, fixture)
         eq(header.buttons[index].left - prev.left - prev.width, 10, "column drag handles have dedicated space")
     end
     local syncing = true
+    local spin, reset, spinningIcon
+    ctx.IsReducedMotion = function() return true end
+    ctx.Motion = {
+        IsRunning = function(_, key) return spin ~= nil and key == spinningIcon end,
+        Start = function(_, key, step, finish) spinningIcon, spin, reset = key, step, finish end,
+        Stop = function(_, key) if key == spinningIcon and spin then spin = nil; reset() end end,
+    }
     function group:IsResultsSyncing() return syncing end
     page.visible, page.total = 0, 0
     page:UpdateStatus()
+    eq(type(spin), "function", "progress still animates with reduced transitions")
+    spin(0.225)
+    eq(math.abs(spinningIcon.rotation + math.pi / 2) < 0.001, true, "quarter turn")
+    page:UpdateStatus()
+    spin(0.225)
+    eq(math.abs(spinningIcon.rotation + math.pi) < 0.001, true, "status update preserves rotation")
     eq(emptyLabel.text, A:T("searching"), "done with pending initial flush shows searching instead of noListings")
     eq(emptyLabel:IsShown(), true)
     eq(page.list:IsShown(), false)
     syncing = false
     page:UpdateStatus()
+    eq(spin, nil, "no progress job when done")
+    eq(spinningIcon.rotation, 0, "restores orientation")
     eq(emptyLabel.text, "noListings", "done with 0 rows after flush shows noListings")
     syncing = true
     page:SyncApplications()

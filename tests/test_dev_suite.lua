@@ -139,7 +139,7 @@ local function Host(env, A)
     local ctx = {
         C = C, GetLineHeight = One, fontLayouts = {}, Theme = { tooltipMaxHeight = 480, tooltipGroupWidth = 340, media = "", dim = rgb, text = rgb, muted = rgb, brand = rgb, accent = rgb, good = rgb, warning = rgb, primary = rgb, outlineVariant = rgb, pageInset = 12, headerHeight = 48 },
         Motion = { StopAll = Noop, Stop = Noop, SetPresence = Noop, Presence = Noop, FinishPlacement = Noop,
-            Reveal = Noop, Spin = Noop, FinishRect = Noop, Alpha = Noop,
+            Reveal = Noop, IsRunning = True, Start = Noop, FinishRect = Noop, Alpha = Noop,
             Rect = function(_, frame, x, y, width, height)
                 frame:SetSize(width, height)
                 if frame.scripts.OnSizeChanged then frame.scripts.OnSizeChanged(frame, width, height) end

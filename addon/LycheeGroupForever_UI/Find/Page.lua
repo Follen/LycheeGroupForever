@@ -453,9 +453,23 @@ UI.Pages.find = function(host, container, ctx)
     favNav.icon:SetSize(22, 22)
     favNav.icon:SetTexture(A.UIMedia("favorite-on.tga"))
 
-    local refresh = C.IconButton(main, "refresh", 48, function() page:Search() end,
-        { iconSize = 22, radius = 24, surfaceColors = { "selected", "refreshHover" } })
+    local refresh = C.IconButton(main, nil, 48, function() page:Search() end,
+        { iconSize = 30, radius = 24, surfaceColors = { "selected", "refreshHover" } })
     refresh:SetPoint("TOPRIGHT", -24, -24)
+    refresh.icon:SetTexture(theme.media .. "refresh.tga")
+    local progressTime = 0
+    local function AdvanceProgress(dt)
+        progressTime = (progressTime + dt) % 0.9
+        refresh.icon:SetRotation(-2 * math.pi * progressTime / 0.9)
+    end
+    local function ResetProgress()
+        progressTime = 0
+        refresh.icon:SetRotation(0)
+    end
+    local function StopProgress()
+        ctx.Motion:Stop(refresh.icon)
+    end
+    refresh:HookScript("OnHide", StopProgress)
     local input = C.Edit(main, 200, 48, false, true)
     input:SetPoint("TOPLEFT", 24, -24)
     input:SetPoint("RIGHT", refresh, "LEFT", -12, 0)
@@ -1633,8 +1647,12 @@ UI.Pages.find = function(host, container, ctx)
         local syncing = state == "done"
             and self.group.IsResultsSyncing and self.group:IsResultsSyncing() == true
         local busy = state == "searching" or syncing
-        if ctx.Motion and ctx.Motion.Spin then
-            ctx.Motion:Spin(refresh.icon, busy, 0.9)
+        if busy then
+            if not ctx.Motion:IsRunning(refresh.icon) then
+                ctx.Motion:Start(refresh.icon, AdvanceProgress, ResetProgress)
+            end
+        else
+            StopProgress()
         end
         local message
         local showRows = (state == "done" or busy) and (self.visible or 0) > 0
@@ -1840,7 +1858,7 @@ UI.Pages.find = function(host, container, ctx)
         E:OffOwner(self)
         self.group:Detach(self)
         ctx.Motion:FinishRect(rail)
-        if ctx.Motion and ctx.Motion.Spin then ctx.Motion:Spin(refresh.icon, false) end
+        StopProgress()
         input.box:ClearFocus()
         if picker then picker:Close() end
         if favPicker then favPicker:Close() end
@@ -1895,6 +1913,7 @@ UI.Pages.find = function(host, container, ctx)
             if self.width then self:LayoutColumns(self.width) end
             self:PositionFavButton()
         end
+        if changes["settings.reduceMotion"] then self:UpdateStatus() end
         if changes["settings.find.favorites"] then
             self:RefreshFavorites()
         end
