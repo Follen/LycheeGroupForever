@@ -517,12 +517,12 @@ return function(eq, fixture)
     local transfer = host.current.controller.panel.rows
     eq(transfer[1].help:GetText(), "导入后自动切换，需重载界面")
     eq(transfer[2].help:GetText(), "当前主题 · 默认深色")
-    local metadata = { Version = "1.1.3", Author = "FollenFang" }
+    local metadata = { Version = "1.2.0", Author = "FollenFang" }
     env.C_AddOns.GetAddOnMetadata = function(_, key) return metadata[key] end
     eq(suite:ShowState("settings_about"), true)
     local about = host.current.controller.panel.rows[1]
     eq(about.label:GetText(), "荔枝组队")
-    eq(about.meta:GetText(), "版本 1.1.3 · FollenFang")
+    eq(about.meta:GetText(), "版本 1.2.0 · FollenFang")
     eq(about.help:GetText(), "无限服 (16001) · /lgf")
     eq(suite:ShowState("settings_credits"), true)
     local rows = host.current.controller.panel.rows
