@@ -325,12 +325,10 @@ Step(0.06, function()
     local create = OpenPage("create")
     assert(ui.dock:IsVisible(), "contact dock disappeared on navigation")
     ui:CloseContacts()
-    local originalMode = create.draft.mode
+    assert(not create.mode.buttons[1]:IsEnabled() and create.mode.buttons[2]:IsEnabled(),
+        "solo listing should only allow self mode")
     Click(create.mode.buttons[2])
     assert(create:Payload().mode == "self" and not create:Payload().lycheeBeacon, "self listing emits a beacon")
-    Click(create.mode.buttons[1])
-    assert(create:Payload().mode == "recruit" and create:Payload().lycheeBeacon, "solo recruiter missing beacon")
-    if originalMode == "self" then Click(create.mode.buttons[2]) end
     assert(compat.IsVanillaStyle(), "client is missing VanillaStyle group finding")
     local native = ui.Native
     local comment = LFGListingFrame and LFGListingFrame.ActivityView.Comment
@@ -435,6 +433,12 @@ end)
 local settings, font, theme
 Step(0.06, function()
     settings = OpenPage("settings")
+    Click(settings.buttons.blockedLeaders)
+    local panel = settings.panel
+    Click(panel.modes.buttons[2])
+    assert(panel.keyword and panel:Rules() == A.BlockedLeaders.Keywords, "member keywords unavailable")
+    Click(panel.modes.buttons[1])
+    assert(not panel.keyword and panel:Rules() == A.BlockedLeaders, "leader list unavailable")
     Click(settings.buttons.display)
     assert(settings.selected == "display", "Appearance and Scale did not open")
     assert(settings.panel.frame:GetWidth() > 200 and settings.panel.frame:GetHeight() > 200,

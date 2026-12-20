@@ -169,6 +169,7 @@ local function CaptureMemberSlots(id, limit, leaderKey, reuseMembers)
                 members[outCount] = slot
             end
             local key = slot.rawName == name and slot.nameKey or I.CanonicalKey(name)
+            if slot.rawName ~= name then slot.keywordName = nil end
             slot.name = name
             slot.rawName = name
             slot.nameKey = key
@@ -622,9 +623,33 @@ local function SetMismatch(row, mismatch)
     row.rev = revisionCounter
 end
 
+local function ContainsBlockedName(row, words)
+    local leader = row.leaderKeyLower or row.leaderName
+    if leader then
+        for word in pairs(words) do
+            if leader:find(word, 1, true) then return true end
+        end
+    end
+    local members = row.raidMembers or row.rosterMembers
+    if members then
+        for i = 1, #members do
+            local member = members[i]
+            if member.name then
+                local name = member.keywordName or member.name:lower()
+                member.keywordName = name
+                for word in pairs(words) do
+                    if name:find(word, 1, true) then return true end
+                end
+            end
+        end
+    end
+end
+
 local function Rebuild()
     local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
+    local words = A.BlockedLeaders and A.BlockedLeaders.Keywords:GetSet()
     for _, row in pairs(records) do
+        row.keywordBlocked = words and ContainsBlockedName(row, words)
         SetMismatch(row, nil)
         DecorateRow(row, needRoles, needParty, needClassRoles, notes)
     end
@@ -814,13 +839,14 @@ local function SyncResults(mode, pending)
     end
     G.Catalog:GetGroups(category)
     Wipe(scratchLiveIDs)
+    local refreshRoster = mode ~= "background" or (A.BlockedLeaders and A.BlockedLeaders.Keywords:GetSet() ~= nil)
     local matchedAny, sawForeign = false, false
     if idList then
         for index = 1, #idList do
             local id = C.CleanValue(idList[index])
             if P.PositiveID(id) and not scratchLiveIDs[id] then
                 scratchLiveIDs[id] = true
-                local ok, foreign = SyncRow(id, mode ~= "background" or pending[id], mode ~= "background")
+                local ok, foreign = SyncRow(id, refreshRoster or pending[id], mode ~= "background")
                 if ok then matchedAny = true
                 elseif foreign then sawForeign = true end
             end
@@ -861,6 +887,16 @@ local function PublishStableUpdates(onlyIDs, previousTotal)
     local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
     local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
     Wipe(nextChanged)
+    local words = A.BlockedLeaders and A.BlockedLeaders.Keywords:GetSet()
+    if words then
+        for id in pairs(onlyIDs or records) do
+            local row = records[id]
+            if row then
+                row.keywordBlocked = ContainsBlockedName(row, words)
+                if row.keywordBlocked and visibleByID[id] then removedVisible[id] = true end
+            end
+        end
+    end
     if next(removedVisible) then
         Wipe(visibleAlt)
         Wipe(visibleByIDAlt)
@@ -870,7 +906,7 @@ local function PublishStableUpdates(onlyIDs, previousTotal)
         for index = 1, #visible do
             local row = visible[index]
             local id = row.id
-            if id and records[id] == row then
+            if id and records[id] == row and not row.keywordBlocked then
                 count = count + 1
                 visibleAlt[count], visibleByIDAlt[id], nextPos[id], nextRev[id] = row, row, count, prevRev[id]
                 if prevPos[id] ~= count then nextChanged[id] = true end

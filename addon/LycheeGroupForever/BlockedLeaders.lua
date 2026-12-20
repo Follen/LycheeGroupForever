@@ -1,7 +1,8 @@
 local A = _G.LycheeGroupForever
 local C, E, I, W = A.Configuration, A.Events, A.Platform.Identity, A.Platform.WorldData
 local Compat = A.Platform.Compat
-local B = {}
+local K = {}
+local B = { Keywords = K }
 A.BlockedLeaders = B
 
 local Wipe = wipe or function(t)
@@ -11,6 +12,7 @@ end
 
 local boundRoot, store, count = nil, nil, 0
 local blockedSet, byLower = {}, {}
+local keywords, keywordCount
 
 local function ExtractTarget(player)
     player = Compat.CleanValue(player)
@@ -44,6 +46,19 @@ local function EnsureBound()
         return store
     end
     boundRoot = root
+    keywords, keywordCount = {}, 0
+    if type(root.blockedMemberKeywords) == "table" then
+        for _, item in pairs(root.blockedMemberKeywords) do
+            if type(item) == "table" and type(item.name) == "string" and item.name:find("%S") then
+                local key = item.name:lower()
+                if not keywords[key] then
+                    keywords[key] = { key = key, name = item.name, blockedAt = CleanTimestamp(item.blockedAt) }
+                    keywordCount = keywordCount + 1
+                end
+            end
+        end
+    end
+    root.blockedMemberKeywords = keywords
     if type(root.blockedLeaders) ~= "table" then root.blockedLeaders = {} end
     local raw = root.blockedLeaders
     local normalized = {}
@@ -150,11 +165,51 @@ function B:Clear()
     return n
 end
 
+function K:Count()
+    EnsureBound()
+    return keywordCount
+end
+
+function K:GetSet()
+    EnsureBound()
+    return keywordCount > 0 and keywords or nil
+end
+
+function K:Add(raw)
+    EnsureBound()
+    local name = type(raw) == "string" and raw:match("^%s*(.-)%s*$")
+    if not name or name == "" or name:find("[|%c]") then return nil end
+    local key = name:lower()
+    if keywords[key] then return keywords[key], false end
+    local entry = { name = name, key = key, blockedAt = type(time) == "function" and time() or 0 }
+    keywords[key], keywordCount = entry, keywordCount + 1
+    E:Emit(E.BLOCKED_LEADERS_CHANGED, {})
+    return entry, true
+end
+
+function K:Remove(key)
+    EnsureBound()
+    key = key:lower()
+    if not keywords[key] then return false end
+    keywords[key], keywordCount = nil, keywordCount - 1
+    E:Emit(E.BLOCKED_LEADERS_CHANGED, {})
+    return true
+end
+
+function K:Clear()
+    EnsureBound()
+    local removed = keywordCount
+    Wipe(keywords)
+    keywordCount = 0
+    if removed > 0 then E:Emit(E.BLOCKED_LEADERS_CHANGED, {}) end
+    return removed
+end
+
 function B:List(query)
     EnsureBound()
     local q = type(query) == "string" and query:match("^%s*(.-)%s*$"):lower() or ""
     local out = {}
-    for _, entry in pairs(store) do
+    for _, entry in pairs(self == K and keywords or store) do
         if q == "" or entry.key:lower():find(q, 1, true) then
             out[#out + 1] = {
                 key = entry.key, name = entry.name, classFile = entry.classFile, blockedAt = entry.blockedAt,
@@ -167,3 +222,5 @@ function B:List(query)
     end)
     return out
 end
+
+K.List = B.List

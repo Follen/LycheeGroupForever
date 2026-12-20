@@ -540,6 +540,33 @@ local function TestAdapters(eq, fixture)
     eq(group:GetResult(7).noteReason, "Avoid")
     eq(group:SetFilters({ hideBlocked = true }), false)
 
+    do
+        local words = A.BlockedLeaders.Keywords
+        eq(words:Add("  "), nil)
+        eq(words:Add(" 超级效率 ").key, "超级效率")
+        eq(words:Count(), 1)
+        Advance(0)
+        eq(#group:GetResultsView().rows, 1, "unreadable name does not match")
+        nativeMembers[7][2].name = "超级效率 职业团二"
+        Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 7)
+        Advance(0)
+        eq(#group:GetResultsView().rows, 0, "joined raid member hides party")
+        eq(group:GetResultsView().modeTotal, 0)
+        nativeMembers[7][2].name = secret
+        Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 7)
+        Advance(0)
+        eq(#group:GetResultsView().rows, 1, "leaving member restores party")
+        eq(words:Add("PROUD").name, "PROUD")
+        eq(select(2, words:Add("proud")), false)
+        Advance(0)
+        eq(#group:GetResultsView().rows, 0)
+        eq(words:Remove("Proud"), true)
+        eq(words:Add(".*").key, ".*")
+        Advance(0)
+        eq(#group:GetResultsView().rows, 1, "keywords are literal")
+        eq(words:Clear(), 2)
+        Advance(0)
+    end
     local added, isNew = A.BlockedLeaders:Add(raid.leaderName, { classFile = "MAGE" })
     eq(added and added.key, "Jaina Proudmoore")
     eq(isNew, true)
@@ -1104,6 +1131,23 @@ local function TestAdapters(eq, fixture)
     Advance(0.21)
     Visible("71,74,72", "bulk-only update keeps positions")
     eq(group:GetResult(74).filterMismatch, true, "bulk-only update reads roles at unchanged party size")
+    do
+        local words = A.BlockedLeaders.Keywords
+        nativeMembers[74][1].assignedRole = "TANK"
+        Emit("LFG_LIST_SEARCH_RESULT_UPDATED", 74)
+        Advance(0)
+        words:Add("超级效率")
+        Advance(0)
+        assert(group:GetResult(74))
+        local previousName = nativeMembers[74][1].name
+        nativeMembers[74][1].name = "超级效率 一"
+        Emit("LFG_LIST_UPDATE_SEARCH_RESULTS")
+        Advance(0.21)
+        eq(group:GetResult(74), nil, "same-size party replacement checks member keywords")
+        nativeMembers[74][1].name = previousName
+        words:Clear()
+        Advance(0)
+    end
     A.BlockedLeaders:Add(nativeRows[74].leaderName:upper())
     Advance(0)
     nativeMembers[74][1].assignedRole = "TANK"

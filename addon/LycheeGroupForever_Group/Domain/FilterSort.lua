@@ -129,7 +129,7 @@ end
 local advertisedRoles = { TANK = "LEADER_ROLE_TANK", HEALER = "LEADER_ROLE_HEALER", DAMAGER = "LEADER_ROLE_DAMAGER" }
 
 local function InMode(row, filters, blockedLeaders)
-    if row.isDelisted or row.hasSelf then return false end
+    if row.isDelisted or row.hasSelf or row.keywordBlocked then return false end
     if blockedLeaders and row.leaderKey
         and (blockedLeaders[row.leaderKey] or blockedLeaders[row.leaderKeyLower or row.leaderKey:lower()]) then return false end
     local solo = row.numMembers == 1 and not row.isLychee

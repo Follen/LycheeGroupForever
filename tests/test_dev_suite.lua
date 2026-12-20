@@ -510,6 +510,12 @@ return function(eq, fixture)
     eq(A.BlockedLeaders:Count(), 3)
     eq(host.current.controller.panel.search.placeholder:GetText(), "搜索队长")
     eq(host.current.controller.panel.addInput.placeholder:GetText(), "名字 姓氏（空格分隔）")
+    local blockPanel = host.current.controller.panel
+    blockPanel.modes.buttons[2]:Click()
+    eq(blockPanel.addInput.placeholder:GetText(), "输入一个关键词，例如：超级效率")
+    eq(blockPanel.search.placeholder:GetText(), "搜索关键词")
+    blockPanel.modes.buttons[1]:Click()
+    eq(blockPanel.search.placeholder:GetText(), "搜索队长")
     local theme = { id = "lycheegroupforever.default" }
     A.API.Theme.List = function() return { theme } end
     A.API.Theme.GetStatus = function() return { selected = theme.id } end
@@ -517,12 +523,12 @@ return function(eq, fixture)
     local transfer = host.current.controller.panel.rows
     eq(transfer[1].help:GetText(), "导入后自动切换，需重载界面")
     eq(transfer[2].help:GetText(), "当前主题 · 默认深色")
-    local metadata = { Version = "1.2.0", Author = "FollenFang" }
+    local metadata = { Version = "1.2.1", Author = "FollenFang" }
     env.C_AddOns.GetAddOnMetadata = function(_, key) return metadata[key] end
     eq(suite:ShowState("settings_about"), true)
     local about = host.current.controller.panel.rows[1]
     eq(about.label:GetText(), "荔枝组队")
-    eq(about.meta:GetText(), "版本 1.2.0 · FollenFang")
+    eq(about.meta:GetText(), "版本 1.2.1 · FollenFang")
     eq(about.help:GetText(), "无限服 (16001) · /lgf")
     eq(suite:ShowState("settings_credits"), true)
     local rows = host.current.controller.panel.rows

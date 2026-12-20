@@ -697,12 +697,38 @@ function Page:BuildBlockedLeadersPanel(section)
     local countPill = CreateFrame("Frame", nil, frame)
     countPill:SetHeight(26)
     countPill:SetPoint("LEFT", title, "RIGHT", 10, 0)
-    C.Panel(countPill, "secondaryContainer", 10)
+    C.Panel(countPill, "secondaryContainer", 13)
     local countLabel = C.Text(countPill, "", "font13", "text")
     countLabel:SetPoint("CENTER")
 
-    local clearBtn = C.Button(frame, S("Clear all", "清空全部"), 96, function()
-        if UI.sandboxGroup or not A.BlockedLeaders or A.BlockedLeaders:Count() == 0 then return end
+    function panel:Rules()
+        local leaders = A.BlockedLeaders
+        if self.keyword then return leaders and leaders.Keywords end
+        return leaders
+    end
+
+    local modes = C.Segmented(frame, S(312, 240), {
+        { "leader", S("Leader name", "队长全名") },
+        { "keyword", S("Member keyword", "成员关键词") },
+    }, function(mode)
+        if panel.mode == mode then return end
+        panel:ResetTransient()
+        panel.mode, panel.keyword = mode, mode == "keyword"
+        panel.addInput.box:SetText("")
+        panel.search.box:SetText("")
+        panel:Sync()
+    end, { height = 40, radius = 20, padding = 4, gap = 2, textInset = 4, wordWrap = false })
+    if modes.fill then modes.fill:SetColor(T.surface) end
+    for _, button in ipairs(modes.buttons) do
+        button.label:ClearAllPoints()
+        button.label:SetPoint("CENTER")
+        button.label:SetJustifyH("CENTER")
+    end
+    modes:SetPoint("TOPLEFT", 0, -46)
+    panel.modes, panel.mode = modes, "leader"
+
+    local clearBtn = C.Button(frame, S("Clear list", "清空本页"), 96, function()
+        if UI.sandboxGroup or not panel:Rules() or panel:Rules():Count() == 0 then return end
         if not panel.clearPending then
             panel.clearPending = true
             panel.cancelClear:Show()
@@ -710,7 +736,7 @@ function Page:BuildBlockedLeadersPanel(section)
             return
         end
         panel.clearPending = false
-        A.BlockedLeaders:Clear()
+        panel:Rules():Clear()
         panel:Sync()
     end, { variant = "tonal", height = 34, radius = 10 })
     clearBtn:SetPoint("TOPRIGHT", 0, -2)
@@ -720,7 +746,7 @@ function Page:BuildBlockedLeadersPanel(section)
     panel.cancelClear:SetPoint("RIGHT", clearBtn, "LEFT", -8, 0)
     panel.cancelClear:Hide()
 
-    local inputTop, cardTop = 50, 100
+    local inputTop, cardTop = 98, 148
     local addBtn = C.Button(frame, S("Block", "添加屏蔽"), 96, function()
         panel:AddFromInput()
     end, { variant = "primary", height = 38, radius = 10 })
@@ -765,7 +791,7 @@ function Page:BuildBlockedLeadersPanel(section)
             row.avatar:SetPoint("LEFT", 12, 0)
             row.unblockBtn = C.Button(row, UI:T("unblock"), 88, function()
                 if UI.sandboxGroup or not row.key or not A.BlockedLeaders then return end
-                A.BlockedLeaders:Remove(row.key)
+                panel:Rules():Remove(row.key)
             end, { variant = "tonal", height = 30, radius = 8 })
             row.unblockBtn:SetPoint("RIGHT", -10, 0)
             row.nameText = C.Text(row, "", "font15", "text")
@@ -813,6 +839,7 @@ function Page:BuildBlockedLeadersPanel(section)
         end
         ctx:SetText(row.nameText, entry.name or key)
         local parts = {}
+        if panel.keyword then parts[1] = S("Any member", "匹配队长和队员") end
         if validClass then
             local names = _G.LOCALIZED_CLASS_NAMES_MALE or {}
             parts[#parts + 1] = names[classFile] or classFile
@@ -828,7 +855,16 @@ function Page:BuildBlockedLeadersPanel(section)
     function panel:AddFromInput()
         if UI.sandboxGroup or not A.BlockedLeaders then return end
         local raw = addInput.box:GetText() or ""
-        local entry, result = A.BlockedLeaders:Add(raw)
+        local entry, result = self:Rules():Add(raw)
+        if self.keyword and not entry then
+            UI:ShowNotice(S("Enter a name fragment.", "请输入名字中的关键词，不含竖线或换行。"))
+            addInput.box:SetFocus()
+            return
+        end
+        if entry and result == false then
+            UI:ShowNotice(S("Already on this list.", "这条规则已在列表中。"))
+            return
+        end
         if not entry then
             UI:ShowNotice(result or S("Enter the player's first name and surname.", "请输入玩家的名字和姓氏。"))
             addInput.box:SetFocus()
@@ -836,6 +872,8 @@ function Page:BuildBlockedLeadersPanel(section)
         end
         addInput.box:SetText("")
         addInput.box:ClearFocus()
+        search.box:SetText("")
+        self:Sync()
     end
 
     local settingsPage = self
@@ -859,23 +897,25 @@ function Page:BuildBlockedLeadersPanel(section)
     function panel:ResetTransient()
         self.clearPending = false
         self.cancelClear:Hide()
-        ctx:SetText(clearBtn.label, S("Clear all", "清空全部"))
+        ctx:SetText(clearBtn.label, S("Clear list", "清空本页"))
         addInput.box:ClearFocus()
         search.box:ClearFocus()
     end
 
     function panel:Sync()
-        local total = A.BlockedLeaders and A.BlockedLeaders:Count() or 0
+        local rules = self:Rules()
+        local total = rules and rules:Count() or 0
+        modes:SetValue(self.mode)
         ctx:SetText(title, UI:T("blockedLeaders"))
-        ctx:SetText(addBtn.label, S("Block", "添加屏蔽"))
-        addInput:SetPlaceholder(S("First name Surname", "名字 姓氏（空格分隔）"))
-        search:SetPlaceholder(UI:T("blockedSearch"))
-        local countText = S("%d blocked", "%d 位队长"):format(total)
+        ctx:SetText(addBtn.label, self.keyword and S("Add keyword", "添加关键词") or S("Block", "添加屏蔽"))
+        addInput:SetPlaceholder(self.keyword and S("One keyword, e.g. Boost", "输入一个关键词，例如：超级效率") or S("First name Surname", "名字 姓氏（空格分隔）"))
+        search:SetPlaceholder(self.keyword and S("Search keywords", "搜索关键词") or UI:T("blockedSearch"))
+        local countText = (self.keyword and S("%d keywords", "%d 条关键词") or S("%d blocked", "%d 位队长")):format(total)
         ctx:SetText(countLabel, countText)
         local pillW = math.max(54, math.ceil(C.MeasureTextWidth(countLabel)) + 20)
         countPill:SetWidth(pillW)
         if total == 0 then self.clearPending = false end
-        local clearText, confirmText = S("Clear all", "清空全部"), S("Confirm clear", "确认清空")
+        local clearText, confirmText = S("Clear list", "清空本页"), S("Confirm clear", "确认清空")
         ctx:SetText(clearBtn.label, self.clearPending and confirmText or clearText)
         local actionWidth = math.max(96, math.ceil(math.max(C.MeasureTextWidth(addBtn.label),
             C.MeasureTextWidth(clearBtn.label, clearText), C.MeasureTextWidth(clearBtn.label, confirmText))) + 28)
@@ -886,7 +926,7 @@ function Page:BuildBlockedLeadersPanel(section)
         search:SetShown(total > 0)
         if total == 0 and search.box:GetText() ~= "" then search.box:SetText("") end
         local query = total > 0 and search.box:GetText() or ""
-        local items = A.BlockedLeaders and A.BlockedLeaders:List(query) or {}
+        local items = rules and rules:List(query) or {}
         local keys, byKey = {}, {}
         for index, entry in ipairs(items) do
             keys[index], byKey[entry.key] = entry.key, entry
@@ -897,7 +937,9 @@ function Page:BuildBlockedLeadersPanel(section)
         local isEmpty = #keys == 0
         emptyWrap:SetShown(isEmpty)
         if isEmpty then
-            ctx:SetText(emptyTitle, total == 0 and S("No blocked leaders", "暂无屏蔽记录") or S("No matching leaders", "没有匹配的队长"))
+            ctx:SetText(emptyTitle, self.keyword
+                and (total == 0 and S("No keywords yet", "还没有屏蔽关键词") or S("No matching keywords", "没有匹配的关键词"))
+                or (total == 0 and S("No blocked leaders", "暂无屏蔽记录") or S("No matching leaders", "没有匹配的队长")))
         end
     end
 
