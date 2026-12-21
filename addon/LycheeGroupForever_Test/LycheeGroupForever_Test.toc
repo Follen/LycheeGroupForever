@@ -2,7 +2,7 @@
 ## AllowLoadGameType: camelot
 ## Title: LycheeGroupForever Test
 ## Notes: Development UI state preview and audit harness
-## Version: 1.2.1
+## Version: 1.2.2
 ## Dependencies: LycheeGroupForever
 ## LoadOnDemand: 1
 Sandbox.lua
