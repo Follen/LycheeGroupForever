@@ -483,7 +483,10 @@ end
 
 function UI:Open(pageId, params)
     pageId = pageId or A:GetDefaultPage()
-    if params == nil and self.current and self.pageID == pageId and self:IsOpen() then return true end
+    if params == nil and self.current and self.pageID == pageId and self:IsOpen() then
+        if self.frame and self.frame.Raise then self.frame:Raise() end
+        return true
+    end
     local descriptor = Registry:GetPage(pageId)
     if not descriptor then return false, A:T("unknownPage", pageId) end
     local factory = self.Pages[pageId]
@@ -503,6 +506,7 @@ function UI:Open(pageId, params)
         frame:Show()
         frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
     end
+    if frame.Raise then frame:Raise() end
     if self.navDirty then
         self:RefreshNavigation()
     elseif self.headerDirty then
