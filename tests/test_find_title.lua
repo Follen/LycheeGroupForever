@@ -597,4 +597,90 @@ return function(eq, fixture)
     eq(soloTip.rows[1].text.text, info.comment, "tooltip uses the live comment when the name is absent")
     eq(soloTip.rowCount, 2, "tooltip does not repeat the title as its description")
     env.C_LFGList = nil
+
+    local function RectBox(l, b, w, h)
+        local box = Widget()
+        box._l, box._b, box._w, box._h = l, b, w, h
+        function box:GetRect() return self._l, self._b, self._w, self._h end
+        function box:GetWidth() return self._w end
+        function box:GetHeight() return self._h end
+        function box:SetSize(nw, nh) self._w, self._h = nw, nh end
+        function box:SetPoint(...) self.placed = { ... } end
+        return box
+    end
+    local savedUIParent = env.UIParent
+    env.UIParent = RectBox(0, 0, 1920, 1080)
+    soloHost.frame = RectBox(440, 200, 1040, 680)
+    soloTip.frame = nil
+    soloTip:Build(soloHost)
+    function soloTip.frame:SetSize(nw, nh) self._w, self._h = nw, nh end
+    function soloTip.frame:GetWidth() return self._w or 0 end
+    function soloTip.frame:GetHeight() return self._h or 0 end
+    function soloTip.frame:SetPoint(...) self.placed = { ... } end
+    local raidRowAnchor = RectBox(680, 620, 760, 52)
+    local raid17 = {}
+    for idx = 1, 17 do
+        raid17[idx] = { name = "Member " .. idx, nameKey = "member " .. idx, class = "MAGE", assignedRole = "DAMAGER", level = 60, isLeader = idx == 1 }
+    end
+    local raidListing = {
+        id = 801, rev = 1, partyGUID = "P801", categoryID = 114, numMembers = 17, maxNumPlayers = 20,
+        leaderName = "Member 1", leaderKey = "member 1", leaderClass = "MAGE", leaderLevel = 60,
+        activityName = "Mount Hyjal", fullActivityName = "Mount Hyjal", comment = "17/20 raid",
+    }
+    local singleListing = {
+        id = 802, rev = 1, partyGUID = "P802", categoryID = 114, numMembers = 1, maxNumPlayers = 20,
+        leaderName = "Leader 1", leaderKey = "leader 1", leaderClass = "SHAMAN", leaderLevel = 60,
+        activityName = "Mount Hyjal", fullActivityName = "Mount Hyjal", comment = "1/20 raid",
+    }
+    local raidCols = {}
+    local origListing = soloTip.Listing
+    function soloTip:Listing(members, compact, cols)
+        raidCols[#raidCols + 1] = cols
+        return origListing(self, members, compact, cols)
+    end
+
+    soloTip:Show(soloHost, raidRowAnchor, singleListing, { source = "search", details = { members = { { name = "Leader 1", nameKey = "leader 1", class = "SHAMAN", assignedRole = "HEALER", level = 60, isLeader = true } } } })
+    eq(soloTip.frame.placed[4], 1488, "centered window places 1-man tooltip outside right edge")
+    eq(soloTip.frame:GetWidth(), 400, "1-man tooltip keeps full group width when right space suffices")
+
+    soloTip:Show(soloHost, raidRowAnchor, raidListing, { source = "search", details = { members = raid17 } })
+    eq(soloTip.frame.placed[4], 1488, "17-man raid stays outside the same right edge instead of covering list")
+    eq(soloTip.frame:GetWidth(), 424, "17-man raid adapts width to available right margin")
+    eq(raidCols[#raidCols], 2, "424px outer raid tooltip keeps 2 compact columns")
+
+    soloTip:Hide(true)
+    soloHost.frame._l = 680
+    soloTip:Show(soloHost, raidRowAnchor, raidListing, { source = "search", details = { members = raid17 } })
+    eq(soloTip.frame:GetWidth(), 624, "window on right half gives 17-man raid full width on left")
+    eq(soloTip.frame.placed[4] + soloTip.frame:GetWidth(), 672, "tooltip anchors cleanly outside left edge")
+
+    soloTip:Hide(true)
+    soloHost.frame._l, soloHost.frame._w = 336, 1248
+    soloTip:Show(soloHost, raidRowAnchor, raidListing, { source = "search", details = { members = raid17 } })
+    eq(soloTip.frame.placed[4], 1592, "narrow outer margin keeps raid tooltip outside right edge")
+    eq(soloTip.frame:GetWidth(), 320, "raid tooltip shrinks to 320px to stay outside")
+    eq(raidCols[#raidCols], 1, "320px outer raid tooltip drops cleanly to 1 column")
+
+    soloTip:Hide(true)
+    soloHost.frame._l, soloHost.frame._w = 440, 1040
+    soloHost.dock = RectBox(1488, 200, 344, 680)
+    soloHost.dock:Show()
+    soloTip:Show(soloHost, raidRowAnchor, raidListing, { source = "search", details = { members = raid17 } })
+    eq(soloTip.frame.placed[4] + soloTip.frame:GetWidth(), 432, "open right Contacts dock flips tooltip outside left edge")
+    soloHost.dock:Hide()
+
+    soloTip:Hide(true)
+    soloHost.frame._l, soloHost.frame._w = 40, 1840
+    soloTip:Show(soloHost, raidRowAnchor, raidListing, { source = "search", details = { members = raid17 } })
+    eq(soloTip.frame.placed[4] + soloTip.frame:GetWidth(), 1912, "fullscreen fallback aligns to screen right edge away from title column")
+
+    soloTip:Hide(true)
+    soloHost.frame._l, soloHost.frame._w = 440, 1040
+    local btnAnchor = RectBox(900, 700, 100, 32)
+    soloTip:Show(soloHost, btnAnchor, { kind = "hint", title = "Hint", body = "Below button" }, { width = 268, preferBelow = true })
+    eq(soloTip.frame.placed[4], 816, "preferBelow hint remains centered under button")
+    eq(soloTip.frame.placed[5], 692, "preferBelow hint anchors below button")
+
+    soloTip.Listing = origListing
+    env.UIParent = savedUIParent
 end

@@ -182,6 +182,43 @@ function Tooltip:Pin()
     self.frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
 end
 
+local MIN_OUTER_WIDTH = 280
+local SIDE_GAP = 8
+local SCREEN_PAD = 8
+
+function Tooltip:SideBounds()
+    local frame = self.frame
+    local screenLeft, screenBottom, screenRight, screenTop = ScreenRect(UIParent)
+    if not screenLeft then return end
+    local hostFrame = self.host and self.host.frame
+    local boxLeft, boxBottom, boxRight, boxTop
+    if hostFrame then boxLeft, boxBottom, boxRight, boxTop = ScreenRect(hostFrame) end
+    if not boxLeft and self.anchor then
+        boxLeft, boxBottom, boxRight, boxTop = ScreenRect(self.anchor)
+    end
+    if not boxLeft then return end
+    local dock = self.host and self.host.dock
+    if dock and dock:IsVisible() then
+        local dockLeft, _, dockRight = ScreenRect(dock)
+        if dockLeft and dockRight then
+            boxLeft = math.min(boxLeft, dockLeft)
+            boxRight = math.max(boxRight, dockRight)
+        end
+    end
+    local scale = frame:GetEffectiveScale()
+    local rightAvail = (screenRight - boxRight) / scale - SIDE_GAP - SCREEN_PAD
+    local leftAvail = (boxLeft - screenLeft) / scale - SIDE_GAP - SCREEN_PAD
+    local side, avail
+    if rightAvail >= leftAvail - 24 and rightAvail >= MIN_OUTER_WIDTH then
+        side, avail = "right", rightAvail
+    elseif leftAvail >= MIN_OUTER_WIDTH then
+        side, avail = "left", leftAvail
+    else
+        side, avail = "overlay", (screenRight - screenLeft) / scale - SCREEN_PAD * 2
+    end
+    return side, avail, boxLeft, boxRight, screenLeft, screenBottom, screenRight, screenTop, scale
+end
+
 function Tooltip:Place()
     local anchor, frame = self.anchor, self.frame
     local ownerLeft, ownerBottom, ownerRight, ownerTop = ScreenRect(anchor)
@@ -190,24 +227,27 @@ function Tooltip:Place()
     if not screenLeft then return end
     local scale = frame:GetEffectiveScale()
     local width, height = frame:GetWidth() * scale, frame:GetHeight() * scale
+    local pad, gap = SCREEN_PAD * scale, SIDE_GAP * scale
     local left, top
     if self.options and self.options.preferBelow then
         local centerX = (ownerLeft + ownerRight) * 0.5
-        left = math.max(screenLeft + 8 * scale, math.min(screenRight - width - 8 * scale, centerX - width * 0.5))
+        left = math.max(screenLeft + pad, math.min(screenRight - width - pad, centerX - width * 0.5))
         if ownerBottom - screenBottom >= height + 12 * scale then
-            top = ownerBottom - 8 * scale
+            top = ownerBottom - gap
         else
-            top = math.min(screenTop - 8 * scale, ownerTop + height + 8 * scale)
+            top = math.min(screenTop - pad, ownerTop + height + gap)
         end
     else
-        left = ownerRight + 8 * scale
-        if left + width > screenRight then left = ownerLeft - width - 8 * scale end
-        if left < screenLeft then
-            if ownerBottom - screenBottom >= height then ownerTop = ownerBottom - 8 * scale
-            else ownerTop = ownerTop + height + 8 * scale end
-            left = math.max(screenLeft, math.min(screenRight - width, ownerLeft))
+        local side, _, boxLeft, boxRight = self:SideBounds()
+        if side == "right" then
+            left = boxRight + gap
+        elseif side == "left" then
+            left = boxLeft - width - gap
+        else
+            left = math.max(screenLeft + pad, screenRight - width - pad)
         end
-        top = math.max(screenBottom + height, math.min(screenTop, ownerTop))
+        left = math.max(screenLeft + pad, math.min(screenRight - width - pad, left))
+        top = math.min(screenTop - pad, math.max(screenBottom + height + pad, ownerTop))
     end
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (left - screenLeft) / scale, (top - screenBottom) / scale)
@@ -712,13 +752,19 @@ function Tooltip:ShowSummaryBar(total, maxPlayers, tanks, healers, damagers)
     local countText = (maxPlayers and maxPlayers > 0)
         and UI:T("raidCountCapacity", total, maxPlayers)
         or UI:T("raidCountPlain", total)
+    local compactBar = self.width < 300
+    local padX = compactBar and 8 or 12
+    local divGap = compactBar and 8 or 12
+    local roleGap = compactBar and 10 or 18
     ctx:SetText(bar.count, countText)
     local countW = math.max(36, math.ceil(bar.count:GetStringWidth()))
+    bar.count:ClearAllPoints()
+    bar.count:SetPoint("LEFT", bar, "LEFT", padX, 0)
     bar.count:SetWidth(countW + 2)
-    local x = 12 + countW + 12
+    local x = padX + countW + divGap
     bar.divider:ClearAllPoints()
     bar.divider:SetPoint("LEFT", bar, "LEFT", x, 0)
-    x = x + 1 + 14
+    x = x + 1 + divGap
     bar.values[1], bar.values[2], bar.values[3] = tanks, healers, damagers
     for index = 1, 3 do
         local item, value = bar.roles[index], bar.values[index]
@@ -730,8 +776,8 @@ function Tooltip:ShowSummaryBar(total, maxPlayers, tanks, healers, damagers)
         local lw = math.max(12, math.ceil(item.label:GetStringWidth()))
         item.label:SetWidth(lw + 2)
         item.label:ClearAllPoints()
-        item.label:SetPoint("LEFT", item.icon, "RIGHT", 6, 0)
-        x = x + 16 + 6 + lw + 18
+        item.label:SetPoint("LEFT", item.icon, "RIGHT", compactBar and 4 or 6, 0)
+        x = x + 16 + (compactBar and 4 or 6) + lw + roleGap
     end
     bar:SetSize(self.width, 32)
     bar:ClearAllPoints()
@@ -841,7 +887,17 @@ function Tooltip:Layout(reset, refreshedRoster)
     local preferred = self.options.width or (plain and 300 or hint and 268 or player and 440
         or (compact and (rosterCount > 20 and (theme.tooltipRaidExpandedWidth or 880) or (theme.tooltipRaidWidth or 624)))
         or theme.tooltipGroupWidth + 40)
-    local width = math.min(preferred, math.max(120, UIParent:GetWidth() * ratio - 16))
+    local screenMax = math.max(120, UIParent:GetWidth() * ratio - 16)
+    local maxWidth = screenMax
+    if not (self.options and self.options.preferBelow) then
+        local side, avail = self:SideBounds()
+        if (side == "right" or side == "left") and avail then
+            maxWidth = math.min(screenMax, math.max(MIN_OUTER_WIDTH, math.floor(avail)))
+        elseif side == "overlay" then
+            maxWidth = math.min(screenMax, math.max(MIN_OUTER_WIDTH, math.floor(screenMax * 0.55)))
+        end
+    end
+    local width = math.min(preferred, maxWidth)
     local maximumHeight = math.min(theme.tooltipMaxHeight, math.max(80, UIParent:GetHeight() * ratio - 16))
     local offset = reset and 0 or self.scroll:GetVerticalScroll()
     self.width, self.offset, self.rowCount, self.controlCount, self.badgeCount = width - 32, 0, 0, 0, 0
@@ -851,7 +907,7 @@ function Tooltip:Layout(reset, refreshedRoster)
     local cols = 1
     if compact then
         if rosterCount > 20 and self.width >= 680 then cols = 3
-        elseif self.width >= 420 then cols = 2 end
+        elseif self.width >= 360 then cols = 2 end
     end
     if plain then self:Row(data)
     elseif hint then self:Hint(data)
