@@ -185,6 +185,7 @@ end
 local MIN_OUTER_WIDTH = 280
 local SIDE_GAP = 8
 local SCREEN_PAD = 8
+local CURSOR_GAP_X, CURSOR_GAP_Y = 18, 14
 
 function Tooltip:SideBounds()
     local frame = self.frame
@@ -198,14 +199,20 @@ function Tooltip:SideBounds()
     end
     if not boxLeft then return end
     local dock = self.host and self.host.dock
+    local scale = frame:GetEffectiveScale()
     if dock and dock:IsVisible() then
+        if self.listingID and self.originX then
+            local left = (boxLeft - screenLeft) / scale - SIDE_GAP - SCREEN_PAD
+            if left >= MIN_OUTER_WIDTH then return "left", left, boxLeft, boxRight end
+            local room = (math.min(boxRight, screenRight - SCREEN_PAD * scale) - self.originX) / scale - CURSOR_GAP_X
+            return "cursor", room, boxLeft, boxRight
+        end
         local dockLeft, _, dockRight = ScreenRect(dock)
         if dockLeft and dockRight then
             boxLeft = math.min(boxLeft, dockLeft)
             boxRight = math.max(boxRight, dockRight)
         end
     end
-    local scale = frame:GetEffectiveScale()
     local rightAvail = (screenRight - boxRight) / scale - SIDE_GAP - SCREEN_PAD
     local leftAvail = (boxLeft - screenLeft) / scale - SIDE_GAP - SCREEN_PAD
     local side, avail
@@ -239,7 +246,12 @@ function Tooltip:Place()
         end
     else
         local side, _, boxLeft, boxRight = self:SideBounds()
-        if side == "right" then
+        if side == "cursor" then
+            left = self.originX + CURSOR_GAP_X * scale
+            local below = self.originY - CURSOR_GAP_Y * scale
+            local above = self.originY + CURSOR_GAP_Y * scale + height
+            top = below - height < screenBottom + pad and above <= screenTop - pad and above or below
+        elseif side == "right" then
             left = boxRight + gap
         elseif side == "left" then
             left = boxLeft - width - gap
@@ -247,7 +259,7 @@ function Tooltip:Place()
             left = math.max(screenLeft + pad, screenRight - width - pad)
         end
         left = math.max(screenLeft + pad, math.min(screenRight - width - pad, left))
-        top = math.min(screenTop - pad, math.max(screenBottom + height + pad, ownerTop))
+        top = math.min(screenTop - pad, math.max(screenBottom + height + pad, top or ownerTop))
     end
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (left - screenLeft) / scale, (top - screenBottom) / scale)
@@ -307,6 +319,7 @@ function Tooltip:Build(host)
             self.anchor, self.hoverAnchor, self.data, self.details, self.options, self.member, self.leader = nil, nil, nil, nil, nil, nil, nil
             self.listingID, self.partyGUID, self.dataRev = nil, nil, nil
             self.leftAt, self.departureX, self.departureY, self.pinned = nil, nil, nil, nil
+            self.originX, self.originY = nil, nil
             for _, row in ipairs(self.rows) do
                 row.callback = nil
                 row.memberData = nil
@@ -891,7 +904,7 @@ function Tooltip:Layout(reset, refreshedRoster)
     local maxWidth = screenMax
     if not (self.options and self.options.preferBelow) then
         local side, avail = self:SideBounds()
-        if (side == "right" or side == "left") and avail then
+        if (side == "right" or side == "left" or side == "cursor") and avail then
             maxWidth = math.min(screenMax, math.max(MIN_OUTER_WIDTH, math.floor(avail)))
         elseif side == "overlay" then
             maxWidth = math.min(screenMax, math.max(MIN_OUTER_WIDTH, math.floor(screenMax * 0.55)))
@@ -982,6 +995,7 @@ function Tooltip:Show(host, anchor, data, opts)
         self.details = ListingDetails(host, data, opts) or {}
     end
     self.departureX, self.departureY = GetCursorPosition()
+    self.originX, self.originY = self.departureX, self.departureY
     if self.options.pinned then self:Pin() end
     host.overlays:Show("tooltip")
     self.scroll:SetVerticalScroll(0)

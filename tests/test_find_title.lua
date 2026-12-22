@@ -667,7 +667,45 @@ return function(eq, fixture)
     soloHost.dock:Show()
     soloTip:Show(soloHost, raidRowAnchor, raidListing, { source = "search", details = { members = raid17 } })
     eq(soloTip.frame.placed[4] + soloTip.frame:GetWidth(), 432, "open right Contacts dock flips tooltip outside left edge")
+    soloTip:Hide(true)
+    soloHost.frame._l, soloHost.frame._w = 320, 760
+    soloHost.dock._l = 1088
+    local searchOpts = { source = "search", details = { members = raid17 } }
+    soloTip:Show(soloHost, raidRowAnchor, raidListing, searchOpts)
+    eq(soloTip.frame.placed[4] + soloTip.frame:GetWidth(), 312, "prefer the near left side even when more room exists beyond Contacts")
+
+    soloTip:Hide(true)
+    soloHost.frame._l, soloHost.frame._w = 16, 976
+    soloHost.dock._l = 1000
+    local nearRow = RectBox(104, 610, 850, 48)
+    env.GetCursorPosition = function() return 270, 632 end
+    soloTip:Show(soloHost, nearRow, raidListing, searchOpts)
+    eq(soloTip.frame.placed[4], 288, "left-aligned search opens next to the pointer without crossing Contacts")
+    eq(soloTip.frame.placed[5], 618, "preview starts just below the pointer")
+    env.GetCursorPosition = function() return 340, 620 end
+    function nearRow:IsMouseOver() return true end
+    soloTip:Track()
+    eq(soloTip.departureX, 340, "mouse tracking still updates the travel path to the preview")
+    raidListing.rev = raidListing.rev + 1
+    soloTip:Show(soloHost, nearRow, raidListing, searchOpts)
+    eq(soloTip.frame.placed[4], 288, "result refresh does not chase the pointer")
+    eq(soloTip.frame.placed[5], 618)
+
+    soloTip:Hide(true)
+    nearRow._b = 40
+    env.GetCursorPosition = function() return 370, 60 end
+    soloTip:Show(soloHost, nearRow, raidListing, searchOpts)
+    eq(soloTip.frame.placed[5] - soloTip.frame:GetHeight(), 74, "flip above the cursor at the bottom")
+    eq(soloTip.frame.placed[4] + soloTip.frame:GetWidth() <= 992, true, "shrink the raid preview before covering Contacts")
+    soloTip:Hide(true)
+    function soloTip.frame:GetEffectiveScale() return 0.8 end
+    soloTip:Show(soloHost, nearRow, singleListing, { source = "search", details = { members = {} } })
+    eq(math.abs(soloTip.frame.placed[4] - 480.5) < 0.001, true, "scaled preview applies the pointer offset in tooltip units")
+    soloTip.frame.GetEffectiveScale = nil
     soloHost.dock:Hide()
+    soloTip:Hide(true)
+    soloTip:Show(soloHost, nearRow, raidListing, searchOpts)
+    eq(soloTip.frame.placed[4], 1000, "closing Contacts restores normal outside placement")
 
     soloTip:Hide(true)
     soloHost.frame._l, soloHost.frame._w = 40, 1840
