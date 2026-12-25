@@ -57,6 +57,11 @@ local function Decorate(member)
         summary or Text(member.noteReason) or Text(member.note), actions, badges
 end
 
+local function PickSoloRole(value, counts, key)
+    if value ~= nil then return value end
+    return counts and counts[key] == true or nil
+end
+
 local function Leader(data)
     if type(data.leader) == "table" then return data.leader end
     if not data.leaderName then return end
@@ -67,9 +72,9 @@ local function Leader(data)
         specName = data.leaderSpecName, level = data.leaderLevel, factionGroup = data.leaderFactionGroup,
         assignedRole = data.leaderRole,
         isLeader = true, isSolo = solo,
-        LEADER_ROLE_TANK = data.LEADER_ROLE_TANK ~= nil and data.LEADER_ROLE_TANK or (counts and counts.LEADER_ROLE_TANK == true or nil),
-        LEADER_ROLE_HEALER = data.LEADER_ROLE_HEALER ~= nil and data.LEADER_ROLE_HEALER or (counts and counts.LEADER_ROLE_HEALER == true or nil),
-        LEADER_ROLE_DAMAGER = data.LEADER_ROLE_DAMAGER ~= nil and data.LEADER_ROLE_DAMAGER or (counts and counts.LEADER_ROLE_DAMAGER == true or nil),
+        LEADER_ROLE_TANK = PickSoloRole(data.LEADER_ROLE_TANK, counts, "LEADER_ROLE_TANK"),
+        LEADER_ROLE_HEALER = PickSoloRole(data.LEADER_ROLE_HEALER, counts, "LEADER_ROLE_HEALER"),
+        LEADER_ROLE_DAMAGER = PickSoloRole(data.LEADER_ROLE_DAMAGER, counts, "LEADER_ROLE_DAMAGER"),
         noteType = data.noteType,
         noteReason = data.noteReason,
         isBNetFriend = data.isBNetFriend == true,
@@ -825,9 +830,16 @@ function Tooltip:Listing(roster, compact, cols)
             local role = UI.Components.GetRole(member)
             if role == "TANK" then tanks = tanks + 1
             elseif role == "HEALER" then healers = healers + 1
-            else damagers = damagers + 1 end
+            elseif role == "DAMAGER" then damagers = damagers + 1 end
         end
-        self:ShowSummaryBar(#roster, tonumber(data.maxNumPlayers), tanks, healers, damagers)
+        local totalMembers = math.max(#roster, tonumber(data.numMembers) or 0)
+        if totalMembers > #roster then
+            local counts = type(data.rosterCounts) == "table" and data.rosterCounts or self.details and self.details.counts
+            if type(counts) == "table" then
+                tanks, healers, damagers = counts.TANK or tanks, counts.HEALER or healers, counts.DAMAGER or damagers
+            end
+        end
+        self:ShowSummaryBar(totalMembers, tonumber(data.maxNumPlayers), tanks, healers, damagers)
         local colGap, rowGap, cellH = 8, 4, 30
         local gridCols = math.max(1, cols or 1)
         local cellW = math.floor((self.width - colGap * (gridCols - 1)) / gridCols)
@@ -851,7 +863,9 @@ function Tooltip:Listing(roster, compact, cols)
     end
     if #roster > 1 then
         self.offset = self.offset + 6
-        self:Row(UI:T("groupMembers", #roster, data.maxNumPlayers or data.activity and data.activity.maxNumPlayers or math.max(5, #roster)), { muted = true })
+        local maximum = data.maxNumPlayers or data.activity and data.activity.maxNumPlayers or math.max(5, #roster)
+        local title = maximum > 0 and UI:T("groupMembers", #roster, maximum) or UI:T("raidCountPlain", #roster)
+        self:Row(title, { muted = true })
         local heading = self.rows[self.rowCount]
         if not heading.rule then
             heading.rule = heading:CreateTexture(nil, "BACKGROUND")

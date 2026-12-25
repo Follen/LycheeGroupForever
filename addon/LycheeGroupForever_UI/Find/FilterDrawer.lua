@@ -370,7 +370,12 @@ function UI:NewFilterDrawer(host, ctx, onChange, onToggle)
         local soloSet = type(filters.soloRole) == "table" and filters.soloRole
             or (type(filters.soloRole) == "string" and { [filters.soloRole] = true } or nil)
         for index, def in ipairs(roleDefs) do
-            local active = isSolo and (soloSet and soloSet[def.role] == true or false) or (filters[def.key] == true)
+            local active
+            if isSolo then
+                active = soloSet and soloSet[def.role] == true or false
+            else
+                active = filters[def.key] == true
+            end
             local button = roleButtons[index]
             button:SetActive(active)
             button:SetPrimary(active)

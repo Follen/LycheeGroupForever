@@ -232,7 +232,9 @@ local function Capture(id, existing, forceRoster)
     end
 
     local activityIDs, activities, complete, fullActivityName, compactActivityName, activity
+    local maxPlayers = 0
     if sameActivities then
+        maxPlayers = existing.maxNumPlayers
         activityIDs = existing.activityIDs
         activities = existing.activities
         activity = activities[1]
@@ -240,8 +242,6 @@ local function Capture(id, existing, forceRoster)
         fullActivityName = existing.fullActivityName
         compactActivityName = existing.activityName
     else
-        activityIDs = row.activityIDs and Wipe(row.activityIDs) or {}
-        activities = row.activities and Wipe(row.activities) or {}
         Wipe(scratchSeen)
         Wipe(scratchNames)
 
@@ -252,6 +252,12 @@ local function Capture(id, existing, forceRoster)
         for _, activityID in ipairs(nativeIDs) do
             local act = catalog:GetActivity(activityID)
             if act and act.categoryID == category then
+                if not activity then
+                    activity = act
+                    activityIDs = row.activityIDs and Wipe(row.activityIDs) or {}
+                    activities = row.activities and Wipe(row.activities) or {}
+                end
+                if act.maxNumPlayers and act.maxNumPlayers > maxPlayers then maxPlayers = act.maxNumPlayers end
                 activityIDs[#activityIDs + 1] = act.id
                 activities[#activities + 1] = act
                 if act.name and not scratchSeen[act.name] then
@@ -264,12 +270,11 @@ local function Capture(id, existing, forceRoster)
                 complete = false
             end
         end
-        activity = activities[1]
         if not activity then
-            row.activityIDs, row.activities = activityIDs, activities
             if not existing then RecycleRow(row) end
             return nil, nil, sawForeign
         end
+        maxPlayers = maxPlayers > 0 and maxPlayers or activity.maxNumPlayers
         fullActivityName = nameCount == 1 and scratchNames[1] or table.concat(scratchNames, " / ", 1, nameCount)
         compactActivityName = fullActivityName
         if nameCount == 2 then
@@ -285,7 +290,9 @@ local function Capture(id, existing, forceRoster)
     local canReuseRoster = existing ~= nil and not forceRoster and not filters.sameClassRole
         and not filters.sameSpec and not filters.minLevel and not filters.maxLevel
         and members ~= 1
-        and ((existing.maxNumPlayers or 5) <= 5) == ((activity.maxNumPlayers or 5) <= 5)
+        and not (existing.rosterCounts ~= nil and (filters.tank or filters.healer or filters.dps))
+        and ((existing.maxNumPlayers or 5) > 5 or (existing.numMembers or 0) > 5)
+            == ((maxPlayers or 5) > 5 or (members or 0) > 5)
         and existing.partyGUID == pGUID and existing.numMembers == members
         and existing.rawLeaderName == infoLeaderName and infoLeaderName ~= nil
         and existing.leaderClass ~= nil
@@ -346,7 +353,7 @@ local function Capture(id, existing, forceRoster)
         if prevMemberCounts and type(prevMemberCounts) == "table" and prevMemberCounts ~= prevCounts then
             Push(countsPool, prevMemberCounts, MAX_ROW_POOL)
         end
-        rosterMembers, rosterCounts, raidMembers = CaptureCompactRoster(id, members, activity.maxNumPlayers, leaderKey,
+        rosterMembers, rosterCounts, raidMembers = CaptureCompactRoster(id, members, maxPlayers, leaderKey,
             row.rosterMembers, prevCounts, row.raidMembers)
     end
     row.rawLeaderName = leaderName
@@ -371,7 +378,7 @@ local function Capture(id, existing, forceRoster)
     local mutated = not existing
         or forceRoster == true
         or row.activityID ~= activity.id
-        or row.maxNumPlayers ~= activity.maxNumPlayers
+        or row.maxNumPlayers ~= maxPlayers
         or row.activityName ~= compactActivityName
         or row.fullActivityName ~= fullActivityName
         or row.name ~= name
@@ -412,7 +419,7 @@ local function Capture(id, existing, forceRoster)
     row.fullActivityName = fullActivityName
     row.categoryID = activity.categoryID
     row.mapID = activity.mapID
-    row.maxNumPlayers = activity.maxNumPlayers
+    row.maxNumPlayers = maxPlayers
     row.leaderName = leaderName
     if row.leaderKey ~= leaderKey then
         row.leaderKey = leaderKey
@@ -486,8 +493,9 @@ local function CollectParty(row, readSpecs, readClassRoles)
     local readAssigned = readClassRoles and (row.numMembers or 0) > 1
     F.AddClassRole(classes, row.leaderClass, readAssigned and row.leaderRole or nil)
     if specs and row.leaderSpecID then specs[row.leaderSpecID] = true end
-    if row.rosterMembers then
-        for _, member in ipairs(row.rosterMembers) do
+    local cachedMembers = row.rosterMembers or row.raidMembers
+    if cachedMembers then
+        for _, member in ipairs(cachedMembers) do
             F.AddClassRole(classes, member.class, readAssigned and member.assignedRole or nil)
             if specs and member.specID then specs[member.specID] = true end
         end
@@ -557,7 +565,7 @@ local function NotesService()
     return A.Registry:GetService("notes")
 end
 
-local function DecorateRow(row, needRoles, needParty, needClassRoles, notes)
+local function DecorateRow(row, needRoles, needSoloRoles, needParty, needClassRoles, notes)
     local bBNet, bChar, bFriend, bGuild, bNote, bReason = row.isBNetFriend, row.isCharFriend, row.isFriend, row.isGuildMate, row.noteType, row.noteReason
     G.Relations:Decorate(row, row.leaderKey)
     DecorateNote(row, row.leaderKey, notes)
@@ -566,10 +574,10 @@ local function DecorateRow(row, needRoles, needParty, needClassRoles, notes)
         revisionCounter = revisionCounter + 1
         row.rev = revisionCounter
     end
-    if needRoles or needClassRoles and row.numMembers == 1 then
-        if row.memberCounts == nil then
-            row.memberCounts = row.rosterCounts or ReadCounts(row.id, nil, row.numMembers == 1) or false
-        end
+    local solo = row.numMembers == 1
+    if row.memberCounts == nil and (needRoles or solo and (needClassRoles or needSoloRoles
+        and row.LEADER_ROLE_TANK == nil and row.LEADER_ROLE_HEALER == nil and row.LEADER_ROLE_DAMAGER == nil)) then
+        row.memberCounts = row.rosterCounts or ReadCounts(row.id, nil, solo)
     end
     if needParty then
         local facts = CollectParty(row, filters.sameSpec, needClassRoles)
@@ -611,9 +619,10 @@ local function PrepareDecorateContext()
     local needParty = filters.bloodlust or filters.sameClass or filters.sameSpec or needClassRoles
         or (filters.includedClasses and next(filters.includedClasses) ~= nil)
     local needRoles = filters.tank or filters.healer or filters.dps
+    local needSoloRoles = filters.intent == "solo" and next(filters.soloRole) ~= nil
     local notes = NotesService()
     scratchPlayer.specID = filters.sameSpec and W.GetPlayerSpec() or nil
-    return needRoles, needParty, needClassRoles, notes
+    return needRoles, needSoloRoles, needParty, needClassRoles, notes
 end
 
 local function SetMismatch(row, mismatch)
@@ -646,12 +655,12 @@ local function ContainsBlockedName(row, words)
 end
 
 local function Rebuild()
-    local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
+    local needRoles, needSoloRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
     local words = A.BlockedLeaders and A.BlockedLeaders.Keywords:GetSet()
     for _, row in pairs(records) do
         row.keywordBlocked = words and ContainsBlockedName(row, words)
         SetMismatch(row, nil)
-        DecorateRow(row, needRoles, needParty, needClassRoles, notes)
+        DecorateRow(row, needRoles, needSoloRoles, needParty, needClassRoles, notes)
     end
 
     local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
@@ -884,7 +893,7 @@ local function ByID(left, right)
 end
 
 local function PublishStableUpdates(onlyIDs, previousTotal)
-    local needRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
+    local needRoles, needSoloRoles, needParty, needClassRoles, notes = PrepareDecorateContext()
     local blockedSet = A.BlockedLeaders and A.BlockedLeaders:GetSet() or nil
     Wipe(nextChanged)
     local words = A.BlockedLeaders and A.BlockedLeaders.Keywords:GetSet()
@@ -922,7 +931,7 @@ local function PublishStableUpdates(onlyIDs, previousTotal)
     for id in pairs(onlyIDs or records) do
         local row = records[id]
         if row then
-            DecorateRow(row, needRoles, needParty, needClassRoles, notes)
+            DecorateRow(row, needRoles, needSoloRoles, needParty, needClassRoles, notes)
             local matches, eligible = F.Matches(row, filters, scratchPlayer, blockedSet)
             if modeIDs[id] ~= (eligible or nil) then
                 modeIDs[id] = eligible or nil
@@ -965,7 +974,7 @@ function R:Flush()
         return
     end
     local previousTotal = viewCache.modeTotal
-    if not SyncResults(mode, pending) then return end
+    if not SyncResults(mode, pending) and not (publish == "rebuild" and mode == "background") then return end
     if publish == "rebuild" then
         PurgeDelistedRecords()
         Rebuild()
