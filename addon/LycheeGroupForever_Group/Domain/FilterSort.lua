@@ -63,18 +63,62 @@ local function IsAvailable(value)
     return value == true or type(value) == "number" and value > 0
 end
 
+local function DungeonOccupancy(row, counts)
+    if type(counts) == "table" and (type(counts.TANK) == "number"
+        or type(counts.HEALER) == "number" or type(counts.DAMAGER) == "number") then
+        local tanks, healers, damagers = counts.TANK or 0, counts.HEALER or 0, counts.DAMAGER or 0
+        return tanks, healers, damagers, math.max(row.numMembers or 0, tanks + healers + damagers)
+    end
+    local members = row.rosterMembers
+    if type(members) ~= "table" or #members == 0 then return end
+    local tanks, healers, damagers = 0, 0, 0
+    for _, member in ipairs(members) do
+        local role = member.assignedRole
+        if role == "TANK" then tanks = tanks + 1
+        elseif role == "HEALER" then healers = healers + 1
+        elseif role == "DAMAGER" then damagers = damagers + 1 end
+    end
+    return tanks, healers, damagers, math.max(row.numMembers or 0, #members)
+end
+
 local function MatchesRoles(row, filters)
     if not filters.tank and not filters.healer and not filters.dps then return true end
-    local counts = row.memberCounts
-    if not counts then return false end
+    local maximum, members, counts = row.maxNumPlayers, row.numMembers, row.memberCounts
+    local openSlots
+    if type(maximum) == "number" and maximum > 0 and type(members) == "number" then
+        if members >= maximum then return false end
+        openSlots = maximum - members
+    end
     local requested, matched = 0, 0
-    for key, role in pairs(roles) do
-        if filters[key] then
+    local tanks, healers, damagers, used
+    if row.categoryID == 2 and maximum == 5 then
+        tanks, healers, damagers, used = DungeonOccupancy(row, counts)
+    end
+    if used then
+        openSlots = 5 - used
+        if openSlots <= 0 then return false end
+        if filters.tank then
             requested = requested + 1
-            if IsAvailable(counts[roleRemKeys[role]]) then matched = matched + 1 end
+            if tanks < 1 then matched = matched + 1 end
+        end
+        if filters.healer then
+            requested = requested + 1
+            if healers < 1 then matched = matched + 1 end
+        end
+        if filters.dps then
+            requested = requested + 1
+            if damagers < 3 then matched = matched + 1 end
+        end
+    else
+        if type(counts) ~= "table" then return false end
+        for key, role in pairs(roles) do
+            if filters[key] then
+                requested = requested + 1
+                if IsAvailable(counts[roleRemKeys[role]]) then matched = matched + 1 end
+            end
         end
     end
-    return (filters.rolesMode == "all" and matched == requested)
+    return (filters.rolesMode == "all" and matched == requested and (not openSlots or openSlots >= requested))
         or (filters.rolesMode == "any" and matched > 0)
 end
 
@@ -128,6 +172,13 @@ end
 
 local advertisedRoles = { TANK = "LEADER_ROLE_TANK", HEALER = "LEADER_ROLE_HEALER", DAMAGER = "LEADER_ROLE_DAMAGER" }
 
+local function AdvertisesRole(row, role)
+    local key = advertisedRoles[role]
+    if not key then return false end
+    if row[key] ~= nil then return row[key] end
+    return (row.rosterCounts and row.rosterCounts[key]) or (row.memberCounts and row.memberCounts[key])
+end
+
 local function InMode(row, filters, blockedLeaders)
     if row.isDelisted or row.hasSelf or row.keywordBlocked then return false end
     if blockedLeaders and row.leaderKey
@@ -139,22 +190,14 @@ end
 local function Matches(row, filters, player, keyword, included)
     local solo = filters.intent == "solo"
     if not MatchesActivities(row, filters) then return false end
-    if filters.intent == "solo" then
+    if solo then
         local soloRole = filters.soloRole
         if type(soloRole) == "string" then
-            local key = advertisedRoles[soloRole]
-            local advertised = key and row[key]
-            if advertised == nil and key and row.rosterCounts then advertised = row.rosterCounts[key] end
-            if not advertised then return false end
+            if not AdvertisesRole(row, soloRole) then return false end
         elseif type(soloRole) == "table" and next(soloRole) ~= nil then
             local matched = false
             for token, enabled in pairs(soloRole) do
-                if enabled then
-                    local key = advertisedRoles[token]
-                    local advertised = key and row[key]
-                    if advertised == nil and key and row.rosterCounts then advertised = row.rosterCounts[key] end
-                    if advertised then matched = true; break end
-                end
+                if enabled and AdvertisesRole(row, token) then matched = true; break end
             end
             if not matched then return false end
         end

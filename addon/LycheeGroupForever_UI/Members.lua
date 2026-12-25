@@ -336,9 +336,10 @@ function Members:CreateRoster(parent, size, gap)
 
     function frame:Update(members, roleCounts, maximum, _, leaderKey, numMembers, toggleKey)
         members = members or none
-        maximum = clean(maximum) or 5
+        local rawMaximum = clean(maximum)
+        local knownMax = type(rawMaximum) == "number" and rawMaximum > 0 and rawMaximum or nil
         local countMembers = tonumber(clean(numMembers))
-        local party = maximum <= 5 and #members <= 5
+        local party = (knownMax == nil or knownMax <= 5) and #members <= 5 and (countMembers == nil or countMembers <= 5)
         self.isParty = party
         ApplyScale()
         if toggleKey ~= self._toggleKey then
@@ -354,9 +355,11 @@ function Members:CreateRoster(parent, size, gap)
                 if type(v) == "number" then sum = sum + v end
             end
             local total = countMembers or (sum > 0 and sum) or (#members > 0 and #members)
-            if self.total ~= total or self.maximum ~= maximum then
-                self.total, self.maximum = total, maximum
-                context:SetText(totalText, total and (tostring(total) .. " / " .. tostring(maximum)) or "—")
+            if self.total ~= total or self.maximum ~= knownMax then
+                self.total, self.maximum = total, knownMax
+                local label = total and tostring(total) or "—"
+                if total and knownMax then label = label .. " / " .. knownMax end
+                context:SetText(totalText, label)
             end
             raidToggle:Show()
             ApplyRaidDisplay()
@@ -394,10 +397,12 @@ function Members:CreateRoster(parent, size, gap)
                 present[index] = count
             end
         end
-        for index, role in ipairs(roles) do
-            for _ = 1, math.min(5 - used, math.max(0, capacity[index] - present[index])) do
-                used = used + 1
-                SetSlot(slots[used], nil, role, size, badgeSize, nil, theme, wantBorder, wantCrown, isCircle, context)
+        if rawMaximum == nil or knownMax == 5 then
+            for index, role in ipairs(roles) do
+                for _ = 1, math.min(5 - used, math.max(0, capacity[index] - present[index])) do
+                    used = used + 1
+                    SetSlot(slots[used], nil, role, size, badgeSize, nil, theme, wantBorder, wantCrown, isCircle, context)
+                end
             end
         end
         for index = used + 1, 5 do HideSlot(slots[index]) end

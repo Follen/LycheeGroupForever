@@ -496,10 +496,21 @@ return function(eq, fixture)
     eq(squad.slots[5].role.alpha, 0.70, "empty damage role remains readable after slot reuse")
     eq(squad.slots[5].role:IsShown(), true, "all 5 party seats populated")
 
+    squad:Update(partyMembers, nil, 0, nil, "t1", 2, 106)
+    eq(squad.slots[2].icon:IsShown(), true, "unknown capacity keeps actual members")
+    eq(squad.slots[3].role:IsShown(), false, "custom listing has no empty dungeon slots")
+    squad:Update(nil, { TANK = 1, HEALER = 2, DAMAGER = 5 }, 0, nil, "t1", 8, 107)
+    eq(squad.isParty, false, "reported count selects raid layout even without member details")
+    squad.raidToggle.scripts.OnClick()
+    eq(squad.totalText.text, "8", "unknown maximum has no denominator")
+    squad:Update(partyMembers, nil, nil, nil, "t1", 2, 108)
+    eq(squad.slots[3].role:IsShown(), true, "default party still shows empty dungeon slots")
+
     local tipSolo = {
         id = 105, rev = 1, partyGUID = "P105", categoryID = 2, numMembers = 1, maxNumPlayers = 5,
         leaderName = "Solo Priest", leaderKey = "solo priest", leaderClass = "PRIEST", leaderLevel = 60,
         LEADER_ROLE_TANK = false, LEADER_ROLE_HEALER = true, LEADER_ROLE_DAMAGER = true,
+        rosterCounts = { LEADER_ROLE_TANK = true },
         activityName = "Stratholme", fullActivityName = "Stratholme", comment = "LFG",
     }
     widget.SetJustifyV, widget.GetStringHeight, widget.IsMouseOver, widget.EnableMouse = Noop, function() return 16 end, function() return false end, Noop
@@ -720,5 +731,23 @@ return function(eq, fixture)
     eq(soloTip.frame.placed[5], 692, "preferBelow hint anchors below button")
 
     soloTip.Listing = origListing
+    setfenv(assert(loadfile("addon/LycheeGroupForever_UI/Locale.lua")), env)()
+    local partial = { raid17[1], { name = "Unassigned", assignedRole = "NONE" } }
+    local preview = { id = 803, rev = 1, categoryID = 114, numMembers = 2, maxNumPlayers = 20 }
+    local details = { members = partial }
+    soloTip:Hide(true)
+    soloTip:Show(soloHost, raidRowAnchor, preview, { source = "search", details = details })
+    eq(soloTip.summaryBar.roles[3].label.text, "1", "unassigned player is not a damage dealer")
+    preview.rev, preview.numMembers = 2, 8
+    preview.rosterCounts = { TANK = 1, HEALER = 2, DAMAGER = 5 }
+    soloTip:Show(soloHost, raidRowAnchor, preview, { source = "search", details = details })
+    eq(soloTip.summaryBar.count.text, A.UI:T("raidCountCapacity", 8, 20), "partial details retain raid total")
+    eq(soloTip.summaryBar.roles[2].label.text, "2", "partial details use raid role counts")
+    details.counts, preview.rosterCounts, preview.rev = preview.rosterCounts, nil, 3
+    soloTip:Show(soloHost, raidRowAnchor, preview, { source = "search", details = details })
+    eq(soloTip.summaryBar.roles[3].label.text, "5", "details counts fill a partial roster")
+    preview.rev, preview.categoryID, preview.numMembers, preview.maxNumPlayers = 4, 116, 2, 0
+    soloTip:Show(soloHost, raidRowAnchor, preview, { source = "search", details = { members = partial } })
+    eq(soloTip.rows[2].text.text:find("/0", 1, true), nil, "unknown capacity heading omits zero denominator")
     env.UIParent = savedUIParent
 end
