@@ -197,6 +197,116 @@ local function TestDomain(eq)
     eq(F.RowEqual(before, after), false, "RowEqual after only listing name changes")
 end
 
+local function TestMissingRoles(eq, fixture)
+    local env, load = fixture()
+    load("Locale", "Core/Events", "Core/Registry", "Platform/Compat", "Platform/Identity", "Platform/WorldData", "Configuration", "FindPreferences")
+    env.LycheeGroupForever.GetSetting = function() return false end
+    local activities = {
+        [1978] = { id = 1978, categoryID = 2, name = "塑造者之台", maxNumPlayers = 5 },
+        [901] = { id = 901, categoryID = 2, name = "UBRS", maxNumPlayers = 10 },
+        [701] = { id = 701, categoryID = 114, name = "Raid", maxNumPlayers = 20 },
+    }
+    local ids = { 1 }
+    local info = { isDelisted = false, activityIDs = { 1978 }, numMembers = 2, leaderName = "Lead Player", partyGUID = "P1" }
+    local leader = { name = info.leaderName, classFilename = "WARRIOR", assignedRole = "TANK" }
+    local members = { leader, { classFilename = "SHAMAN", assignedRole = "HEALER" } }
+    local counts = { TANK = 1, HEALER = 1, TANK_REMAINING = 1, HEALER_REMAINING = 1, DAMAGER_REMAINING = 0 }
+    env.C_LFGList = {
+        GetSearchResults = function() return #ids, ids end,
+        GetSearchResultInfo = function() return info end,
+        GetSearchResultLeaderInfo = function() return leader end,
+        GetSearchResultPlayerInfo = function(_, index) return members[index] end,
+        GetSearchResultMemberCounts = function() return counts end,
+    }
+    local function Noop() end
+    local group = {
+        Game = { Schedule = Noop, Cancel = Noop }, Relations = { Decorate = Noop }, Notify = Noop,
+        Catalog = { GetGroups = Noop, GetActivity = function(_, id) return activities[id] end },
+    }
+    LoadGroup(env, group, "Domain/Preferences", "Domain/FilterSort", "Domain/ApplyProtocol", "Results")
+    local results = group.Results
+    local function Check(filters, expected, message)
+        results:SetFilters(filters)
+        results:Flush()
+        eq(results:GetCount(), expected, message)
+    end
+    results:Reset(2)
+    results:QueueFull()
+    Check({ tank = true }, 0, "1978 already has a tank despite TANK_REMAINING")
+    Check({ healer = true }, 0, "occupied healer slot")
+    Check({ dps = true }, 1, "missing damage despite zero remaining")
+    counts = { DAMAGER = 3, DAMAGER_REMAINING = 1, TANK_REMAINING = 1, HEALER_REMAINING = 1 }
+    info.numMembers = 4
+    results:QueueFull()
+    Check({ dps = true }, 0, "three damage slots filled")
+    Check({ tank = true, healer = true, rolesMode = "all" }, 0, "one open seat cannot fit both roles")
+    Check({ tank = true, healer = true, rolesMode = "any" }, 1, "one open seat fits either role")
+    counts = { HEALER = 2, DAMAGER = 3, TANK_REMAINING = 1 }
+    results:QueueFull()
+    Check({ tank = true }, 0, "role counts can prove the party full before numMembers updates")
+    counts, info.numMembers = { TANK_REMAINING = 1 }, 2
+    results:QueueFull()
+    Check({ tank = true }, 0, "roster overrides remaining when role totals are unavailable")
+    Check({ dps = true }, 1, "roster identifies a missing damage slot")
+
+    info.activityIDs = { 1978, 901 }
+    results:QueueBackgroundRefresh()
+    Check({ tank = true }, 1, "mixed activities allow a second tank")
+    eq(results:GetResult(1).maxNumPlayers, 10, "largest matching capacity wins")
+    results:QueueBackgroundRefresh()
+    results:Flush()
+    eq(results:GetResult(1).maxNumPlayers, 10, "unchanged activities keep the larger capacity")
+    info.activityIDs = { 901, 1978 }
+    results:QueueFull()
+    results:Flush()
+    counts = { TANK_REMAINING = 0 }
+    results:QueueBackgroundRefresh()
+    results:Flush()
+    eq(results:GetResult(1).filterMismatch, true, "background role changes dim the same-size group")
+    members = {}
+    Check({ bloodlust = true }, 1, "cached raid shaman survives native member eviction")
+    Check({}, 1, "clearing class filters restores the listing")
+    info.activityIDs = { 701 }
+    results:QueueBackgroundRefresh()
+    results:Flush()
+    eq(results:GetResult(1).activityIDs[1], 901, "foreign result ID reuse preserves selected activities")
+    local second = results:GetResult(1).activities[2]
+    eq(second and second.id, 1978, "foreign result ID reuse preserves activity details")
+    results:QueueBackgroundRefresh()
+    Check({ selectedActivities = { [901] = true } }, 1, "foreign buffer keeps the matching listing")
+    results:QueueBackgroundRefresh()
+    Check({ selectedActivities = { [805] = true } }, 0, "foreign buffer still applies a pending filter")
+    Check({ selectedActivities = { [805] = true } }, 0, "nonmatching selection hides the listing")
+    ids = {}
+    results:QueueBackgroundRefresh()
+    Check({}, 1, "empty buffer still applies a pending filter")
+
+    ids, info.activityIDs, info.numMembers = { 1 }, { 901 }, 9
+    counts = { TANK_REMAINING = 1, HEALER_REMAINING = 1 }
+    results:QueueFull()
+    Check({ tank = true, healer = true, rolesMode = "all" }, 0, "UBRS has only one seat")
+    info.numMembers = 10
+    results:QueueFull()
+    Check({ tank = true }, 0, "full UBRS cannot need a role")
+    Check({}, 1, "full listings remain visible without role filters")
+
+    info.activityIDs, info.numMembers, counts = { 1978 }, 2, nil
+    results:QueueFull()
+    Check({ tank = true }, 0, "missing counts do not imply a vacancy")
+    counts = { TANK = 0, HEALER = 1, DAMAGER = 1, TANK_REMAINING = 1 }
+    Check({ tank = true }, 1, "rebuilding retries a transient missing count")
+
+    info.numMembers, counts = 1, nil
+    local solo = { intent = "solo", soloRole = { TANK = true } }
+    results:QueueFull()
+    Check(solo, 0, "unknown solo roles do not match")
+    counts = { LEADER_ROLE_TANK = true }
+    Check(solo, 1, "solo role counts recover after a transient nil")
+    leader.lfgRoles = { tank = false, healer = true, dps = false }
+    results:QueueFull()
+    Check(solo, 0, "explicit solo opt-out overrides stale counts")
+end
+
 local function TestAdapters(eq, fixture)
     local env, load = fixture()
     local A = load("Locale", "Core/Events", "Core/Registry", "Core/Loader", "Platform/Compat",
@@ -1815,6 +1925,7 @@ end
 
 local function Suite(eq, fixture)
     TestDomain(eq)
+    TestMissingRoles(eq, fixture)
     TestAdapters(eq, fixture)
     TestGroupTitle(eq, fixture)
     TestRaidCatalogMultiSelect(eq, fixture)

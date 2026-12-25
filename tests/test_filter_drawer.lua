@@ -208,10 +208,10 @@ return function(eq, fixture)
     drawer:Close()
 
     changes = {}
-    drawer:Open(2, { intent = "solo", soloRole = { TANK = true } }, 0)
+    drawer:Open(2, { intent = "solo", healer = true, soloRole = { TANK = true } }, 0)
     eq(choices[1]:IsShown(), false, "solo mode hides missing-role any/all choice")
     eq(drawer.roleButtons[1].active, true, "solo tank button reflects soloRole")
-    eq(drawer.healerBtn.active, false, "solo healer button unselected initially")
+    eq(drawer.healerBtn.active, false, "solo healer button ignores team missing-healer filter")
     drawer.healerBtn.scripts.OnClick(drawer.healerBtn)
     eq(changes[1] and changes[1].soloRole and changes[1].soloRole.TANK, true, "solo role preserves existing selection")
     eq(changes[1] and changes[1].soloRole and changes[1].soloRole.HEALER, true, "solo role adds toggled role")
