@@ -368,19 +368,32 @@ function UI:HandleEscape()
 end
 
 function UI:ApplyWindowStrata()
-    local frame, strata = self.frame, A:GetSetting("windowStrata")
-    if strata == "LOW" or strata == "MEDIUM" then
+    local frame = self.frame
+    if not frame then return end
+    local strata = A:GetSetting("windowStrata")
+    local appliedStrata, appliedLevel = "HIGH", 500
+    if strata == "LOW" then
+        appliedStrata, appliedLevel = "LOW", 1
         frame:SetToplevel(false)
-        frame:SetFrameStrata(strata)
+        frame:SetFrameStrata("LOW")
         frame:SetFrameLevel(1)
+    elseif strata == "MEDIUM" then
+        appliedStrata, appliedLevel = "MEDIUM", 20
+        frame:SetFrameStrata("MEDIUM")
+        frame:SetFrameLevel(20)
+        frame:SetToplevel(true)
     else
         frame:SetFrameStrata("HIGH")
         frame:SetFrameLevel(500)
         frame:SetToplevel(true)
     end
+    if Resize and Resize.handle then
+        Resize.handle:SetFrameStrata(appliedStrata)
+        Resize.handle:SetFrameLevel(appliedLevel + 20)
+    end
     if self.blocker then
-        self.blocker:SetFrameStrata(frame:GetFrameStrata())
-        self.blocker:SetFrameLevel(frame:GetFrameLevel() + 100)
+        self.blocker:SetFrameStrata(appliedStrata)
+        self.blocker:SetFrameLevel(appliedLevel + 100)
     end
     if self.overlays then self.overlays:SyncLayers() end
     if self.Native and self.Native.lease then self.Native:SyncCommentLayer() end
@@ -500,7 +513,7 @@ end
 function UI:Open(pageId, params)
     pageId = pageId or A:GetDefaultPage()
     if params == nil and self.current and self.pageID == pageId and self:IsOpen() then
-        if self.frame.Raise and self.frame:GetFrameStrata() == "HIGH" then self.frame:Raise() end
+        if self.frame.Raise and self.frame:GetFrameStrata() ~= "LOW" then self.frame:Raise() end
         return true
     end
     local descriptor = Registry:GetPage(pageId)
@@ -522,7 +535,7 @@ function UI:Open(pageId, params)
         frame:Show()
         frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
     end
-    if frame.Raise and frame:GetFrameStrata() == "HIGH" then frame:Raise() end
+    if frame.Raise and frame:GetFrameStrata() ~= "LOW" then frame:Raise() end
     if self.navDirty then
         self:RefreshNavigation()
     elseif self.headerDirty then
