@@ -25,19 +25,10 @@ function OverlayHost:Register(key, frame, options)
     return frame
 end
 
-function OverlayHost:Show(key)
-    local entry = assert(self.entries[key], "Unknown overlay: " .. key)
-    if not self.parent:IsShown() or self.context:IsHiding() then return false end
-    if entry.options.modal then
-        for other, candidate in pairs(self.entries) do
-            if other ~= key and candidate.options.modal then self:Close(other, "replace") end
-        end
-    end
-    self.serial = self.serial + 1
-    entry.order = self.serial
+local function ApplyLayer(parent, entry)
     if entry.frame.GetFrameStrata and entry.frame:GetFrameStrata() ~= "TOOLTIP" then
-        local strata = self.parent.GetFrameStrata and self.parent:GetFrameStrata() or "HIGH"
-        local base = self.parent:GetFrameLevel() + (entry.options.modal and 60 or 80)
+        local strata = parent.GetFrameStrata and parent:GetFrameStrata() or "HIGH"
+        local base = parent:GetFrameLevel() + (entry.options.modal and 60 or 80)
         if entry.frame.scrim then
             entry.frame.scrim:SetFrameStrata(strata)
             entry.frame.scrim:SetFrameLevel(base)
@@ -52,6 +43,25 @@ function OverlayHost:Show(key)
             end
         end
     end
+end
+
+function OverlayHost:SyncLayers()
+    for _, entry in pairs(self.entries) do
+        if entry.order then ApplyLayer(self.parent, entry) end
+    end
+end
+
+function OverlayHost:Show(key)
+    local entry = assert(self.entries[key], "Unknown overlay: " .. key)
+    if not self.parent:IsShown() or self.context:IsHiding() then return false end
+    if entry.options.modal then
+        for other, candidate in pairs(self.entries) do
+            if other ~= key and candidate.options.modal then self:Close(other, "replace") end
+        end
+    end
+    self.serial = self.serial + 1
+    entry.order = self.serial
+    ApplyLayer(self.parent, entry)
     entry.frame:Show()
     if entry.options.reflow then entry.options.reflow() end
     A.Events:Emit("overlay:changed", key, true)

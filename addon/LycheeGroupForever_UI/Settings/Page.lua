@@ -146,6 +146,10 @@ local function EnsureBuiltInSections()
             choices = FontChoices, valueLabel = FontName },
         Slider("fontScale", 70, 130, "Font size", "字体大小", defaultScale),
         Slider("uiScale", 75, 125, "Window scale", "主窗口缩放", Local("Applies on release", "松开滑块生效"), true),
+        { kind = "choice", key = "windowStrata", label = Local("Window layer", "窗口层级"),
+            help = Local("Lower this to keep bags and character panels in front", "调低后可让背包和角色面板显示在前面"),
+            choices = function() return { Choice("HIGH", "High (default)", "高（默认）"),
+                Choice("MEDIUM", "Normal", "普通"), Choice("LOW", "Low", "低") } end },
         Toggle("reduceMotion", "Reduced motion", "减少动态效果", Local("Disable window and button transitions", "关闭窗口与按钮过渡动画")),
     })
 

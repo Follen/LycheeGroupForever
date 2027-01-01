@@ -209,6 +209,18 @@ local function BindScripts(lease)
     Bind(lease, box, "OnEscapePressed", function(input) input:ClearFocus() end)
 end
 
+local function ApplyCommentLayer(lease)
+    local shell, comment, box = lease.shell, lease.comment, lease.box
+    comment:SetFrameStrata(shell:GetFrameStrata())
+    comment:SetFrameLevel(shell:GetFrameLevel() + 1)
+    box:SetFrameStrata(shell:GetFrameStrata())
+    box:SetFrameLevel(comment:GetFrameLevel() + 1)
+end
+
+function Native:SyncCommentLayer()
+    if self:GetLeaseState() == "leased" then ApplyCommentLayer(self.lease) end
+end
+
 function Native:AcquireComment(shell, categoryID, opts)
     opts = opts or {}
     if not shell or InCombatLockdown() then return nil, UI:T("nativeUnavailable") end
@@ -256,10 +268,7 @@ function Native:AcquireComment(shell, categoryID, opts)
     end
     comment:SetPoint("TOPLEFT", shell, "TOPLEFT", inset, -inset)
     comment:SetPoint("BOTTOMRIGHT", shell, "BOTTOMRIGHT", -inset, inset)
-    comment:SetFrameStrata(shell:GetFrameStrata())
-    comment:SetFrameLevel(shell:GetFrameLevel() + 1)
-    box:SetFrameStrata(shell:GetFrameStrata())
-    box:SetFrameLevel(comment:GetFrameLevel() + 1)
+    ApplyCommentLayer(lease)
     comment:Show()
     box:Show()
     self.lease, self.state = lease, "leased"
