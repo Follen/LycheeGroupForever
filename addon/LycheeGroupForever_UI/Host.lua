@@ -367,6 +367,38 @@ function UI:HandleEscape()
     self:Hide()
 end
 
+function UI:ApplyWindowStrata()
+    local frame = self.frame
+    if not frame then return end
+    local strata = A:GetSetting("windowStrata")
+    local appliedStrata, appliedLevel = "HIGH", 500
+    if strata == "LOW" then
+        appliedStrata, appliedLevel = "LOW", 1
+        frame:SetToplevel(false)
+        frame:SetFrameStrata("LOW")
+        frame:SetFrameLevel(1)
+    elseif strata == "MEDIUM" then
+        appliedStrata, appliedLevel = "MEDIUM", 20
+        frame:SetFrameStrata("MEDIUM")
+        frame:SetFrameLevel(20)
+        frame:SetToplevel(true)
+    else
+        frame:SetFrameStrata("HIGH")
+        frame:SetFrameLevel(500)
+        frame:SetToplevel(true)
+    end
+    if Resize and Resize.handle then
+        Resize.handle:SetFrameStrata(appliedStrata)
+        Resize.handle:SetFrameLevel(appliedLevel + 20)
+    end
+    if self.blocker then
+        self.blocker:SetFrameStrata(appliedStrata)
+        self.blocker:SetFrameLevel(appliedLevel + 100)
+    end
+    if self.overlays then self.overlays:SyncLayers() end
+    if self.Native and self.Native.lease then self.Native:SyncCommentLayer() end
+end
+
 function UI:Build()
     if self.frame then return end
     self:LoadWindowSize()
@@ -375,9 +407,7 @@ function UI:Build()
     local frame = CreateFrame("Frame", nil, UIParent)
     self.frame, self.navItems, self.controllers = frame, {}, {}
     frame:Hide()
-    frame:SetFrameStrata("HIGH")
-    frame:SetFrameLevel(500)
-    frame:SetToplevel(true)
+    self:ApplyWindowStrata()
     frame:SetScale(Appearance:GetUIScale())
     frame:SetSize(Resize:Fit(self, self.desiredWidth, self.desiredHeight))
     frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -445,7 +475,6 @@ function UI:Build()
     Resize:Create(self)
     local blocker = CreateFrame("Button", nil, frame)
     blocker:SetAllPoints(frame)
-    blocker:SetFrameStrata("HIGH")
     blocker:SetFrameLevel(frame:GetFrameLevel() + 100)
     blocker:EnableMouse(true)
     blocker:EnableMouseWheel(true)
@@ -484,7 +513,7 @@ end
 function UI:Open(pageId, params)
     pageId = pageId or A:GetDefaultPage()
     if params == nil and self.current and self.pageID == pageId and self:IsOpen() then
-        if self.frame and self.frame.Raise then self.frame:Raise() end
+        if self.frame.Raise and self.frame:GetFrameStrata() ~= "LOW" then self.frame:Raise() end
         return true
     end
     local descriptor = Registry:GetPage(pageId)
@@ -506,7 +535,7 @@ function UI:Open(pageId, params)
         frame:Show()
         frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
     end
-    if frame.Raise then frame:Raise() end
+    if frame.Raise and frame:GetFrameStrata() ~= "LOW" then frame:Raise() end
     if self.navDirty then
         self:RefreshNavigation()
     elseif self.headerDirty then
@@ -615,7 +644,6 @@ function UI:ShowNotice(message, duration)
     if not self.notice then
         local notice = self.C.Notice(self.frame, 440, function() self.overlays:Close("notice", "dismissed") end)
         notice:SetPoint("BOTTOM", self.frame, "BOTTOM", 0, 24)
-        notice:SetFrameStrata("HIGH")
         notice:SetFrameLevel(self.frame:GetFrameLevel() + 80)
         self.overlays:Register("notice", notice, {
             reflow = function()
@@ -648,6 +676,7 @@ end
 
 local function OnConfigurationChanged(changes)
     if not UI.frame then return end
+    if changes["settings.windowStrata"] then UI:ApplyWindowStrata() end
     if changes["settings.language"] then
         UI:ApplyFont(A.Fonts:GetPath(), A.Fonts:GetScale())
         UI:RefreshNavigation()

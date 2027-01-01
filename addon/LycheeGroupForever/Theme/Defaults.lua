@@ -6,7 +6,7 @@ local definition={
  settings={
   reduceMotion=false,nativeLFGEntry=false,minimap=true,minimapAngle=225,
   font="default",fontScale=100,language="auto",
-  floating=true,floatingCompatibility=true,floatingLocked=false,floatingScale=100,uiScale=100,
+  floating=true,floatingCompatibility=true,floatingLocked=false,floatingScale=100,uiScale=100,windowStrata="HIGH",
   memberIconShape="square",memberClassBorder=false,memberLeaderMark=true,memberIconScale=100,
  },
  layout={

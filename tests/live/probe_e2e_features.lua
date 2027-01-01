@@ -35,6 +35,7 @@ local fixtures = {
 }
 local owned = {}
 local originalFont = A:GetSetting("fontScale")
+local originalStrata = A:GetSetting("windowStrata")
 local originalWidth, originalHeight = A.Appearance:GetWindowSize()
 local ownedFavKey
 assert(probe:OnCleanup(function()
@@ -50,6 +51,7 @@ assert(probe:OnCleanup(function()
 end))
 assert(probe:OnCleanup(function()
     if A:GetSetting("fontScale") ~= originalFont then assert(A:SetSetting("fontScale", originalFont)) end
+    if A:GetSetting("windowStrata") ~= originalStrata then assert(A:SetSetting("windowStrata", originalStrata)) end
 end))
 assert(probe:OnCleanup(function()
     for _, fixture in ipairs(fixtures) do
@@ -430,7 +432,7 @@ Step(0.06, function()
     Sample("notes_deleted")
 end)
 
-local settings, font, theme
+local settings, font, theme, strataRow
 Step(0.06, function()
     settings = OpenPage("settings")
     Click(settings.buttons.blockedLeaders)
@@ -445,9 +447,10 @@ Step(0.06, function()
         "Settings panel collapsed to zero size")
     for _, row in ipairs(settings.panel.rows) do
         if row.definition.key == "fontScale" then font = row end
+        if row.definition.key == "windowStrata" then strataRow = row end
         if row.definition.choices and row.definition.set and not row.definition.key then theme = row end
     end
-    assert(font and theme, "font or theme controls are unavailable")
+    assert(font and theme and strataRow, "font, theme or windowStrata controls are unavailable")
     Click(theme.control)
     assert(ctx:IsMenuOpen(theme.control), "theme picker did not open")
     local ids = {}
@@ -456,6 +459,35 @@ Step(0.06, function()
     ui:CloseMenu()
     evidence.themeIds = { "lycheegroupforever.default", "lycheegroupforever.frosted" }
     probe:Log("themes", table.concat(evidence.themeIds, ","))
+    local strataChecks = {
+        { value = "MEDIUM", level = 20, top = true },
+        { value = "LOW", level = 1, top = false },
+        { value = "HIGH", level = 500, top = true },
+    }
+    evidence.windowStrata = {}
+    for _, spec in ipairs(strataChecks) do
+        Click(strataRow.control)
+        assert(ctx:IsMenuOpen(strataRow.control), "windowStrata menu did not open")
+        local menu = ctx:GetMenu()
+        local picked
+        for _, row in ipairs(menu.list.rows) do
+            local entry = row:IsShown() and row.key and menu.items[row.key]
+            if entry and entry.value == spec.value then picked = row; break end
+        end
+        assert(picked, "windowStrata option missing: " .. spec.value)
+        Click(picked)
+        assert(A:GetSetting("windowStrata") == spec.value, "windowStrata setting did not update")
+        assert(ui.frame:GetFrameStrata() == spec.value, "host frame strata mismatch")
+        assert(ui.frame:IsToplevel() == spec.top, "host frame toplevel mismatch")
+        assert(ui.Resize.handle:GetFrameStrata() == spec.value, "resize handle strata mismatch")
+        assert(ui.Resize.handle:GetFrameLevel() == ui.frame:GetFrameLevel() + 20, "resize handle level mismatch")
+        assert(ui.blocker:GetFrameStrata() == spec.value, "blocker strata mismatch")
+        evidence.windowStrata[#evidence.windowStrata + 1] = {
+            value = spec.value, strata = ui.frame:GetFrameStrata(), level = ui.frame:GetFrameLevel(),
+            top = ui.frame:IsToplevel(), handleLevel = ui.Resize.handle:GetFrameLevel(),
+        }
+    end
+    if A:GetSetting("windowStrata") ~= originalStrata then assert(A:SetSetting("windowStrata", originalStrata)) end
     Click(settings.buttons.about)
     assert(settings.selected == "about" and #settings.panel.rows > 0, "Settings About tab did not render")
     local aboutRow = settings.panel.rows[1]
